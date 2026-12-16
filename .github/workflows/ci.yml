@@ -1,10 +1,13 @@
-name: CI — Quality, Bundle Budget & Zero-Network E2E
+name: CI — Quality, Security, Bundle Budget & Zero-Network E2E
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,6 +29,9 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Production Dependency Audit (Informational)
+        run: npm audit --omit=dev --audit-level=high || true
+
       - name: Strict TypeScript Check
         run: npm run typecheck
 
@@ -35,7 +41,7 @@ jobs:
       - name: Production Build
         run: npm run build
 
-      - name: Enforce True Initial Entry Budget (< 300 KB gzipped) & Lazy WASM Isolation
+      - name: Enforce True Initial Entry Budget (< 300 KB gzipped) & Lazy Engine Isolation
         run: |
           node -e '
             const fs = require("fs");
@@ -46,7 +52,7 @@ jobs:
             const uniqueRefs = [...new Set(refs)];
             let totalGzip = 0;
             for (const ref of uniqueRefs) {
-              if (ref.includes("engine-mupdf-wasm") || ref.includes("engine-pdfjs")) {
+              if (ref.includes("engine-mupdf-wasm") || ref.includes("engine-pdfjs") || ref.includes("engine-ocr")) {
                 console.error(`Heavy engine leaked into initial HTML load: ${ref}`);
                 process.exit(1);
               }
@@ -66,7 +72,7 @@ jobs:
           '
 
   unit-tests:
-    name: Vitest Unit Suite
+    name: Vitest Unit & Security Suite
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

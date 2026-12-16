@@ -3,6 +3,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, ScannerFilter } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { clampCanvasDimensions } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -11,14 +12,9 @@ function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
-function getBytes(
-  sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
-  docId: DocumentId,
-): Uint8Array {
+function getBytes(sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, docId: DocumentId): Uint8Array {
   const buf = sourceBuffers[docId];
-  if (buf === undefined) {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${docId}`);
-  }
+  if (buf === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${docId}`);
   return new Uint8Array(buf);
 }
 
@@ -29,14 +25,12 @@ export async function executeInvertDarkSlides(
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
-  if (typeof OffscreenCanvas === 'undefined') {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-  }
+  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
 
   onProgress(5, 'loading-renderer');
   const pdfJsDoc = await openPdfJs(getBytes(sourceBuffers, op.documentId));
   const outDoc = await PDFDocument.create();
-  const scale = op.dpi / 72;
+  const baseScale = op.dpi / 72;
 
   try {
     const total = pdfJsDoc.numPages;
@@ -44,13 +38,14 @@ export async function executeInvertDarkSlides(
       const page = await pdfJsDoc.getPage(i + 1);
       try {
         const baseVp = page.getViewport({ scale: 1 });
-        const vp = page.getViewport({ scale });
-        const canvas = new OffscreenCanvas(Math.max(1, Math.ceil(vp.width)), Math.max(1, Math.ceil(vp.height)));
+        const rawVp = page.getViewport({ scale: baseScale });
+        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
+        const vp = clamped.scaleFactor < 1 ? page.getViewport({ scale: baseScale * clamped.scaleFactor }) : rawVp;
+        const canvas = new OffscreenCanvas(clamped.width, clamped.height);
         const ctx = canvas.getContext('2d');
         if (ctx === null) continue;
 
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
 
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -75,8 +70,7 @@ export async function executeInvertDarkSlides(
 
         const jpgBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
         const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
-        canvas.width = 0;
-        canvas.height = 0;
+        canvas.width = 0; canvas.height = 0;
 
         const embedded = await outDoc.embedJpg(jpgBytes);
         const outPage = outDoc.addPage([baseVp.width, baseVp.height]);
@@ -92,14 +86,7 @@ export async function executeInvertDarkSlides(
 
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-  return [
-    {
-      fileName: op.outputFileName,
-      mimeType: 'application/pdf',
-      byteLength: saved.byteLength,
-      buffer: toIndependentBuffer(saved),
-    },
-  ];
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeAutoCrop(
@@ -107,9 +94,7 @@ export async function executeAutoCrop(
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
-  if (typeof OffscreenCanvas === 'undefined') {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-  }
+  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
 
   const bytes = getBytes(sourceBuffers, op.documentId);
   const pdfLibDoc = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -124,26 +109,23 @@ export async function executeAutoCrop(
       if (libPage === undefined) continue;
       const jsPage = await pdfJsDoc.getPage(i + 1);
       try {
-        const vp = jsPage.getViewport({ scale: 1 });
-        const w = Math.max(1, Math.ceil(vp.width));
-        const h = Math.max(1, Math.ceil(vp.height));
+        const rawVp = jsPage.getViewport({ scale: 1, rotation: 0 });
+        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
+        const vp = clamped.scaleFactor < 1 ? jsPage.getViewport({ scale: clamped.scaleFactor, rotation: 0 }) : rawVp;
+        const w = clamped.width;
+        const h = clamped.height;
+
         const canvas = new OffscreenCanvas(w, h);
         const ctx = canvas.getContext('2d');
         if (ctx === null) continue;
 
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
         await jsPage.render({ canvasContext: ctx, viewport: vp }).promise;
 
         const data = ctx.getImageData(0, 0, w, h).data;
-        canvas.width = 0;
-        canvas.height = 0;
+        canvas.width = 0; canvas.height = 0;
 
-        let minX = w;
-        let minY = h;
-        let maxX = 0;
-        let maxY = 0;
-
+        let minX = w; let minY = h; let maxX = 0; let maxY = 0;
         for (let y = 0; y < h; y += 2) {
           for (let x = 0; x < w; x += 2) {
             const idx = (y * w + x) * 4;
@@ -157,16 +139,22 @@ export async function executeAutoCrop(
         }
 
         if (maxX > minX && maxY > minY) {
+          const mediaBox = libPage.getMediaBox();
+          const scaleX = mediaBox.width / Math.max(1, w);
+          const scaleY = mediaBox.height / Math.max(1, h);
           const pad = Math.max(0, op.paddingPt);
-          const cropX = Math.max(0, minX - pad);
-          const cropTop = Math.max(0, minY - pad);
-          const cropRight = Math.min(w, maxX + pad);
-          const cropBottom = Math.min(h, maxY + pad);
-          const pdfY = Math.max(0, h - cropBottom);
-          const cropW = Math.max(36, cropRight - cropX);
-          const cropH = Math.max(36, cropBottom - cropTop);
-          libPage.setCropBox(cropX, pdfY, cropW, cropH);
-          libPage.setMediaBox(cropX, pdfY, cropW, cropH);
+
+          const leftRel = Math.max(0, minX * scaleX - pad);
+          const rightRel = Math.min(mediaBox.width, maxX * scaleX + pad);
+          const topRel = Math.max(0, minY * scaleY - pad);
+          const bottomRel = Math.min(mediaBox.height, maxY * scaleY + pad);
+
+          const cropX = mediaBox.x + leftRel;
+          const cropY = mediaBox.y + Math.max(0, mediaBox.height - bottomRel);
+          const cropW = Math.max(36, rightRel - leftRel);
+          const cropH = Math.max(36, bottomRel - topRel);
+          libPage.setCropBox(cropX, cropY, cropW, cropH);
+          libPage.setMediaBox(cropX, cropY, cropW, cropH);
         }
       } finally {
         jsPage.cleanup();
@@ -179,37 +167,24 @@ export async function executeAutoCrop(
 
   const saved = await pdfLibDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-  return [
-    {
-      fileName: op.outputFileName,
-      mimeType: 'application/pdf',
-      byteLength: saved.byteLength,
-      buffer: toIndependentBuffer(saved),
-    },
-  ];
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 function applyScannerPixelFilter(data: Uint8ClampedArray, filter: ScannerFilter): void {
   if (filter === 'original') return;
   for (let i = 0; i < data.length; i += 4) {
-    const r = data[i] ?? 255;
-    const g = data[i + 1] ?? 255;
-    const b = data[i + 2] ?? 255;
+    const r = data[i] ?? 255; const g = data[i + 1] ?? 255; const b = data[i + 2] ?? 255;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
     if (filter === 'bw-crisp') {
       const val = lum > 158 ? 255 : lum < 92 ? 0 : Math.round(((lum - 92) / 66) * 255);
-      data[i] = val;
-      data[i + 1] = val;
-      data[i + 2] = val;
+      data[i] = val; data[i + 1] = val; data[i + 2] = val;
     } else if (filter === 'high-contrast') {
       data[i] = Math.min(255, Math.max(0, Math.round((r - 128) * 1.45 + 138)));
       data[i + 1] = Math.min(255, Math.max(0, Math.round((g - 128) * 1.45 + 138)));
       data[i + 2] = Math.min(255, Math.max(0, Math.round((b - 128) * 1.45 + 138)));
     } else if (lum > 175) {
-      data[i] = 255;
-      data[i + 1] = 255;
-      data[i + 2] = 255;
+      data[i] = 255; data[i + 1] = 255; data[i + 2] = 255;
     } else {
       data[i] = Math.max(0, Math.round(r * 0.85));
       data[i + 1] = Math.max(0, Math.round(g * 0.85));
@@ -222,19 +197,15 @@ export async function executeCameraScanner(
   op: Extract<CampusToolOperation, { readonly tool: 'camera-scanner' }>,
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
-  if (op.frames.length === 0) {
-    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No scanned photos provided.');
-  }
+  if (op.frames.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No scanned photos provided.');
   if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
   }
 
   const outDoc = await PDFDocument.create();
-
   for (let i = 0; i < op.frames.length; i += 1) {
     const frame = op.frames[i];
     if (frame === undefined) continue;
-
     const blob = new Blob([frame.buffer], { type: frame.mimeType });
     const bitmap = await createImageBitmap(blob);
     try {
@@ -243,22 +214,22 @@ export async function executeCameraScanner(
       const sy = Math.round(bitmap.height * inset);
       const sw = Math.max(1, Math.round(bitmap.width * (1 - inset * 2)));
       const sh = Math.max(1, Math.round(bitmap.height * (1 - inset * 2)));
+      const clamped = clampCanvasDimensions(sw, sh);
 
-      const canvas = new OffscreenCanvas(sw, sh);
+      const canvas = new OffscreenCanvas(clamped.width, clamped.height);
       const ctx = canvas.getContext('2d');
       if (ctx === null) continue;
 
-      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, clamped.width, clamped.height);
       if (frame.filter !== 'original') {
-        const imgData = ctx.getImageData(0, 0, sw, sh);
+        const imgData = ctx.getImageData(0, 0, clamped.width, clamped.height);
         applyScannerPixelFilter(imgData.data, frame.filter);
         ctx.putImageData(imgData, 0, 0);
       }
 
       const jpgBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
       const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
-      canvas.width = 0;
-      canvas.height = 0;
+      canvas.width = 0; canvas.height = 0;
 
       const embedded = await outDoc.embedJpg(jpgBytes);
       let pageW = embedded.width;
@@ -284,14 +255,7 @@ export async function executeCameraScanner(
 
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-  return [
-    {
-      fileName: op.outputFileName,
-      mimeType: 'application/pdf',
-      byteLength: saved.byteLength,
-      buffer: toIndependentBuffer(saved),
-    },
-  ];
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeRemoveBlankPages(
@@ -299,9 +263,7 @@ export async function executeRemoveBlankPages(
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly removedPages: readonly number[] }> {
-  if (typeof OffscreenCanvas === 'undefined') {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-  }
+  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
 
   const bytes = getBytes(sourceBuffers, op.documentId);
   const srcDoc = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -314,35 +276,25 @@ export async function executeRemoveBlankPages(
     for (let i = 0; i < total; i += 1) {
       const jsPage = await pdfJsDoc.getPage(i + 1);
       try {
-        const vp = jsPage.getViewport({ scale: 0.4 });
-        const w = Math.max(1, Math.ceil(vp.width));
-        const h = Math.max(1, Math.ceil(vp.height));
-        const canvas = new OffscreenCanvas(w, h);
+        const rawVp = jsPage.getViewport({ scale: 0.4 });
+        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
+        const vp = clamped.scaleFactor < 1 ? jsPage.getViewport({ scale: 0.4 * clamped.scaleFactor }) : rawVp;
+        const canvas = new OffscreenCanvas(clamped.width, clamped.height);
         const ctx = canvas.getContext('2d');
-        if (ctx === null) {
-          keptIndices.push(i);
-          continue;
-        }
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
+        if (ctx === null) { keptIndices.push(i); continue; }
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, clamped.width, clamped.height);
         await jsPage.render({ canvasContext: ctx, viewport: vp }).promise;
 
-        const data = ctx.getImageData(0, 0, w, h).data;
-        canvas.width = 0;
-        canvas.height = 0;
+        const data = ctx.getImageData(0, 0, clamped.width, clamped.height).data;
+        canvas.width = 0; canvas.height = 0;
 
         let whitePixels = 0;
-        const totalPixels = w * h;
+        const totalPixels = clamped.width * clamped.height;
         for (let p = 0; p < data.length; p += 4) {
-          if ((data[p] ?? 255) >= 242 && (data[p + 1] ?? 255) >= 242 && (data[p + 2] ?? 255) >= 242) {
-            whitePixels += 1;
-          }
+          if ((data[p] ?? 255) >= 242 && (data[p + 1] ?? 255) >= 242 && (data[p + 2] ?? 255) >= 242) whitePixels += 1;
         }
-        if ((totalPixels > 0 ? whitePixels / totalPixels : 1) >= op.whiteRatioThreshold) {
-          removedPages.push(i + 1);
-        } else {
-          keptIndices.push(i);
-        }
+        if ((totalPixels > 0 ? whitePixels / totalPixels : 1) >= op.whiteRatioThreshold) removedPages.push(i + 1);
+        else keptIndices.push(i);
       } finally {
         jsPage.cleanup();
       }
@@ -352,25 +304,15 @@ export async function executeRemoveBlankPages(
     await pdfJsDoc.destroy();
   }
 
-  if (keptIndices.length === 0) {
-    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'All pages appeared blank at this threshold.');
-  }
+  if (keptIndices.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'All pages appeared blank at this threshold.');
 
   const outDoc = await PDFDocument.create();
   const copied = await outDoc.copyPages(srcDoc, keptIndices);
   for (const p of copied) outDoc.addPage(p);
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-
   return {
-    artifacts: [
-      {
-        fileName: op.outputFileName,
-        mimeType: 'application/pdf',
-        byteLength: saved.byteLength,
-        buffer: toIndependentBuffer(saved),
-      },
-    ],
+    artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }],
     removedPages,
   };
 }

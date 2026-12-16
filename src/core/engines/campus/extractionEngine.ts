@@ -1,16 +1,77 @@
-import { zipSync, type Zippable } from 'fflate';
-import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import { unzlibSync, zipSync, type Zippable } from 'fflate';
+import { PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { clampCanvasDimensions, neutralizeCsvFormula, sanitizeZipEntryName } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
-
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return copy.buffer;
+}
+
+async function decodeFlateImageToPng(
+  rawCompressed: Uint8Array,
+  width: number,
+  height: number,
+  channels: 1 | 3 | 4,
+): Promise<Uint8Array | null> {
+  if (typeof OffscreenCanvas === 'undefined') return null;
+  if (width <= 0 || height <= 0 || width * height > 16_777_216) return null;
+
+  try {
+    const raw = unzlibSync(rawCompressed);
+    if (raw.byteLength < width * height * channels) return null;
+
+    const clamped = clampCanvasDimensions(width, height);
+    const canvas = new OffscreenCanvas(width, height);
+    const ctx = canvas.getContext('2d');
+    if (ctx === null) return null;
+
+    const imgData = ctx.createImageData(width, height);
+    const dst = imgData.data;
+    const totalPixels = width * height;
+
+    for (let p = 0; p < totalPixels; p += 1) {
+      const dstIdx = p * 4;
+      if (channels === 1) {
+        const g = raw[p] ?? 0;
+        dst[dstIdx] = g; dst[dstIdx + 1] = g; dst[dstIdx + 2] = g; dst[dstIdx + 3] = 255;
+      } else if (channels === 3) {
+        const s = p * 3;
+        dst[dstIdx] = raw[s] ?? 0; dst[dstIdx + 1] = raw[s + 1] ?? 0; dst[dstIdx + 2] = raw[s + 2] ?? 0; dst[dstIdx + 3] = 255;
+      } else {
+        const s = p * 4;
+        const c = (raw[s] ?? 0) / 255; const m = (raw[s + 1] ?? 0) / 255; const y = (raw[s + 2] ?? 0) / 255; const k = (raw[s + 3] ?? 0) / 255;
+        dst[dstIdx] = Math.round(255 * (1 - c) * (1 - k));
+        dst[dstIdx + 1] = Math.round(255 * (1 - m) * (1 - k));
+        dst[dstIdx + 2] = Math.round(255 * (1 - y) * (1 - k));
+        dst[dstIdx + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    let targetCanvas = canvas;
+    if (clamped.scaleFactor < 1) {
+      const scaled = new OffscreenCanvas(clamped.width, clamped.height);
+      const sCtx = scaled.getContext('2d');
+      if (sCtx !== null) {
+        sCtx.drawImage(canvas, 0, 0, clamped.width, clamped.height);
+        targetCanvas = scaled;
+      }
+    }
+
+    const blob = await targetCanvas.convertToBlob({ type: 'image/png' });
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    canvas.width = 0; canvas.height = 0;
+    if (targetCanvas !== canvas) { targetCanvas.width = 0; targetCanvas.height = 0; }
+    return bytes;
+  } catch {
+    return null;
+  }
 }
 
 export async function executeExtractImages(
@@ -19,9 +80,7 @@ export async function executeExtractImages(
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
   const buf = sourceBuffers[op.documentId];
-  if (buf === undefined) {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
-  }
+  if (buf === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   onProgress(10, 'scanning-image-objects');
   const doc = await PDFDocument.load(new Uint8Array(buf), { updateMetadata: false, throwOnInvalidObject: false });
 
@@ -37,34 +96,50 @@ export async function executeExtractImages(
     if (filter === PDFName.of('DCTDecode')) {
       foundCount += 1;
       const idxLabel = String(foundCount).padStart(3, '0');
-      zipInput[`${op.outputBaseName}_img_${idxLabel}.jpg`] = [obj.contents, { level: 0 }];
+      zipInput[sanitizeZipEntryName(`${op.outputBaseName}_img_${idxLabel}.jpg`)] = [obj.contents, { level: 0 }];
     } else if (filter === PDFName.of('JPXDecode')) {
       foundCount += 1;
       const idxLabel = String(foundCount).padStart(3, '0');
-      zipInput[`${op.outputBaseName}_img_${idxLabel}.jp2`] = [obj.contents, { level: 0 }];
+      zipInput[sanitizeZipEntryName(`${op.outputBaseName}_img_${idxLabel}.jp2`)] = [obj.contents, { level: 0 }];
+    } else if (filter === PDFName.of('FlateDecode')) {
+      const wObj = dict.get(PDFName.of('Width'));
+      const hObj = dict.get(PDFName.of('Height'));
+      const bpcObj = dict.get(PDFName.of('BitsPerComponent'));
+      const cs = dict.get(PDFName.of('ColorSpace'));
+      const w = wObj instanceof PDFNumber ? wObj.asNumber() : 0;
+      const h = hObj instanceof PDFNumber ? hObj.asNumber() : 0;
+      const bpc = bpcObj instanceof PDFNumber ? bpcObj.asNumber() : 8;
+      const channels: 1 | 3 | 4 | null =
+        cs === PDFName.of('DeviceGray') ? 1 : cs === PDFName.of('DeviceRGB') ? 3 : cs === PDFName.of('DeviceCMYK') ? 4 : null;
+
+      if (bpc === 8 && channels !== null && w > 0 && h > 0) {
+        const pngBytes = await decodeFlateImageToPng(obj.contents, w, h, channels);
+        if (pngBytes !== null) {
+          foundCount += 1;
+          const idxLabel = String(foundCount).padStart(3, '0');
+          zipInput[sanitizeZipEntryName(`${op.outputBaseName}_img_${idxLabel}.png`)] = [pngBytes, { level: 0 }];
+        }
+      }
     }
   }
 
-  if (foundCount === 0) {
-    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No directly extractable JPEG/JP2 embedded images found.');
-  }
+  if (foundCount === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No extractable embedded images found in this PDF.');
 
   onProgress(85, 'archiving-images-zip');
   const zipBytes = zipSync(zipInput);
   onProgress(100, 'done');
-  return [
-    { fileName: `${op.outputBaseName}_images.zip`, mimeType: 'application/zip', byteLength: zipBytes.byteLength, buffer: toIndependentBuffer(zipBytes) },
-  ];
+  return [{ fileName: sanitizeZipEntryName(`${op.outputBaseName}_images.zip`), mimeType: 'application/zip', byteLength: zipBytes.byteLength, buffer: toIndependentBuffer(zipBytes) }];
 }
 
-function escapeCsvCell(value: string): string {
-  if (value.includes(',') || value.includes('"') || value.includes('\n')) {
-    return `"${value.replace(/"/g, '""')}"`;
+export function escapeCsvCell(value: string): string {
+  const safe = neutralizeCsvFormula(value);
+  if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
-export interface PositionedTextCell { readonly x: number; readonly y: number; readonly text: string; }
+export interface PositionedTextCell { readonly x: number; readonly y: number; readonly text: string; readonly width?: number; }
 
 export function clusterTextItemsToCsvRows(
   cells: readonly PositionedTextCell[],
@@ -77,25 +152,23 @@ export function clusterTextItemsToCsvRows(
   for (const cell of sorted) {
     const lastRow = rows.at(-1);
     const anchor = lastRow?.[0];
-    if (lastRow !== undefined && anchor !== undefined && Math.abs(anchor.y - cell.y) <= rowTolerancePt) {
-      lastRow.push(cell);
-    } else {
-      rows.push([cell]);
-    }
+    if (lastRow !== undefined && anchor !== undefined && Math.abs(anchor.y - cell.y) <= rowTolerancePt) lastRow.push(cell);
+    else rows.push([cell]);
   }
   return rows.map((row) => {
     row.sort((a, b) => a.x - b.x);
     const cols: string[] = [];
     let currentCol = '';
-    let prevX: number | null = null;
+    let prevRightEdge: number | null = null;
     for (const item of row) {
-      if (prevX !== null && item.x - prevX > colGapPt) {
+      if (prevRightEdge !== null && item.x - prevRightEdge > colGapPt) {
         cols.push(currentCol.trim());
         currentCol = item.text;
       } else {
         currentCol = currentCol.length > 0 ? `${currentCol} ${item.text}` : item.text;
       }
-      prevX = item.x + item.text.length * 4.5;
+      const itemWidth = item.width !== undefined && item.width > 0 ? item.width : item.text.length * 4.8;
+      prevRightEdge = item.x + itemWidth;
     }
     if (currentCol.trim().length > 0) cols.push(currentCol.trim());
     return cols;
@@ -108,9 +181,7 @@ export async function executeExtractTablesCsv(
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly extractedText: string }> {
   const buf = sourceBuffers[op.documentId];
-  if (buf === undefined) {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
-  }
+  if (buf === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   onProgress(10, 'loading-table-parser');
   const doc = await openLocalPdfJsDocument(new Uint8Array(buf));
   const csvLines: string[] = [];
@@ -125,7 +196,12 @@ export async function executeExtractTablesCsv(
           const text = item.str?.trim() ?? '';
           const transform = item.transform;
           if (text.length === 0 || transform === undefined) continue;
-          cells.push({ x: transform[4] ?? 0, y: transform[5] ?? 0, text });
+          cells.push({
+            x: transform[4] ?? 0,
+            y: transform[5] ?? 0,
+            text,
+            ...(typeof item.width === 'number' && item.width > 0 ? { width: item.width } : {}),
+          });
         }
         const rows = clusterTextItemsToCsvRows(cells);
         if (rows.length > 0) {

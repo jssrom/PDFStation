@@ -9,7 +9,7 @@ type StateListener = (state: OfflineGuardState) => void;
 function detectStrictCsp(): boolean {
   const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
   const content = meta?.getAttribute('content') ?? '';
-  return content.includes("connect-src 'none'");
+  return content.includes("connect-src 'none'") || content.includes("connect-src 'self'");
 }
 
 export class OfflineGuard {

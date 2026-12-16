@@ -6,6 +6,7 @@ export interface PdfJsViewport {
 export interface PdfJsTextItem {
   readonly str?: string;
   readonly hasEOL?: boolean;
+  readonly width?: number;
   readonly transform?: readonly number[];
 }
 
@@ -43,21 +44,26 @@ let configuredPdfJsPromise: Promise<PdfJsRawModule> | null = null;
 async function getConfiguredPdfJs(): Promise<PdfJsRawModule> {
   if (configuredPdfJsPromise === null) {
     configuredPdfJsPromise = (async () => {
-      const [pdfjs, workerUrlModule] = await Promise.all([
-        import('pdfjs-dist') as unknown as Promise<PdfJsRawModule>,
-        import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
-      ]);
-      pdfjs.GlobalWorkerOptions.workerSrc = workerUrlModule.default;
+      const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsRawModule;
+      const isInsideWebWorker = typeof document === 'undefined';
+
+      if (isInsideWebWorker) {
+        const workerMod = await import('pdfjs-dist/build/pdf.worker.min.mjs');
+        const g = globalThis as Record<string, unknown>;
+        if (g['pdfjsWorker'] === undefined) {
+          g['pdfjsWorker'] = workerMod;
+        }
+      } else {
+        const workerUrlModule = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
+        pdfjs.GlobalWorkerOptions.workerSrc = workerUrlModule.default;
+      }
+
       return pdfjs;
     })();
   }
   return await configuredPdfJsPromise;
 }
 
-/**
- * Opens a local PDF in-memory using pdfjs-dist v4 with its same-origin bundled worker
- * (100% compatible with GitHub Pages base paths and CSP connect-src 'none').
- */
 export async function openLocalPdfJsDocument(data: Uint8Array): Promise<PdfJsDocument> {
   const pdfjs = await getConfiguredPdfJs();
   const copy = new Uint8Array(data.byteLength);

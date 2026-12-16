@@ -23,6 +23,8 @@ export function parseRangeExpression(
     throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', 'No valid page segments found.');
   }
 
+  const MAX_EXPANDED_PAGES = 2000;
+  let totalExpanded = 0;
   const groups: number[][] = [];
 
   for (const segment of segments) {
@@ -49,12 +51,20 @@ export function parseRangeExpression(
       }
 
       const group: number[] = [];
+      totalExpanded += end - start + 1;
+      if (totalExpanded > MAX_EXPANDED_PAGES) {
+        throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', `Selection exceeds maximum of ${String(MAX_EXPANDED_PAGES)} expanded pages.`);
+      }
       for (let page = start; page <= end; page += 1) {
         group.push(page - 1);
       }
       groups.push(group);
     } else {
       const page = parsePageToken(segment.toLowerCase(), totalPages);
+      totalExpanded += 1;
+      if (totalExpanded > MAX_EXPANDED_PAGES) {
+        throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', `Selection exceeds maximum of ${String(MAX_EXPANDED_PAGES)} expanded pages.`);
+      }
       groups.push([page - 1]);
     }
   }
@@ -98,7 +108,9 @@ export function resolveSplitGroups(
           'Split interval must be a positive integer.',
         );
       }
-      const groups: number[][] = [];
+      const MAX_EXPANDED_PAGES = 2000;
+  let totalExpanded = 0;
+  const groups: number[][] = [];
       for (let i = 0; i < totalPages; i += mode.interval) {
         const chunk: number[] = [];
         const limit = Math.min(i + mode.interval, totalPages);
@@ -111,7 +123,9 @@ export function resolveSplitGroups(
     }
 
     case 'extract-all': {
-      const groups: number[][] = [];
+      const MAX_EXPANDED_PAGES = 2000;
+  let totalExpanded = 0;
+  const groups: number[][] = [];
       for (let i = 0; i < totalPages; i += 1) {
         groups.push([i]);
       }

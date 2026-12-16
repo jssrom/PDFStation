@@ -95,6 +95,7 @@ export function extractUnifiedTransferables(request: UnifiedWorkerRequest): Tran
       seen.add(op.backImage.buffer);
     } else if (op.tool === 'receipts-binder') {
       for (const r of op.receipts) seen.add(r.buffer);
+      if (op.arabicFontBytes !== undefined) seen.add(op.arabicFontBytes);
     }
   }
 

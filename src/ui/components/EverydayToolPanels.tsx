@@ -8,6 +8,7 @@ import type {
 } from '@core/types.everyday';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
+import { InteractivePageCanvas } from './InteractivePageCanvas';
 
 export interface EverydayOptionsState {
   // 6. ID Card
@@ -54,6 +55,8 @@ export interface EverydayToolPanelsProps {
   readonly arabicFontName: string | null;
   readonly onSelectArabicFont: (file: File) => void;
   readonly totalDocsCount: number;
+  readonly activeDocKey: string | null;
+  readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
 }
 
 export function EverydayToolPanels({
@@ -69,6 +72,8 @@ export function EverydayToolPanels({
   arabicFontName,
   onSelectArabicFont,
   totalDocsCount,
+  activeDocKey,
+  loadActivePdfBuffer,
 }: EverydayToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -134,6 +139,26 @@ export function EverydayToolPanels({
 
     return (
       <div className="tool-panel">
+        <InteractivePageCanvas
+          mode="point"
+          docKey={activeDocKey}
+          loadPdfBuffer={loadActivePdfBuffer}
+          fillItems={everyday.fillItems}
+          onPickPoint={(pageNumber, xRatio, yRatio) => {
+            onChange('fillItems', [
+              ...everyday.fillItems,
+              {
+                id: `fill-${String(Date.now())}`,
+                pageNumber,
+                kind: 'text',
+                text: isAr ? 'النص هنا' : 'Text here',
+                xRatio: Number(xRatio.toFixed(3)),
+                yRatio: Number(yRatio.toFixed(3)),
+                fontSize: 13,
+              },
+            ]);
+          }}
+        />
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           <button type="button" className="btn btn--sm" onClick={() => { addItem('text'); }}>+ {isAr ? 'إضافة نص' : 'Add Text'}</button>
           <button type="button" className="btn btn--sm" onClick={() => { addItem('checkmark'); }}>+ {isAr ? 'علامة صح (✓)' : 'Checkmark (✓)'}</button>
@@ -195,6 +220,26 @@ export function EverydayToolPanels({
     ];
     return (
       <div className="tool-panel">
+        <InteractivePageCanvas
+          mode="point"
+          docKey={activeDocKey}
+          loadPdfBuffer={loadActivePdfBuffer}
+          fillItems={everyday.fillItems}
+          onPickPoint={(pageNumber, xRatio, yRatio) => {
+            onChange('fillItems', [
+              ...everyday.fillItems,
+              {
+                id: `fill-${String(Date.now())}`,
+                pageNumber,
+                kind: 'text',
+                text: isAr ? 'النص هنا' : 'Text here',
+                xRatio: Number(xRatio.toFixed(3)),
+                yRatio: Number(yRatio.toFixed(3)),
+                fontSize: 13,
+              },
+            ]);
+          }}
+        />
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           {stamps.map((s) => (
             <button
@@ -262,6 +307,11 @@ export function EverydayToolPanels({
         <label className="checkbox-label">
           <input type="checkbox" checked={everyday.receiptsSummaryCover} onChange={(e) => { onChange('receiptsSummaryCover', e.target.checked); }} />
           <span>{isAr ? 'إضافة صفحة فهرس وملخص للمصاريف في البداية' : 'Add an Expenses Summary cover page'}</span>
+        </label>
+        <label className="field" style={{ maxInlineSize: '280px' }}>
+          <span>{isAr ? 'خط عربي لأسماء المتاجر العربية (اختياري)' : 'Local Arabic Font for Arabic Stores (Optional)'}</span>
+          <input type="file" accept=".ttf,.otf" onChange={handleFont} />
+          {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
         </label>
 
         <ul className="doc-list">

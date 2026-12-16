@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { openLocalPdfJsDocument, type PdfJsDocument } from '@core/rendering/pdfjsLoader';
+import type { RedactionBox } from '@core/types.campus';
+import type { FormFillOverlayItem } from '@core/types.everyday';
+import { clampCanvasDimensions } from '@core/utils/securityUtils';
+import { useI18n } from '@i18n/I18nProvider';
+
+export interface InteractivePageCanvasProps {
+  readonly mode: 'point' | 'box';
+  readonly loadPdfBuffer: () => Promise<ArrayBuffer | null>;
+  readonly docKey: string | null;
+  readonly boxes?: readonly RedactionBox[];
+  readonly onAddBox?: (box: RedactionBox) => void;
+  readonly fillItems?: readonly FormFillOverlayItem[];
+  readonly onPickPoint?: (pageNumber: number, xRatio: number, yRatio: number) => void;
+}
+
+export function InteractivePageCanvas({
+  mode,
+  loadPdfBuffer,
+  docKey,
+  boxes,
+  onAddBox,
+  fillItems,
+  onPickPoint,
+}: InteractivePageCanvasProps) {
+  const { locale } = useI18n();
+  const isAr = locale === 'ar';
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [pdfDoc, setPdfDoc] = useState<PdfJsDocument | null>(null);
+  const [pageNum, setPageNum] = useState(1);
+  const [dragStart, setDragStart] = useState<readonly [number, number] | null>(null);
+  const [dragCurrent, setDragCurrent] = useState<readonly [number, number] | null>(null);
+
+  useEffect(() => {
+    if (docKey === null) { setPdfDoc(null); return; }
+    const state = { active: true };
+    let current: PdfJsDocument | null = null;
+    setPageNum(1);
+
+    void loadPdfBuffer()
+      .then(async (buf) => {
+        if (!state.active || buf === null) return;
+        const doc = await openLocalPdfJsDocument(new Uint8Array(buf));
+        if (!state.active) { void doc.destroy(); return; }
+        current = doc;
+        setPdfDoc(doc);
+      })
+      .catch(() => { if (state.active) setPdfDoc(null); });
+
+    return () => { state.active = false; if (current !== null) void current.destroy(); };
+  }, [docKey, loadPdfBuffer]);
+
+  useEffect(() => {
+    if (pdfDoc === null) return;
+    const state = { active: true };
+    const safePage = Math.min(pdfDoc.numPages, Math.max(1, pageNum));
+
+    void pdfDoc.getPage(safePage).then(async (page) => {
+      try {
+        if (!state.active) return;
+        const baseVp = page.getViewport({ scale: 1 });
+        const targetScale = 560 / Math.max(1, baseVp.width);
+        const rawVp = page.getViewport({ scale: targetScale });
+        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
+        const vp = clamped.scaleFactor < 1 ? page.getViewport({ scale: targetScale * clamped.scaleFactor }) : rawVp;
+        const canvas = canvasRef.current;
+        if (canvas === null) return;
+        canvas.width = clamped.width; canvas.height = clamped.height;
+        const ctx = canvas.getContext('2d');
+        if (ctx === null) return;
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      } finally {
+        page.cleanup();
+      }
+    });
+
+    return () => { state.active = false; };
+  }, [pdfDoc, pageNum]);
+
+  const toRatio = (e: PointerEvent<HTMLDivElement>): readonly [number, number] => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return [
+      Math.min(1, Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width))),
+      Math.min(1, Math.max(0, (e.clientY - rect.top) / Math.max(1, rect.height))),
+    ];
+  };
+
+  const handlePointerDown = (e: PointerEvent<HTMLDivElement>): void => {
+    const pt = toRatio(e);
+    if (mode === 'point') { onPickPoint?.(pageNum, pt[0], pt[1]); return; }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragStart(pt); setDragCurrent(pt);
+  };
+
+  const handlePointerMove = (e: PointerEvent<HTMLDivElement>): void => {
+    if (mode !== 'box' || dragStart === null) return;
+    setDragCurrent(toRatio(e));
+  };
+
+  const handlePointerUp = (): void => {
+    if (mode !== 'box' || dragStart === null || dragCurrent === null) { setDragStart(null); setDragCurrent(null); return; }
+    const xRatio = Math.min(dragStart[0], dragCurrent[0]);
+    const yRatio = Math.min(dragStart[1], dragCurrent[1]);
+    const widthRatio = Math.abs(dragCurrent[0] - dragStart[0]);
+    const heightRatio = Math.abs(dragCurrent[1] - dragStart[1]);
+
+    if (widthRatio >= 0.015 && heightRatio >= 0.01) {
+      onAddBox?.({
+        pageIndex: pageNum - 1,
+        xRatio: Number(xRatio.toFixed(3)),
+        yRatio: Number(yRatio.toFixed(3)),
+        widthRatio: Number(widthRatio.toFixed(3)),
+        heightRatio: Number(heightRatio.toFixed(3)),
+      });
+    }
+    setDragStart(null); setDragCurrent(null);
+  };
+
+  if (docKey === null || pdfDoc === null) return null;
+
+  const pageBoxes = (boxes ?? []).filter((b) => b.pageIndex === pageNum - 1);
+  const pageFills = (fillItems ?? []).filter((f) => f.pageNumber === pageNum);
+  const previewRect =
+    dragStart !== null && dragCurrent !== null
+      ? {
+          left: Math.min(dragStart[0], dragCurrent[0]) * 100,
+          top: Math.min(dragStart[1], dragCurrent[1]) * 100,
+          width: Math.abs(dragCurrent[0] - dragStart[0]) * 100,
+          height: Math.abs(dragCurrent[1] - dragStart[1]) * 100,
+        }
+      : null;
+
+  return (
+    <div className="interactive-canvas-box">
+      <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.5rem' }}>
+        <button type="button" className="btn btn--sm" disabled={pageNum <= 1} onClick={() => { setPageNum((p) => Math.max(1, p - 1)); }}>◀</button>
+        <span className="meta-chip">{isAr ? `صفحة ${String(pageNum)} من ${String(pdfDoc.numPages)}` : `Page ${String(pageNum)} / ${String(pdfDoc.numPages)}`}</span>
+        <button type="button" className="btn btn--sm" disabled={pageNum >= pdfDoc.numPages} onClick={() => { setPageNum((p) => Math.min(pdfDoc.numPages, p + 1)); }}>▶</button>
+        <span className="field-hint">
+          {mode === 'box'
+            ? (isAr ? 'اسحب بالماوس فوق الصفحة لرسم مستطيل الطمس مباشرة' : 'Click & drag directly on the page to draw a redaction box')
+            : (isAr ? 'انقر في أي موضع على الصفحة لوضع النص أو العلامة بدقة' : 'Click anywhere on the page to place a text or mark item')}
+        </span>
+      </div>
+
+      <div className="interactive-stage" dir="ltr" onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}>
+        <canvas ref={canvasRef} className="interactive-canvas" />
+        {pageBoxes.map((box, idx) => (
+          <div key={`rb-${String(idx)}`} className="overlay-redaction-box" style={{ left: `${String(box.xRatio * 100)}%`, top: `${String(box.yRatio * 100)}%`, width: `${String(box.widthRatio * 100)}%`, height: `${String(box.heightRatio * 100)}%` }} />
+        ))}
+        {previewRect !== null && (
+          <div className="overlay-redaction-box overlay-redaction-box--draft" style={{ left: `${String(previewRect.left)}%`, top: `${String(previewRect.top)}%`, width: `${String(previewRect.width)}%`, height: `${String(previewRect.height)}%` }} />
+        )}
+        {pageFills.map((item) => (
+          <span key={item.id} className="overlay-fill-pin" style={{ left: `${String(item.xRatio * 100)}%`, top: `${String(item.yRatio * 100)}%` }}>
+            {item.kind === 'checkmark' ? '✓' : item.kind === 'circle' ? '○' : item.text || 'T'}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}

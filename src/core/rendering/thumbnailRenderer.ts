@@ -1,4 +1,5 @@
 import type { DocumentId, PageReference } from '../types';
+import { clampCanvasDimensions } from '../utils/securityUtils';
 import { openLocalPdfJsDocument, type PdfJsDocument } from './pdfjsLoader';
 
 function isAborted(signal: AbortSignal): boolean {
@@ -28,11 +29,13 @@ export class PdfThumbnailRenderer {
       const baseViewport = page.getViewport({ scale: 1, rotation: pageRef.rotation });
       const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
       const scale = (targetWidthPx * dpr) / Math.max(1, baseViewport.width);
-      const viewport = page.getViewport({ scale, rotation: pageRef.rotation });
+      const rawViewport = page.getViewport({ scale, rotation: pageRef.rotation });
+      const clamped = clampCanvasDimensions(rawViewport.width, rawViewport.height);
+      const viewport = clamped.scaleFactor < 1 ? page.getViewport({ scale: scale * clamped.scaleFactor, rotation: pageRef.rotation }) : rawViewport;
 
       const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.ceil(viewport.width));
-      canvas.height = Math.max(1, Math.ceil(viewport.height));
+      canvas.width = clamped.width;
+      canvas.height = clamped.height;
 
       const ctx = canvas.getContext('2d', { alpha: false });
       if (ctx === null) {

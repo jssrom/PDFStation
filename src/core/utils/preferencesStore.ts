@@ -1,4 +1,5 @@
 import type { ActiveWorkspaceTool } from '../types.unified';
+import { TOOL_MICRO_GUIDES } from './toolMicroGuides';
 
 const PREFS_KEY = 'pdftoolbox.user.prefs.v1';
 
@@ -14,15 +15,29 @@ export const DEFAULT_PREFS: UserPreferences = {
   recentTools: [],
 };
 
+function isValidTool(value: unknown): value is ActiveWorkspaceTool {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(TOOL_MICRO_GUIDES, value);
+}
+
 export function loadUserPreferences(): UserPreferences {
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
     if (raw === null) return DEFAULT_PREFS;
-    const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    const parsed = JSON.parse(raw) as unknown;
+    if (typeof parsed !== 'object' || parsed === null) return DEFAULT_PREFS;
+    const obj = parsed as Record<string, unknown>;
+
+    const pinned = Array.isArray(obj['pinnedTools'])
+      ? obj['pinnedTools'].filter(isValidTool).slice(0, 6)
+      : DEFAULT_PREFS.pinnedTools;
+    const recent = Array.isArray(obj['recentTools'])
+      ? obj['recentTools'].filter(isValidTool).slice(0, 5)
+      : [];
+
     return {
-      uiMode: parsed.uiMode === 'advanced' ? 'advanced' : 'simple',
-      pinnedTools: Array.isArray(parsed.pinnedTools) ? parsed.pinnedTools : DEFAULT_PREFS.pinnedTools,
-      recentTools: Array.isArray(parsed.recentTools) ? parsed.recentTools : [],
+      uiMode: obj['uiMode'] === 'advanced' ? 'advanced' : 'simple',
+      pinnedTools: pinned.length > 0 ? pinned : DEFAULT_PREFS.pinnedTools,
+      recentTools: recent,
     };
   } catch {
     return DEFAULT_PREFS;

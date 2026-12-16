@@ -43,7 +43,7 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
               <dt>CSP Policy</dt>
               <dd className={guardState.cspEnforced ? 'text-safe' : 'text-warn'}>
                 {guardState.cspEnforced
-                  ? "connect-src 'none' ✓"
+                  ? "connect-src 'self' (0 3rd-party) ✓"
                   : isAr
                     ? 'وضع التطوير (يُفعّل في الإنتاج)'
                     : 'Dev Mode (Enforced in Prod)'}

@@ -1,5 +1,6 @@
 import { PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
 import type { CompressionProfile } from '../../types';
+import { clampCanvasDimensions } from '../../utils/securityUtils';
 
 const MIN_IMAGE_BYTES_TO_RECOMPRESS = 16 * 1024;
 
@@ -12,9 +13,7 @@ async function reencodeJpegBytes(
   maxDimensionPx: number,
   quality: number,
 ): Promise<{ readonly bytes: Uint8Array; readonly width: number; readonly height: number } | null> {
-  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
-    return null;
-  }
+  if (typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') return null;
 
   const copy = new Uint8Array(rawBytes.byteLength);
   copy.set(rawBytes);
@@ -24,16 +23,15 @@ async function reencodeJpegBytes(
   try {
     const longestSide = Math.max(bitmap.width, bitmap.height);
     const scale = longestSide > maxDimensionPx ? maxDimensionPx / longestSide : 1;
-    const nextW = Math.max(1, Math.round(bitmap.width * scale));
-    const nextH = Math.max(1, Math.round(bitmap.height * scale));
+    const clamped = clampCanvasDimensions(bitmap.width * scale, bitmap.height * scale);
 
-    const canvas = new OffscreenCanvas(nextW, nextH);
+    const canvas = new OffscreenCanvas(clamped.width, clamped.height);
     const ctx = canvas.getContext('2d');
     if (ctx === null) return null;
 
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bitmap, 0, 0, nextW, nextH);
+    ctx.drawImage(bitmap, 0, 0, clamped.width, clamped.height);
 
     const outBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality });
     const outBytes = new Uint8Array(await outBlob.arrayBuffer());
@@ -41,10 +39,8 @@ async function reencodeJpegBytes(
     canvas.width = 0;
     canvas.height = 0;
 
-    if (outBytes.byteLength >= rawBytes.byteLength) {
-      return null;
-    }
-    return { bytes: outBytes, width: nextW, height: nextH };
+    if (outBytes.byteLength >= rawBytes.byteLength) return null;
+    return { bytes: outBytes, width: clamped.width, height: clamped.height };
   } catch {
     return null;
   } finally {
@@ -56,25 +52,17 @@ export async function downsampleEmbeddedImages(
   originalBytes: Uint8Array,
   profile: CompressionProfile,
 ): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(originalBytes, {
-    updateMetadata: false,
-    throwOnInvalidObject: false,
-  });
-
+  const doc = await PDFDocument.load(originalBytes, { updateMetadata: false, throwOnInvalidObject: false });
   const maxDimensionPx = targetMaxPixelsForDpi(profile.targetDpi);
   const indirectObjects = doc.context.enumerateIndirectObjects();
   let modifiedAnyImage = false;
 
   for (const [ref, obj] of indirectObjects) {
     if (!(obj instanceof PDFRawStream)) continue;
-
     const dict = obj.dict;
-    const subtype = dict.get(PDFName.of('Subtype'));
-    if (subtype !== PDFName.of('Image')) continue;
+    if (dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
     if (dict.has(PDFName.of('SMask')) || dict.has(PDFName.of('Mask'))) continue;
-
-    const filter = dict.get(PDFName.of('Filter'));
-    if (filter !== PDFName.of('DCTDecode')) continue;
+    if (dict.get(PDFName.of('Filter')) !== PDFName.of('DCTDecode')) continue;
 
     const rawContents = obj.contents;
     if (rawContents.byteLength < MIN_IMAGE_BYTES_TO_RECOMPRESS) continue;
@@ -87,14 +75,12 @@ export async function downsampleEmbeddedImages(
     dict.set(PDFName.of('Length'), PDFNumber.of(reencoded.bytes.byteLength));
     dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceRGB'));
     dict.set(PDFName.of('BitsPerComponent'), PDFNumber.of(8));
+    dict.delete(PDFName.of('Decode'));
+    dict.delete(PDFName.of('DecodeParms'));
 
-    const replacementStream = PDFRawStream.of(dict, reencoded.bytes);
-    doc.context.assign(ref, replacementStream);
+    doc.context.assign(ref, PDFRawStream.of(dict, reencoded.bytes));
     modifiedAnyImage = true;
   }
 
-  if (!modifiedAnyImage) {
-    return originalBytes;
-  }
-  return doc.save({ useObjectStreams: true });
+  return modifiedAnyImage ? doc.save({ useObjectStreams: true }) : originalBytes;
 }

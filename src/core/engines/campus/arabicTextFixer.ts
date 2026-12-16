@@ -2,6 +2,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { reverseGraphemeClusters } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
 const ARABIC_CHAR_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
@@ -28,7 +29,7 @@ function fixVisuallyReversedArabicLine(line: string): string {
   if (tokens === null) return line;
   const fixedTokens = tokens.map((token) => {
     if (!ARABIC_CHAR_REGEX.test(token)) return MIRROR_BRACKETS[token] ?? token;
-    return Array.from(token).reverse().join('');
+    return reverseGraphemeClusters(token);
   });
   return fixedTokens.reverse().join('').replace(/\s{2,}/g, ' ').trim();
 }

@@ -9,13 +9,13 @@ import {
 } from 'react';
 import { getDeviceCapabilities } from '@core/device/capabilities';
 import { runDesktopBatchFolder } from '@core/desktop/tauriBatchBridge';
-import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
 import { COMPRESSION_PRESETS } from '@core/engines/wasm/compressionProfiles';
 import { documentStore } from '@core/memory/opfsStorage';
 import {
   clearRecoverableSessionMeta,
   loadRecoverableSession,
   persistSessionBackup,
+  removeRecoverableDocMeta,
   restoreFilesFromSession,
   type RecoverableDocMeta,
 } from '@core/memory/sessionRecovery';
@@ -34,10 +34,11 @@ import {
   type PdfInspectionReport,
   type SupportedImageMime,
 } from '@core/types';
-import type { SavedPipeline, ScannerImageFrame } from '@core/types.campus';
+import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
 import type { ReceiptEntryInput } from '@core/types.everyday';
 import type { DesktopBatchProgress } from '@core/types.v2';
 import type { ActiveWorkspaceTool, UnifiedToolOperation } from '@core/types.unified';
+import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
 import {
   loadUserPreferences,
   recordRecentTool,
@@ -79,6 +80,9 @@ interface SidebarToolSpec {
 }
 
 const THEME_STORAGE_KEY = 'pdftoolbox.theme';
+const GENERATOR_TOOLS = new Set<ActiveWorkspaceTool>(['images-to-pdf', 'camera-scanner', 'id-card-merge', 'receipts-binder', 'markdown-to-pdf']);
+const READ_ONLY_TOOLS = new Set<ActiveWorkspaceTool>(['print-preflight', 'arabic-text-fixer', 'extract-images', 'extract-tables-csv', 'visual-diff', 'pdf-to-images']);
+const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(['merge', 'organize', 'visual-diff', 'replace-page', 'desktop-batch']);
 
 const INITIAL_OPTIONS: ToolOptionsState = {
   preserveOutline: true,
@@ -153,7 +157,7 @@ const INITIAL_CAMPUS: CampusOptionsState = {
   sigPlacement: 'bottom-end',
   sigWidthPt: 140,
   sigIncludeDate: true,
-  arabicReverseVisual: true,
+  arabicReverseVisual: false,
   arabicOutputFormat: 'txt',
   ocrLanguage: 'ara+eng',
   ocrDpi: 150,
@@ -219,15 +223,21 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function detectSupportedImageMime(file: File): SupportedImageMime | null {
+  if (file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp') return file.type;
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return null;
+}
+
 export function App() {
   const { locale, dict, toggleLocale } = useI18n();
   const isAr = locale === 'ar';
 
   const capabilities = useMemo(() => getDeviceCapabilities(), []);
-  const thumbnailCache = useMemo(
-    () => new ThumbnailLruCache(capabilities.thumbnailCacheLimit),
-    [capabilities.thumbnailCacheLimit],
-  );
+  const thumbnailCache = useMemo(() => new ThumbnailLruCache(capabilities.thumbnailCacheLimit), [capabilities.thumbnailCacheLimit]);
   const thumbnailRenderer = useMemo(() => new PdfThumbnailRenderer(), []);
 
   const [theme, setTheme] = useState<'dark' | 'light'>(resolveInitialTheme);
@@ -236,9 +246,8 @@ export function App() {
   const [activeTool, setActiveTool] = useState<ActiveWorkspaceTool>('merge');
 
   const [docs, setDocs] = useState<readonly LoadedDocument[]>([]);
-  const [recoverableSession, setRecoverableSession] = useState<readonly RecoverableDocMeta[]>(() =>
-    loadRecoverableSession(),
-  );
+  const [selectedDocId, setSelectedDocId] = useState<DocumentId | null>(null);
+  const [recoverableSession, setRecoverableSession] = useState<readonly RecoverableDocMeta[]>(() => loadRecoverableSession());
   const pagesHistory = useUndoRedo<readonly PageReference[]>([]);
   const workspacePages = pagesHistory.value;
 
@@ -246,19 +255,16 @@ export function App() {
   const [lastSelectedIdx, setLastSelectedIdx] = useState<number | null>(null);
   const [zoomIndex, setZoomIndex] = useState<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(false);
 
-  // Everyday viewer & Before/After slider modals
   const [viewerTarget, setViewerTarget] = useState<{ readonly fileName: string; readonly buffer: ArrayBuffer } | null>(null);
-  const [beforeAfterBuffers, setBeforeAfterBuffers] = useState<{
-    readonly before: ArrayBuffer;
-    readonly after: ArrayBuffer;
-  } | null>(null);
+  const [beforeAfterBuffers, setBeforeAfterBuffers] = useState<{ readonly before: ArrayBuffer; readonly after: ArrayBuffer } | null>(null);
 
   const [images, setImages] = useState<readonly ImageInputItem[]>([]);
   const [scannerFrames, setScannerFrames] = useState<readonly ScannerImageFrame[]>([]);
   const [receipts, setReceipts] = useState<readonly ReceiptEntryInput[]>([]);
-  const [idFront, setIdFront] = useState<{ readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; readonly buffer: ArrayBuffer } | null>(null);
-  const [idBack, setIdBack] = useState<{ readonly mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; readonly buffer: ArrayBuffer } | null>(null);
+  const [idFront, setIdFront] = useState<{ readonly mimeType: SupportedImageMime; readonly buffer: ArrayBuffer } | null>(null);
+  const [idBack, setIdBack] = useState<{ readonly mimeType: SupportedImageMime; readonly buffer: ArrayBuffer } | null>(null);
 
   const [options, setOptions] = useState<ToolOptionsState>(INITIAL_OPTIONS);
   const [campus, setCampus] = useState<CampusOptionsState>(INITIAL_CAMPUS);
@@ -277,29 +283,26 @@ export function App() {
   const [activeJobId, setActiveJobId] = useState<JobId | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<OperationResult | null>(null);
+  const [lastComparedDocId, setLastComparedDocId] = useState<DocumentId | null>(null);
   const [desktopBatchProgress, setDesktopBatchProgress] = useState<DesktopBatchProgress | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const docsRef = useRef<readonly LoadedDocument[]>(docs);
   docsRef.current = docs;
 
+  const targetDoc = useMemo(() => docs.find((d) => d.id === selectedDocId) ?? docs[0] ?? null, [docs, selectedDocId]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try { window.localStorage.setItem(THEME_STORAGE_KEY, theme); } catch { /* ignore */ }
   }, [theme]);
 
-  useEffect(() => {
-    saveUserPreferences(prefs);
-  }, [prefs]);
+  useEffect(() => { saveUserPreferences(prefs); }, [prefs]);
 
   useEffect(() => {
     offlineGuard.init();
     const unsub = offlineGuard.subscribe(setGuardState);
-    return () => {
-      unsub();
-      thumbnailCache.clearAll();
-      void thumbnailRenderer.closeAll();
-    };
+    return () => { unsub(); thumbnailCache.clearAll(); void thumbnailRenderer.closeAll(); };
   }, [thumbnailCache, thumbnailRenderer]);
 
   useEffect(() => {
@@ -307,32 +310,43 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
-      if (key === 'k') { e.preventDefault(); setPaletteOpen((prev) => !prev); }
-      else if (key === 'z' && !e.shiftKey && (activeTool === 'merge' || activeTool === 'organize')) { e.preventDefault(); pagesHistory.undo(); }
+      if (key === 'k') { e.preventDefault(); setPaletteOpen((prev) => !prev); return; }
+      const target = e.target;
+      const isTextInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        (target instanceof HTMLElement && target.isContentEditable);
+      if (isTextInput) return;
+
+      if (key === 'z' && !e.shiftKey && (activeTool === 'merge' || activeTool === 'organize')) { e.preventDefault(); pagesHistory.undo(); }
       else if ((key === 'y' || (key === 'z' && e.shiftKey)) && (activeTool === 'merge' || activeTool === 'organize')) { e.preventDefault(); pagesHistory.redo(); }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => { window.removeEventListener('keydown', onKeyDown); };
   }, [activeTool, pagesHistory]);
 
+  const clearSensitivePasswords = useCallback(() => {
+    setOptions((prev) =>
+      prev.userPassword === '' && prev.ownerPassword === '' && prev.unlockPassword === ''
+        ? prev
+        : { ...prev, userPassword: '', ownerPassword: '', unlockPassword: '' },
+    );
+    setCampus((prev) => (prev.shareOwnerPassword === '' ? prev : { ...prev, shareOwnerPassword: '' }));
+  }, []);
+
   const selectTool = useCallback((tool: ActiveWorkspaceTool) => {
     setActiveTool(tool);
     setResult(null);
+    setLastComparedDocId(null);
     setErrorMsg(null);
+    clearSensitivePasswords();
     setPrefs((prev) => ({ ...prev, recentTools: recordRecentTool(prev.recentTools, tool) }));
-  }, []);
+  }, [clearSensitivePasswords]);
 
-  const updateOption = useCallback(<K extends keyof ToolOptionsState>(key: K, value: ToolOptionsState[K]) => {
-    setOptions((prev) => ({ ...prev, [key]: value }));
-  }, []);
-
-  const updateCampus = useCallback(<K extends keyof CampusOptionsState>(key: K, value: CampusOptionsState[K]) => {
-    setCampus((prev) => ({ ...prev, [key]: value }));
-  }, []);
-
-  const updateEveryday = useCallback(<K extends keyof EverydayOptionsState>(key: K, value: EverydayOptionsState[K]) => {
-    setEveryday((prev) => ({ ...prev, [key]: value }));
-  }, []);
+  const updateOption = useCallback(<K extends keyof ToolOptionsState>(key: K, value: ToolOptionsState[K]) => { setOptions((prev) => ({ ...prev, [key]: value })); }, []);
+  const updateCampus = useCallback(<K extends keyof CampusOptionsState>(key: K, value: CampusOptionsState[K]) => { setCampus((prev) => ({ ...prev, [key]: value })); }, []);
+  const updateEveryday = useCallback(<K extends keyof EverydayOptionsState>(key: K, value: EverydayOptionsState[K]) => { setEveryday((prev) => ({ ...prev, [key]: value })); }, []);
 
   const loadDocumentBuffer = useCallback(async (docId: DocumentId): Promise<ArrayBuffer> => {
     const entry = docsRef.current.find((d) => d.id === docId);
@@ -342,23 +356,19 @@ export function App() {
     return cloneBufferForTransfer(entry.memoryBuffer);
   }, []);
 
-  const renderThumbnail = useCallback(
-    (page: PageReference, signal: AbortSignal): Promise<ImageBitmap> =>
-      thumbnailRenderer.renderPageBitmap(page, loadDocumentBuffer, signal, 170),
-    [loadDocumentBuffer, thumbnailRenderer],
-  );
+  const loadActivePdfBuffer = useCallback(async (): Promise<ArrayBuffer | null> => {
+    if (targetDoc === null) return null;
+    return await loadDocumentBuffer(targetDoc.id);
+  }, [loadDocumentBuffer, targetDoc]);
 
-  const renderHighRes = useCallback(
-    (page: PageReference, signal: AbortSignal): Promise<ImageBitmap> =>
-      thumbnailRenderer.renderPageBitmap(page, loadDocumentBuffer, signal, 720),
-    [loadDocumentBuffer, thumbnailRenderer],
-  );
+  const renderThumbnail = useCallback((page: PageReference, signal: AbortSignal): Promise<ImageBitmap> => thumbnailRenderer.renderPageBitmap(page, loadDocumentBuffer, signal, 170), [loadDocumentBuffer, thumbnailRenderer]);
+  const renderHighRes = useCallback((page: PageReference, signal: AbortSignal): Promise<ImageBitmap> => thumbnailRenderer.renderPageBitmap(page, loadDocumentBuffer, signal, 720), [loadDocumentBuffer, thumbnailRenderer]);
 
   const ingestFiles = useCallback(
     async (files: readonly File[]) => {
       setErrorMsg(null);
       setResult(null);
-      const newlyBackedUp: { readonly id: DocumentId; readonly fileName: string; readonly blob: Blob }[] = [];
+      const newlyBackedUp: { readonly id: DocumentId; readonly fileName: string; readonly blob: Blob; readonly alreadyInOpfs: boolean }[] = [];
 
       for (const file of files) {
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
@@ -366,8 +376,11 @@ export function App() {
           try {
             const useOpfs = file.size >= capabilities.opfsThresholdBytes;
             let loadedEntry: LoadedDocument;
+            let alreadyInOpfs = false;
+
             if (useOpfs) {
-              await documentStore.writeFromBlob(docId, file);
+              const written = await documentStore.writeFromBlob(docId, file);
+              alreadyInOpfs = written.backend === 'opfs';
               const inspectionBuffer = await documentStore.readAsArrayBuffer(docId);
               const report = await pdfWorkerPool.inspect({ type: 'INSPECT_PDF', jobId: makeJobId(), documentId: docId, fileName: file.name, buffer: inspectionBuffer });
               loadedEntry = { id: docId, report, storage: 'opfs' };
@@ -376,13 +389,13 @@ export function App() {
               const report = await pdfWorkerPool.inspect({ type: 'INSPECT_PDF', jobId: makeJobId(), documentId: docId, fileName: file.name, buffer: cloneBufferForTransfer(rawBuffer) });
               loadedEntry = { id: docId, report, storage: 'memory', memoryBuffer: rawBuffer };
             }
-            newlyBackedUp.push({ id: docId, fileName: file.name, blob: file });
+
+            newlyBackedUp.push({ id: docId, fileName: file.name, blob: file, alreadyInOpfs });
             setDocs((prev) => [...prev, loadedEntry]);
+            setSelectedDocId(docId);
             pagesHistory.set((prev) => {
               const added: PageReference[] = [];
-              for (let p = 0; p < loadedEntry.report.pageCount; p += 1) {
-                added.push({ documentId: docId, sourcePageIndex: p, rotation: 0 });
-              }
+              for (let p = 0; p < loadedEntry.report.pageCount; p += 1) added.push({ documentId: docId, sourcePageIndex: p, rotation: 0 });
               return [...prev, ...added];
             });
             if (loadedEntry.report.metadata.title !== null && options.metaTitle === '') updateOption('metaTitle', loadedEntry.report.metadata.title);
@@ -390,9 +403,14 @@ export function App() {
           } catch (err) {
             setErrorMsg(err instanceof Error ? err.message : dict.errors.unknownError);
           }
-        } else if (file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp') {
-          const buffer = await file.arrayBuffer();
-          setImages((prev) => [...prev, { id: `img-${String(Date.now())}-${Math.random().toString(36).slice(2, 7)}`, fileName: file.name, mimeType: file.type as SupportedImageMime, buffer }]);
+        } else {
+          const imgMime = detectSupportedImageMime(file);
+          if (imgMime !== null) {
+            const buffer = await file.arrayBuffer();
+            setImages((prev) => [...prev, { id: `img-${String(Date.now())}-${Math.random().toString(36).slice(2, 7)}`, fileName: file.name, mimeType: imgMime, buffer }]);
+          } else {
+            setErrorMsg(isAr ? `صيغة الملف "${file.name}" غير مدعومة. استخدم PDF أو صور JPG / PNG / WebP.` : `Unsupported file format "${file.name}". Please use PDF, JPEG, PNG, or WebP.`);
+          }
         }
       }
 
@@ -401,31 +419,30 @@ export function App() {
         void persistSessionBackup(newlyBackedUp);
       }
     },
-    [capabilities.opfsThresholdBytes, dict.errors.unknownError, options.metaAuthor, options.metaTitle, pagesHistory, updateOption],
+    [capabilities.opfsThresholdBytes, dict.errors.unknownError, isAr, options.metaAuthor, options.metaTitle, pagesHistory, updateOption],
   );
 
-  useEffect(() => {
-    registerPwaFileLaunchConsumer((sharedFiles) => { void ingestFiles(sharedFiles); });
-  }, [ingestFiles]);
+  useEffect(() => { registerPwaFileLaunchConsumer((sharedFiles) => { void ingestFiles(sharedFiles); }); }, [ingestFiles]);
 
   const handleLoadSamplePdf = useCallback(async () => {
+    if (loadingSample) return;
+    setLoadingSample(true);
     try {
       const { generateBuiltInSamplePdf } = await import('@core/utils/samplePdfGenerator');
       const sampleFile = await generateBuiltInSamplePdf();
       await ingestFiles([sampleFile]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : dict.errors.unknownError);
+    } finally {
+      setLoadingSample(false);
     }
-  }, [dict.errors.unknownError, ingestFiles]);
+  }, [dict.errors.unknownError, ingestFiles, loadingSample]);
 
   const handleRestoreSession = useCallback(async () => {
     const restored = await restoreFilesFromSession(recoverableSession);
     setRecoverableSession([]);
-    if (restored.length > 0) {
-      await ingestFiles(restored);
-    } else {
-      clearRecoverableSessionMeta();
-    }
+    if (restored.length > 0) await ingestFiles(restored);
+    else clearRecoverableSessionMeta();
   }, [ingestFiles, recoverableSession]);
 
   const handleFileInputChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
@@ -464,9 +481,7 @@ export function App() {
     setSelectedPages((prev) => {
       const next = new Set(prev);
       if (shiftKey && lastSelectedIdx !== null) {
-        const start = Math.min(lastSelectedIdx, index);
-        const end = Math.max(lastSelectedIdx, index);
-        for (let i = start; i <= end; i += 1) next.add(i);
+        for (let i = Math.min(lastSelectedIdx, index); i <= Math.max(lastSelectedIdx, index); i += 1) next.add(i);
       } else if (next.has(index)) next.delete(index);
       else next.add(index);
       return next;
@@ -503,8 +518,13 @@ export function App() {
     thumbnailCache.clearDocument(docId);
     await thumbnailRenderer.closeDocument(docId);
     await documentStore.remove(docId);
-    setDocs((prev) => prev.filter((d) => d.id !== docId));
-    pagesHistory.set((prev) => prev.filter((p) => p.documentId !== docId));
+    removeRecoverableDocMeta(docId);
+    setDocs((prev) => {
+      const next = prev.filter((d) => d.id !== docId);
+      setSelectedDocId((curr) => (curr === docId ? (next[0]?.id ?? null) : curr));
+      return next;
+    });
+    pagesHistory.mapAll((snapshot) => snapshot.filter((p) => p.documentId !== docId));
     setSelectedPages(new Set());
   }, [pagesHistory, thumbnailCache, thumbnailRenderer]);
 
@@ -513,8 +533,10 @@ export function App() {
     await thumbnailRenderer.closeAll();
     await documentStore.clearAll();
     clearRecoverableSessionMeta();
+    clearSensitivePasswords();
     setRecoverableSession([]);
     setDocs([]);
+    setSelectedDocId(null);
     pagesHistory.reset([]);
     setSelectedPages(new Set());
     setImages([]);
@@ -522,134 +544,101 @@ export function App() {
     setReceipts([]);
     setIdFront(null);
     setIdBack(null);
+    setArabicFontBuffer(null);
+    setCoverLogo(null);
+    setSignaturePng(null);
+    setOptions((prev) => ({ ...prev, arabicFontName: null, metaTitle: '', metaAuthor: '', metaSubject: '', metaKeywords: '' }));
+    setCampus((prev) => ({ ...prev, coverLogoName: null }));
+    setEveryday((prev) => ({ ...prev, idFrontName: null, idBackName: null }));
     setResult(null);
+    setLastComparedDocId(null);
     setErrorMsg(null);
     setSignatureConfirmed(false);
-  }, [pagesHistory, thumbnailCache, thumbnailRenderer]);
+  }, [clearSensitivePasswords, pagesHistory, thumbnailCache, thumbnailRenderer]);
 
-  const hasDigitalSignature = useMemo(() => docs.some((d) => d.report.hasDigitalSignature), [docs]);
+  const toolModifiesSignedPdf = useMemo(() => {
+    if (GENERATOR_TOOLS.has(activeTool) || READ_ONLY_TOOLS.has(activeTool) || activeTool === 'desktop-batch') return false;
+    if (activeTool === 'merge' || activeTool === 'organize') return docs.some((d) => d.report.hasDigitalSignature);
+    if (activeTool === 'replace-page') return (docs[0]?.report.hasDigitalSignature ?? false) || (docs[1]?.report.hasDigitalSignature ?? false);
+    return targetDoc?.report.hasDigitalSignature ?? false;
+  }, [activeTool, docs, targetDoc]);
+
   const totalLoadedBytes = useMemo(() => docs.reduce((sum, d) => sum + d.report.fileSizeBytes, 0), [docs]);
   const isHeavyForDevice = capabilities.isMobile && totalLoadedBytes >= 35 * 1024 * 1024;
 
   const executeTool = useCallback(
     async (wipeMetadata = false) => {
       if (activeTool === 'desktop-batch') return;
-      if (hasDigitalSignature && !signatureConfirmed) {
+      if (toolModifiesSignedPdf && !signatureConfirmed) {
         setErrorMsg(isAr ? 'يرجى تأكيد تنبيه التوقيع الرقمي أولاً.' : 'Please acknowledge the digital signature notice first.');
         return;
       }
 
       setErrorMsg(null);
       setResult(null);
+      setLastComparedDocId(null);
 
+      const primaryDoc = targetDoc;
       const firstDoc = docs[0];
       const secondDoc = docs[1];
       const sourceBuffers = {} as Record<DocumentId, ArrayBuffer>;
       let operation: UnifiedToolOperation;
+      let compareCandidateId: DocumentId | null = null;
 
-      const noPdfRequired =
-        activeTool === 'images-to-pdf' ||
-        activeTool === 'camera-scanner' ||
-        activeTool === 'markdown-to-pdf' ||
-        activeTool === 'academic-cover' ||
-        activeTool === 'id-card-merge' ||
-        activeTool === 'receipts-binder';
+      const loadNeeded = async (ids: readonly DocumentId[]): Promise<void> => {
+        for (const id of new Set(ids)) sourceBuffers[id] = await loadDocumentBuffer(id);
+      };
 
-      if (!noPdfRequired && firstDoc === undefined) return;
-      for (const d of docs) sourceBuffers[d.id] = await loadDocumentBuffer(d.id);
-      const baseName = firstDoc?.report.fileName.replace(/\.pdf$/i, '') ?? 'document';
+      const baseName = primaryDoc?.report.fileName.replace(/\.pdf$/i, '') ?? 'document';
 
       switch (activeTool) {
         case 'id-card-merge':
-          if (idFront === null || idBack === null) {
-            setErrorMsg(isAr ? 'يرجى اختيار صورتي الوجه الأمامي والخلفي للبطاقة.' : 'Select both front and back ID card photos.');
-            return;
-          }
-          operation = {
-            tool: 'id-card-merge',
-            frontImage: { mimeType: idFront.mimeType, buffer: cloneBufferForTransfer(idFront.buffer) },
-            backImage: { mimeType: idBack.mimeType, buffer: cloneBufferForTransfer(idBack.buffer) },
-            realCardScale: everyday.idRealCardScale,
-            drawCutGuides: everyday.idDrawCutGuides,
-            outputFileName: 'id-card-a4.pdf',
-          };
+          if (idFront === null || idBack === null) { setErrorMsg(isAr ? 'اختر صورتي الوجه الأمامي والخلفي للبطاقة.' : 'Select both front and back ID card photos.'); return; }
+          operation = { tool: 'id-card-merge', frontImage: { mimeType: idFront.mimeType, buffer: cloneBufferForTransfer(idFront.buffer) }, backImage: { mimeType: idBack.mimeType, buffer: cloneBufferForTransfer(idBack.buffer) }, realCardScale: everyday.idRealCardScale, drawCutGuides: everyday.idDrawCutGuides, outputFileName: 'id-card-a4.pdf' };
           break;
         case 'type-and-fill':
-          if (firstDoc === undefined) return;
-          operation = {
-            tool: 'type-and-fill',
-            documentId: firstDoc.id,
-            items: everyday.fillItems,
-            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
-            outputFileName: `filled-${firstDoc.report.fileName}`,
-          };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'type-and-fill', documentId: primaryDoc.id, items: everyday.fillItems, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: `filled-${primaryDoc.report.fileName}` };
           break;
         case 'quick-stamp':
-          if (firstDoc === undefined) return;
-          operation = {
-            tool: 'quick-stamp',
-            documentId: firstDoc.id,
-            stampKind: everyday.stampKind,
-            ...(everyday.stampCustomLabel.trim().length > 0 ? { customLabel: everyday.stampCustomLabel } : {}),
-            placement: everyday.stampPlacement,
-            applyToAllPages: everyday.stampAllPages,
-            targetPageNumber: everyday.stampTargetPage,
-            scale: everyday.stampScale,
-            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
-            outputFileName: `stamped-${firstDoc.report.fileName}`,
-          };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'quick-stamp', documentId: primaryDoc.id, stampKind: everyday.stampKind, ...(everyday.stampCustomLabel.trim().length > 0 ? { customLabel: everyday.stampCustomLabel } : {}), placement: everyday.stampPlacement, applyToAllPages: everyday.stampAllPages, targetPageNumber: everyday.stampTargetPage, scale: everyday.stampScale, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: `stamped-${primaryDoc.report.fileName}` };
           break;
         case 'receipts-binder':
           if (receipts.length === 0) return;
-          operation = {
-            tool: 'receipts-binder',
-            receipts: receipts.map((r) => ({ ...r, buffer: cloneBufferForTransfer(r.buffer) })),
-            includeSummaryCover: everyday.receiptsSummaryCover,
-            outputFileName: 'receipts-binder.pdf',
-          };
+          operation = { tool: 'receipts-binder', receipts: receipts.map((r) => ({ ...r, buffer: cloneBufferForTransfer(r.buffer) })), includeSummaryCover: everyday.receiptsSummaryCover, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: 'receipts-binder.pdf' };
           break;
         case 'qr-stamper':
-          if (firstDoc === undefined) return;
-          operation = {
-            tool: 'qr-stamper',
-            documentId: firstDoc.id,
-            payload: everyday.qrPayload,
-            caption: everyday.qrCaption,
-            placement: everyday.qrPlacement,
-            sizeMm: everyday.qrSizeMm,
-            pageNumber: everyday.qrPageNumber,
-            outputFileName: `qr-${firstDoc.report.fileName}`,
-          };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'qr-stamper', documentId: primaryDoc.id, payload: everyday.qrPayload, caption: everyday.qrCaption, placement: everyday.qrPlacement, sizeMm: everyday.qrSizeMm, pageNumber: everyday.qrPageNumber, outputFileName: `qr-${primaryDoc.report.fileName}` };
           break;
         case 'replace-page':
-          if (firstDoc === undefined || secondDoc === undefined) {
-            setErrorMsg(isAr ? 'ارفع الملف الأساسي ثم الملف البديل لاستبدال الصفحة.' : 'Load both main PDF and replacement PDF.');
-            return;
-          }
-          operation = {
-            tool: 'replace-page',
-            baseDocumentId: firstDoc.id,
-            replacementDocumentId: secondDoc.id,
-            targetPageNumber: everyday.replaceTargetPage,
-            replacementSourcePage: everyday.replaceSourcePage,
-            outputFileName: `replaced-${firstDoc.report.fileName}`,
-          };
+          if (firstDoc === undefined || secondDoc === undefined) { setErrorMsg(isAr ? 'ارفع الملف الأساسي ثم الملف البديل لاستبدال الصفحة.' : 'Load both main PDF and replacement PDF.'); return; }
+          await loadNeeded([firstDoc.id, secondDoc.id]); compareCandidateId = firstDoc.id;
+          operation = { tool: 'replace-page', baseDocumentId: firstDoc.id, replacementDocumentId: secondDoc.id, targetPageNumber: everyday.replaceTargetPage, replacementSourcePage: everyday.replaceSourcePage, outputFileName: `replaced-${firstDoc.report.fileName}` };
           break;
         case 'reverse-pages':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'reverse-pages', documentId: firstDoc.id, outputFileName: `reversed-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'reverse-pages', documentId: primaryDoc.id, outputFileName: `reversed-${primaryDoc.report.fileName}` };
           break;
         case 'grayscale-pdf':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'grayscale-pdf', documentId: firstDoc.id, dpi: everyday.grayscaleDpi, outputFileName: `grayscale-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'grayscale-pdf', documentId: primaryDoc.id, dpi: everyday.grayscaleDpi, outputFileName: `grayscale-${primaryDoc.report.fileName}` };
           break;
         case 'booklet-maker':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'booklet-maker', documentId: firstDoc.id, rtlBinding: everyday.bookletRtlBinding, outputFileName: `booklet-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'booklet-maker', documentId: primaryDoc.id, rtlBinding: everyday.bookletRtlBinding, outputFileName: `booklet-${primaryDoc.report.fileName}` };
           break;
         case 'strip-hyperlinks':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'strip-hyperlinks', documentId: firstDoc.id, outputFileName: `no-links-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'strip-hyperlinks', documentId: primaryDoc.id, outputFileName: `no-links-${primaryDoc.report.fileName}` };
           break;
         case 'images-to-pdf':
           if (images.length === 0) return;
@@ -663,162 +652,187 @@ export function App() {
           operation = { tool: 'markdown-to-pdf', markdown: campus.markdownText, direction: campus.markdownDirection, paperSize: campus.markdownPaperSize, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: 'study-notes.pdf' };
           break;
         case 'academic-cover':
+          if (primaryDoc !== null) { await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id; }
           operation = {
             tool: 'academic-cover',
-            ...(firstDoc !== undefined ? { documentId: firstDoc.id } : {}),
-            direction: campus.coverDirection,
-            university: campus.coverUniversity,
-            department: campus.coverDepartment,
-            course: campus.coverCourse,
-            title: campus.coverTitle,
-            studentName: campus.coverStudentName,
-            studentId: campus.coverStudentId,
-            instructor: campus.coverInstructor,
-            dateText: campus.coverDate,
+            ...(primaryDoc !== null ? { documentId: primaryDoc.id } : {}),
+            direction: campus.coverDirection, university: campus.coverUniversity, department: campus.coverDepartment, course: campus.coverCourse,
+            title: campus.coverTitle, studentName: campus.coverStudentName, studentId: campus.coverStudentId, instructor: campus.coverInstructor, dateText: campus.coverDate,
             ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
             ...(coverLogo !== null ? { logoBytes: cloneBufferForTransfer(coverLogo.buffer), logoMimeType: coverLogo.mimeType } : {}),
-            outputFileName: firstDoc !== undefined ? `covered-${firstDoc.report.fileName}` : 'academic-cover.pdf',
+            outputFileName: primaryDoc !== null ? `covered-${primaryDoc.report.fileName}` : 'academic-cover.pdf',
           };
           break;
         case 'merge': {
+          if (workspacePages.length === 0) return;
+          await loadNeeded(workspacePages.map((p) => p.documentId));
           const titles = {} as Record<DocumentId, string>;
           for (const d of docs) titles[d.id] = d.report.fileName;
+          compareCandidateId = docs[0]?.id ?? null;
           operation = { tool: 'merge', pages: workspacePages, preserveOutline: options.preserveOutline, documentTitles: titles, outputFileName: 'merged.pdf' };
           break;
         }
         case 'organize':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'organize', documentId: firstDoc.id, pages: workspacePages, outputFileName: `organized-${firstDoc.report.fileName}` };
+          if (primaryDoc === null || workspacePages.length === 0) return;
+          await loadNeeded(workspacePages.map((p) => p.documentId)); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'organize', documentId: primaryDoc.id, pages: workspacePages, outputFileName: `organized-${primaryDoc.report.fileName}` };
           break;
         case 'split': {
-          if (firstDoc === undefined) return;
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
           const mode = options.splitKind === 'ranges' ? ({ kind: 'ranges', expression: options.splitRangeExpr } as const) : options.splitKind === 'every-n' ? ({ kind: 'every-n', interval: options.splitInterval } as const) : ({ kind: 'extract-all' } as const);
-          operation = { tool: 'split', documentId: firstDoc.id, mode, outputAsZip: options.splitAsZip, outputBaseName: baseName };
+          operation = { tool: 'split', documentId: primaryDoc.id, mode, outputAsZip: options.splitAsZip, outputBaseName: baseName };
           break;
         }
         case 'compress':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'compress', documentId: firstDoc.id, profile: COMPRESSION_PRESETS[options.compressionPreset], outputFileName: `compressed-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'compress', documentId: primaryDoc.id, profile: COMPRESSION_PRESETS[options.compressionPreset], outputFileName: `compressed-${primaryDoc.report.fileName}` };
           break;
         case 'flatten':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'flatten', documentId: firstDoc.id, flattenForms: options.flattenForms, flattenAnnotations: options.flattenAnnotations, removeScripts: options.removeScripts, outputFileName: `sanitized-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'flatten', documentId: primaryDoc.id, flattenForms: options.flattenForms, flattenAnnotations: options.flattenAnnotations, removeScripts: options.removeScripts, outputFileName: `sanitized-${primaryDoc.report.fileName}` };
           break;
         case 'metadata':
-          if (firstDoc === undefined) return;
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
           operation = wipeMetadata
-            ? { tool: 'metadata', documentId: firstDoc.id, mode: 'wipe-all', outputFileName: `privacy-clean-${firstDoc.report.fileName}` }
-            : { tool: 'metadata', documentId: firstDoc.id, mode: 'update', metadata: { title: options.metaTitle, author: options.metaAuthor, subject: options.metaSubject, keywords: options.metaKeywords.split(',').map((k) => k.trim()).filter((k) => k.length > 0) }, outputFileName: `metadata-${firstDoc.report.fileName}` };
+            ? { tool: 'metadata', documentId: primaryDoc.id, mode: 'wipe-all', outputFileName: `privacy-clean-${primaryDoc.report.fileName}` }
+            : { tool: 'metadata', documentId: primaryDoc.id, mode: 'update', metadata: { title: options.metaTitle, author: options.metaAuthor, subject: options.metaSubject, keywords: options.metaKeywords.split(',').map((k) => k.trim()).filter((k) => k.length > 0) }, outputFileName: `metadata-${primaryDoc.report.fileName}` };
           break;
         case 'pdf-to-images':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'pdf-to-images', documentId: firstDoc.id, format: options.exportImageFormat, quality: 0.9, dpi: options.exportImageDpi, outputAsZip: options.exportImagesAsZip, outputBaseName: baseName };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'pdf-to-images', documentId: primaryDoc.id, format: options.exportImageFormat, quality: 0.9, dpi: options.exportImageDpi, outputAsZip: options.exportImagesAsZip, outputBaseName: baseName };
           break;
         case 'encrypt':
-          if (firstDoc === undefined) return;
+          if (primaryDoc === null) return;
           if (options.userPassword.trim() === '') { setErrorMsg(isAr ? 'أدخل كلمة مرور.' : 'Enter a password.'); return; }
-          operation = { tool: 'encrypt', documentId: firstDoc.id, userPassword: options.userPassword, ownerPassword: options.ownerPassword || options.userPassword, permissions: options.permissions, outputFileName: `encrypted-${firstDoc.report.fileName}` };
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'encrypt', documentId: primaryDoc.id, userPassword: options.userPassword, ownerPassword: options.ownerPassword, permissions: options.permissions, outputFileName: `encrypted-${primaryDoc.report.fileName}` };
           break;
         case 'unlock':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'unlock', documentId: firstDoc.id, password: options.unlockPassword, outputFileName: `unlocked-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'unlock', documentId: primaryDoc.id, password: options.unlockPassword, outputFileName: `unlocked-${primaryDoc.report.fileName}` };
           break;
         case 'watermark-and-number':
-          if (firstDoc === undefined) return;
+          if (primaryDoc === null) return;
           if (arabicFontBuffer === null) { setErrorMsg(isAr ? 'اختر ملف خط عربي (.ttf).' : 'Choose a local .ttf/.otf font first.'); return; }
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
           operation = {
-            tool: 'watermark-and-number',
-            documentId: firstDoc.id,
-            arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer),
+            tool: 'watermark-and-number', documentId: primaryDoc.id, arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer),
             ...(options.watermarkText.trim().length > 0 ? { watermark: { text: options.watermarkText, fontSize: options.watermarkFontSize, opacity: options.watermarkOpacity, position: options.watermarkPosition, colorRgb: [0.35, 0.35, 0.45] as const } } : {}),
             ...(options.enablePageNumbers ? { pageNumbers: { startAt: 1, format: options.pageNumberFormat, template: options.pageNumberTemplate, fontSize: 11, marginBottomPt: 22 } } : {}),
-            outputFileName: `watermarked-${firstDoc.report.fileName}`,
+            outputFileName: `watermarked-${primaryDoc.report.fileName}`,
           };
           break;
         case 'nup-handout':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'nup-handout', documentId: firstDoc.id, slidesPerPage: campus.nupSlidesPerPage, includeNotesLines: campus.nupIncludeNotes, orientation: campus.nupOrientation, outputFileName: `handout-${String(campus.nupSlidesPerPage)}up-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'nup-handout', documentId: primaryDoc.id, slidesPerPage: campus.nupSlidesPerPage, includeNotesLines: campus.nupIncludeNotes, orientation: campus.nupOrientation, outputFileName: `handout-${String(campus.nupSlidesPerPage)}up-${primaryDoc.report.fileName}` };
           break;
         case 'invert-dark-slides':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'invert-dark-slides', documentId: firstDoc.id, autoDetectOnlyDark: campus.invertOnlyDark, dpi: campus.invertDpi, outputFileName: `print-light-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'invert-dark-slides', documentId: primaryDoc.id, autoDetectOnlyDark: campus.invertOnlyDark, dpi: campus.invertDpi, outputFileName: `print-light-${primaryDoc.report.fileName}` };
           break;
         case 'auto-crop':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'auto-crop', documentId: firstDoc.id, paddingPt: campus.cropPaddingPt, whiteThreshold: campus.cropWhiteThreshold, outputFileName: `cropped-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'auto-crop', documentId: primaryDoc.id, paddingPt: campus.cropPaddingPt, whiteThreshold: campus.cropWhiteThreshold, outputFileName: `cropped-${primaryDoc.report.fileName}` };
           break;
         case 'insert-note-pages':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'insert-note-pages', documentId: firstDoc.id, pattern: campus.notePattern, mode: campus.noteInsertMode, interval: campus.noteInterval, outputFileName: `notes-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'insert-note-pages', documentId: primaryDoc.id, pattern: campus.notePattern, mode: campus.noteInsertMode, interval: campus.noteInterval, outputFileName: `notes-${primaryDoc.report.fileName}` };
           break;
         case 'extract-annotated':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'extract-annotated', documentId: firstDoc.id, outputFileName: `highlighted-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'extract-annotated', documentId: primaryDoc.id, outputFileName: `highlighted-${primaryDoc.report.fileName}` };
           break;
         case 'normalize-pages':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'normalize-pages', documentId: firstDoc.id, targetSize: campus.normalizeTargetSize, orientation: campus.normalizeOrientation, marginMm: campus.normalizeMarginMm, outputFileName: `normalized-${campus.normalizeTargetSize}-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'normalize-pages', documentId: primaryDoc.id, targetSize: campus.normalizeTargetSize, orientation: campus.normalizeOrientation, marginMm: campus.normalizeMarginMm, outputFileName: `normalized-${campus.normalizeTargetSize}-${primaryDoc.report.fileName}` };
           break;
         case 'compress-target-size':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'compress-target-size', documentId: firstDoc.id, targetMaxBytes: Math.round(campus.targetSizeMb * 1024 * 1024), stripMetadata: campus.targetStripMetadata, outputFileName: `under-${String(campus.targetSizeMb)}mb-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'compress-target-size', documentId: primaryDoc.id, targetMaxBytes: Math.round(campus.targetSizeMb * 1024 * 1024), stripMetadata: campus.targetStripMetadata, outputFileName: `under-${String(campus.targetSizeMb)}mb-${primaryDoc.report.fileName}` };
           break;
         case 'edit-bookmarks':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'edit-bookmarks', documentId: firstDoc.id, bookmarks: campus.bookmarks, outputFileName: `bookmarked-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'edit-bookmarks', documentId: primaryDoc.id, bookmarks: campus.bookmarks, outputFileName: `bookmarked-${primaryDoc.report.fileName}` };
           break;
         case 'mixed-numbering':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'mixed-numbering', documentId: firstDoc.id, skipFirstPages: campus.mixedSkipFirst, frontMatterEndPage: campus.mixedFrontMatterEnd, frontMatterStyle: campus.mixedFrontStyle, mainDigitStyle: campus.mixedMainDigits, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: `numbered-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'mixed-numbering', documentId: primaryDoc.id, skipFirstPages: campus.mixedSkipFirst, frontMatterEndPage: campus.mixedFrontMatterEnd, frontMatterStyle: campus.mixedFrontStyle, mainDigitStyle: campus.mixedMainDigits, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: `numbered-${primaryDoc.report.fileName}` };
           break;
         case 'sign-handwritten':
-          if (firstDoc === undefined) return;
+          if (primaryDoc === null) return;
           if (signaturePng === null) { setErrorMsg(isAr ? 'ارسم توقيعك أو ارفع PNG أولاً.' : 'Draw or upload a signature first.'); return; }
-          operation = { tool: 'sign-handwritten', documentId: firstDoc.id, signaturePngBytes: cloneBufferForTransfer(signaturePng), pageNumber: campus.sigPageNumber, placement: campus.sigPlacement, widthPt: campus.sigWidthPt, includeDateStamp: campus.sigIncludeDate, outputFileName: `signed-${firstDoc.report.fileName}` };
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'sign-handwritten', documentId: primaryDoc.id, signaturePngBytes: cloneBufferForTransfer(signaturePng), pageNumber: campus.sigPageNumber, placement: campus.sigPlacement, widthPt: campus.sigWidthPt, includeDateStamp: campus.sigIncludeDate, outputFileName: `signed-${primaryDoc.report.fileName}` };
           break;
         case 'arabic-text-fixer':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'arabic-text-fixer', documentId: firstDoc.id, reverseVisualRtlRuns: campus.arabicReverseVisual, outputFormat: campus.arabicOutputFormat, outputFileName: `${baseName}-fixed.${campus.arabicOutputFormat}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'arabic-text-fixer', documentId: primaryDoc.id, reverseVisualRtlRuns: campus.arabicReverseVisual, outputFormat: campus.arabicOutputFormat, outputFileName: `${baseName}-fixed.${campus.arabicOutputFormat}` };
           break;
         case 'offline-ocr':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'offline-ocr', documentId: firstDoc.id, language: campus.ocrLanguage, dpi: campus.ocrDpi, outputFileName: `searchable-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'offline-ocr', documentId: primaryDoc.id, language: campus.ocrLanguage, dpi: campus.ocrDpi, outputFileName: `searchable-${primaryDoc.report.fileName}` };
           break;
         case 'remove-blank-pages':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'remove-blank-pages', documentId: firstDoc.id, whiteRatioThreshold: campus.blankWhiteRatio, outputFileName: `no-blanks-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'remove-blank-pages', documentId: primaryDoc.id, whiteRatioThreshold: campus.blankWhiteRatio, outputFileName: `no-blanks-${primaryDoc.report.fileName}` };
           break;
         case 'extract-images':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'extract-images', documentId: firstDoc.id, outputBaseName: baseName };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'extract-images', documentId: primaryDoc.id, outputBaseName: baseName };
           break;
         case 'extract-tables-csv':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'extract-tables-csv', documentId: firstDoc.id, outputFileName: `${baseName}-tables.csv` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'extract-tables-csv', documentId: primaryDoc.id, outputFileName: `${baseName}-tables.csv` };
           break;
         case 'visual-diff':
           if (firstDoc === undefined || secondDoc === undefined) { setErrorMsg(isAr ? 'ارفع ملفي PDF للمقارنة.' : 'Load two PDF files to compare.'); return; }
+          await loadNeeded([firstDoc.id, secondDoc.id]);
           operation = { tool: 'visual-diff', documentAId: firstDoc.id, documentBId: secondDoc.id, outputFileName: `visual-diff-${baseName}.pdf` };
           break;
         case 'true-redaction':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'true-redaction', documentId: firstDoc.id, boxes: campus.redactionBoxes, dpi: campus.redactionDpi, outputFileName: `redacted-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'true-redaction', documentId: primaryDoc.id, boxes: campus.redactionBoxes, dpi: campus.redactionDpi, outputFileName: `redacted-${primaryDoc.report.fileName}` };
           break;
         case 'print-preflight':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'print-preflight', documentId: firstDoc.id };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'print-preflight', documentId: primaryDoc.id };
           break;
         case 'strip-header-footer':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'strip-header-footer', documentId: firstDoc.id, topMm: campus.stripTopMm, bottomMm: campus.stripBottomMm, leftMm: campus.stripLeftMm, rightMm: campus.stripRightMm, whiteoutInsteadOfCrop: campus.stripWhiteout, outputFileName: `trimmed-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'strip-header-footer', documentId: primaryDoc.id, topMm: campus.stripTopMm, bottomMm: campus.stripBottomMm, leftMm: campus.stripLeftMm, rightMm: campus.stripRightMm, whiteoutInsteadOfCrop: campus.stripWhiteout, outputFileName: `trimmed-${primaryDoc.report.fileName}` };
           break;
         case 'share-safe-preset':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'share-safe-preset', documentId: firstDoc.id, watermarkText: campus.shareWatermarkText, ownerPassword: campus.shareOwnerPassword, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: `share-safe-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'share-safe-preset', documentId: primaryDoc.id, watermarkText: campus.shareWatermarkText, ownerPassword: campus.shareOwnerPassword, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: `share-safe-${primaryDoc.report.fileName}` };
           break;
         case 'run-pipeline':
-          if (firstDoc === undefined) return;
-          operation = { tool: 'run-pipeline', documentId: firstDoc.id, steps: campus.pipelineSteps, outputFileName: `pipeline-${firstDoc.report.fileName}` };
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'run-pipeline', documentId: primaryDoc.id, steps: campus.pipelineSteps, outputFileName: `pipeline-${primaryDoc.report.fileName}` };
           break;
       }
 
@@ -835,14 +849,17 @@ export function App() {
             setProgress(pct);
             if (pct >= 8 && pct < 100) {
               const elapsedSec = (performance.now() - jobStartRef.current) / 1000;
-              const estRemaining = Math.max(1, Math.round((elapsedSec / pct) * (100 - pct)));
-              setEtaSeconds(estRemaining);
+              setEtaSeconds(Math.max(1, Math.round((elapsedSec / pct) * (100 - pct))));
             } else if (pct >= 100) {
               setEtaSeconds(0);
             }
           },
         );
         setResult(opResult);
+        setLastComparedDocId(compareCandidateId);
+        if (activeTool === 'encrypt' || activeTool === 'unlock' || activeTool === 'share-safe-preset') {
+          clearSensitivePasswords();
+        }
       } catch (err) {
         const errObj = err as { readonly message?: string };
         setErrorMsg(errObj.message ?? dict.errors.unknownError);
@@ -852,27 +869,7 @@ export function App() {
         setEtaSeconds(null);
       }
     },
-    [
-      activeTool,
-      arabicFontBuffer,
-      campus,
-      coverLogo,
-      dict.errors.unknownError,
-      docs,
-      everyday,
-      hasDigitalSignature,
-      idBack,
-      idFront,
-      images,
-      isAr,
-      loadDocumentBuffer,
-      options,
-      receipts,
-      scannerFrames,
-      signatureConfirmed,
-      signaturePng,
-      workspacePages,
-    ],
+    [activeTool, arabicFontBuffer, campus, clearSensitivePasswords, coverLogo, dict.errors.unknownError, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, options, receipts, scannerFrames, signatureConfirmed, signaturePng, targetDoc, toolModifiesSignedPdf, workspacePages],
   );
 
   const handleRunDesktopBatch = useCallback(async () => {
@@ -1002,13 +999,7 @@ export function App() {
     const items: CommandPaletteItem[] = [];
     for (const grp of toolGroups) {
       for (const t of grp.items) {
-        items.push({
-          id: `tool-${t.id}`,
-          label: isAr ? t.ar : t.en,
-          category: isAr ? grp.titleAr : grp.titleEn,
-          keywords: t.keywords,
-          onSelect: () => { selectTool(t.id); },
-        });
+        items.push({ id: `tool-${t.id}`, label: isAr ? t.ar : t.en, category: isAr ? grp.titleAr : grp.titleEn, keywords: t.keywords, onSelect: () => { selectTool(t.id); } });
       }
     }
     items.push(
@@ -1019,15 +1010,11 @@ export function App() {
   }, [handleLoadSamplePdf, isAr, selectTool, toolGroups]);
 
   const hideDropzone =
-    activeTool === 'desktop-batch' ||
-    activeTool === 'camera-scanner' ||
-    activeTool === 'markdown-to-pdf' ||
-    activeTool === 'id-card-merge' ||
-    activeTool === 'receipts-binder';
+    activeTool === 'desktop-batch' || activeTool === 'camera-scanner' || activeTool === 'markdown-to-pdf' || activeTool === 'id-card-merge' || activeTool === 'receipts-binder';
 
   const canRunPrimaryAction = (() => {
     if (activeJobId !== null || activeTool === 'desktop-batch') return false;
-    if (hasDigitalSignature && !signatureConfirmed) return false;
+    if (toolModifiesSignedPdf && !signatureConfirmed) return false;
     if (activeTool === 'images-to-pdf') return images.length > 0;
     if (activeTool === 'camera-scanner') return scannerFrames.length > 0;
     if (activeTool === 'id-card-merge') return idFront !== null && idBack !== null;
@@ -1039,6 +1026,7 @@ export function App() {
   })();
 
   const zoomPageObj = zoomIndex !== null ? (workspacePages[zoomIndex] ?? null) : null;
+  const showDocSelector = !GENERATOR_TOOLS.has(activeTool) && !MULTI_DOC_TOOLS.has(activeTool);
 
   return (
     <div className="app-shell">
@@ -1050,53 +1038,32 @@ export function App() {
 
         <div className="header-controls">
           <PrivacyBadge guardState={guardState} capabilities={capabilities} />
-          <button
-            type="button"
-            className="btn"
-            onClick={() => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); }}
-          >
+          <button type="button" className="btn" onClick={() => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); }}>
             {prefs.uiMode === 'simple' ? (isAr ? '⚙️ وضع متقدم' : '⚙️ Advanced') : (isAr ? '✨ وضع مبسّط' : '✨ Simple')}
           </button>
-          <button type="button" className="btn" onClick={() => { setPaletteOpen(true); }}>
-            ⌘K {isAr ? 'بحث' : 'Search'}
-          </button>
+          <button type="button" className="btn" onClick={() => { setPaletteOpen(true); }}>⌘K {isAr ? 'بحث' : 'Search'}</button>
           <button type="button" className="btn" onClick={toggleLocale}>{dict.app.switchLanguage}</button>
-          <button type="button" className="btn" onClick={() => { setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')); }}>
-            {theme === 'dark' ? '☀' : '☾'}
-          </button>
+          <button type="button" className="btn" onClick={() => { setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')); }}>{theme === 'dark' ? '☀' : '☾'}</button>
           <PanicClearButton onBeforeReload={clearWorkspace} />
         </div>
       </header>
 
-      {/* Everyday Feature 19: Auto-Recovery Draft Banner */}
       {recoverableSession.length > 0 && docs.length === 0 && (
         <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem' }} role="status">
           <span>
-            🔄 {isAr
-              ? `تم العثور على ${String(recoverableSession.length)} ملف محفوظ محلياً من جلستك السابقة (${recoverableSession.map((m) => m.fileName).join(', ')}).`
-              : `Found ${String(recoverableSession.length)} locally backed-up file(s) from your last session.`}
+            🔄 {isAr ? `تم العثور على ${String(recoverableSession.length)} ملف محفوظ محلياً من جلستك السابقة (${recoverableSession.map((m) => m.fileName).join(', ')}).` : `Found ${String(recoverableSession.length)} locally backed-up file(s) from your last session.`}
           </span>
           <div className="actions-row" style={{ marginBlockStart: 0 }}>
-            <button type="button" className="btn btn--sm btn--primary" onClick={() => { void handleRestoreSession(); }}>
-              {isAr ? 'استعادة آخر ملفاتك' : 'Restore Last Session'}
-            </button>
-            <button type="button" className="btn btn--sm" onClick={() => { clearRecoverableSessionMeta(); setRecoverableSession([]); }}>
-              {isAr ? 'تجاهل' : 'Dismiss'}
-            </button>
+            <button type="button" className="btn btn--sm btn--primary" onClick={() => { void handleRestoreSession(); }}>{isAr ? 'استعادة آخر ملفاتك' : 'Restore Last Session'}</button>
+            <button type="button" className="btn btn--sm" onClick={() => { clearRecoverableSessionMeta(); setRecoverableSession([]); }}>{isAr ? 'تجاهل' : 'Dismiss'}</button>
           </div>
         </div>
       )}
 
-      {/* Everyday Feature 4: Pinned & Recent Tools Quick Bar */}
       <div className="pinned-bar" aria-label="Pinned and recent tools">
         <span className="meta-chip">★ {isAr ? 'المفضلة:' : 'Pinned:'}</span>
         {prefs.pinnedTools.map((toolId) => (
-          <button
-            key={`pin-${toolId}`}
-            type="button"
-            className={activeTool === toolId ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
-            onClick={() => { selectTool(toolId); }}
-          >
+          <button key={`pin-${toolId}`} type="button" className={activeTool === toolId ? 'btn btn--sm btn--primary' : 'btn btn--sm'} onClick={() => { selectTool(toolId); }}>
             {toolLabelById.get(toolId) ?? toolId}
           </button>
         ))}
@@ -1104,12 +1071,7 @@ export function App() {
           <>
             <span className="meta-chip" style={{ marginInlineStart: '0.5rem' }}>🕒 {isAr ? 'الأخيرة:' : 'Recent:'}</span>
             {prefs.recentTools.slice(0, 3).map((toolId) => (
-              <button
-                key={`rec-${toolId}`}
-                type="button"
-                className="btn btn--sm"
-                onClick={() => { selectTool(toolId); }}
-              >
+              <button key={`rec-${toolId}`} type="button" className="btn btn--sm" onClick={() => { selectTool(toolId); }}>
                 {toolLabelById.get(toolId) ?? toolId}
               </button>
             ))}
@@ -1117,13 +1079,8 @@ export function App() {
         )}
       </div>
 
-      {/* Everyday Feature 1: Intent-Based Home in Simple Mode */}
       {prefs.uiMode === 'simple' && (
-        <IntentHome
-          activeTool={activeTool}
-          onSelectTool={selectTool}
-          onSwitchToAdvanced={() => { setPrefs((p) => ({ ...p, uiMode: 'advanced' })); }}
-        />
+        <IntentHome activeTool={activeTool} onSelectTool={selectTool} onSwitchToAdvanced={() => { setPrefs((p) => ({ ...p, uiMode: 'advanced' })); }} />
       )}
 
       <div className={prefs.uiMode === 'simple' ? 'workspace-layout workspace-layout--simple' : 'workspace-layout'}>
@@ -1133,12 +1090,7 @@ export function App() {
               <div key={group.titleEn}>
                 <div className="tool-group-label">{isAr ? group.titleAr : group.titleEn}</div>
                 {group.items.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={activeTool === t.id ? 'tool-tab tool-tab--active' : 'tool-tab'}
-                    onClick={() => { selectTool(t.id); }}
-                  >
+                  <button key={t.id} type="button" className={activeTool === t.id ? 'tool-tab tool-tab--active' : 'tool-tab'} onClick={() => { selectTool(t.id); }}>
                     <span>{isAr ? t.ar : t.en}</span>
                     {t.tag !== undefined && <span className="badge-pill">{t.tag}</span>}
                   </button>
@@ -1161,41 +1113,23 @@ export function App() {
                 onDrop={handleDrop}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { fileInputRef.current?.click(); } }}
               >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept={activeTool === 'images-to-pdf' ? 'image/jpeg,image/png,image/webp' : 'application/pdf,.pdf'}
-                  onChange={handleFileInputChange}
-                  style={{ display: 'none' }}
-                />
+                <input ref={fileInputRef} type="file" multiple accept={activeTool === 'images-to-pdf' ? 'image/jpeg,image/png,image/webp' : 'application/pdf,.pdf'} onChange={handleFileInputChange} style={{ display: 'none' }} />
                 <p style={{ margin: 0, fontWeight: 700 }}>{dict.app.dropHint}</p>
                 <div style={{ marginBlockStart: '0.75rem' }}>
-                  <button type="button" className="btn btn--sm" onClick={(e) => { e.stopPropagation(); void handleLoadSamplePdf(); }}>
-                    🧪 {isAr ? 'جرّب بملف تجريبي جاهز (4 صفحات)' : 'Try Built-in Sample PDF (4 Pages)'}
+                  <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={(e) => { e.stopPropagation(); void handleLoadSamplePdf(); }}>
+                    🧪 {loadingSample ? (isAr ? 'جارٍ توليد الملف...' : 'Generating Sample...') : (isAr ? 'جرّب بملف تجريبي جاهز (4 صفحات)' : 'Try Built-in Sample PDF (4 Pages)')}
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Everyday Feature 20: Heavy-File Guard on Mobile */}
             {isHeavyForDevice && (
               <div className="alert-banner alert-banner--warn" style={{ marginBlockStart: '0.75rem' }} role="alert">
-                <span>
-                  ⚡ {isAr
-                    ? `تنبيه ذاكرة الهاتف: حجم الملفات (${formatBytes(totalLoadedBytes)}) كبير. لتجنب بطء Safari، يُنصح بتقسيم الملف أو استخدام ضغط الويب (96 DPI).`
-                    : `Mobile RAM Guard: Loaded files (${formatBytes(totalLoadedBytes)}) are heavy. Consider splitting first or using Web 96 DPI compression.`}
-                </span>
+                <span>⚡ {isAr ? `تنبيه ذاكرة الهاتف: حجم الملفات (${formatBytes(totalLoadedBytes)}) كبير. يُنصح بتقسيم الملف أو استخدام ضغط الويب (96 DPI).` : `Mobile RAM Guard: Loaded files (${formatBytes(totalLoadedBytes)}) are heavy. Consider splitting first or using Web 96 DPI compression.`}</span>
               </div>
             )}
 
-            <InspectionAlerts
-              reports={docs.map((d) => d.report)}
-              signatureConfirmed={signatureConfirmed}
-              onSignatureConfirmChange={setSignatureConfirmed}
-              onJumpToFlatten={() => { selectTool('flatten'); }}
-              onJumpToUnlock={() => { selectTool('unlock'); }}
-            />
+            <InspectionAlerts reports={docs.map((d) => d.report)} signatureConfirmed={signatureConfirmed} onSignatureConfirmChange={setSignatureConfirmed} onJumpToFlatten={() => { selectTool('flatten'); }} onJumpToUnlock={() => { selectTool('unlock'); }} />
 
             {docs.length > 0 && !hideDropzone && activeTool !== 'images-to-pdf' && (
               <ul className="doc-list">
@@ -1206,17 +1140,7 @@ export function App() {
                       {d.storage === 'opfs' && <span className="badge-pill"> OPFS</span>}
                     </span>
                     <div className="thumb-actions">
-                      <button
-                        type="button"
-                        className="btn btn--sm"
-                        onClick={() => {
-                          void loadDocumentBuffer(d.id).then((buf) => {
-                            setViewerTarget({ fileName: d.report.fileName, buffer: buf });
-                          });
-                        }}
-                      >
-                        👁 {isAr ? 'قراءة وبحث' : 'Read & Find'}
-                      </button>
+                      <button type="button" className="btn btn--sm" onClick={() => { void loadDocumentBuffer(d.id).then((buf) => { setViewerTarget({ fileName: d.report.fileName, buffer: buf }); }); }}>👁 {isAr ? 'قراءة وبحث' : 'Read & Find'}</button>
                       <button type="button" className="icon-btn" aria-label={`Remove ${d.report.fileName}`} onClick={() => { void removeDocument(d.id); }}>×</button>
                     </div>
                   </li>
@@ -1237,6 +1161,12 @@ export function App() {
 
             <ToolPanel
               activeTool={activeTool}
+              activeToolTitle={toolLabelById.get(activeTool) ?? activeTool}
+              availableDocs={docs.map((d) => ({ id: d.id, name: d.report.fileName }))}
+              selectedDocId={targetDoc?.id ?? null}
+              onSelectDocId={(id) => { setSelectedDocId(asDocumentId(id)); }}
+              showDocSelector={showDocSelector}
+              loadActivePdfBuffer={loadActivePdfBuffer}
               isPinned={prefs.pinnedTools.includes(activeTool)}
               onTogglePin={() => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, activeTool) })); }}
               options={options}
@@ -1246,55 +1176,34 @@ export function App() {
               everyday={everyday}
               onEverydayChange={updateEveryday}
               onSelectIdFront={(file) => {
-                const mime = file.type === 'image/png' ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
-                void file.arrayBuffer().then((buffer) => {
-                  setIdFront({ mimeType: mime, buffer });
-                  updateEveryday('idFrontName', file.name);
-                });
+                const mime = detectSupportedImageMime(file);
+                if (mime === null) { setErrorMsg(isAr ? 'اختر صورة بصيغة JPG أو PNG أو WebP فقط (HEIC غير مدعوم مباشرة).' : 'Select a JPG, PNG, or WebP image (HEIC must be converted first).'); return; }
+                setErrorMsg(null);
+                void file.arrayBuffer().then((buffer) => { setIdFront({ mimeType: mime, buffer }); updateEveryday('idFrontName', file.name); });
               }}
               onSelectIdBack={(file) => {
-                const mime = file.type === 'image/png' ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
-                void file.arrayBuffer().then((buffer) => {
-                  setIdBack({ mimeType: mime, buffer });
-                  updateEveryday('idBackName', file.name);
-                });
+                const mime = detectSupportedImageMime(file);
+                if (mime === null) { setErrorMsg(isAr ? 'اختر صورة بصيغة JPG أو PNG أو WebP فقط.' : 'Select a JPG, PNG, or WebP image.'); return; }
+                setErrorMsg(null);
+                void file.arrayBuffer().then((buffer) => { setIdBack({ mimeType: mime, buffer }); updateEveryday('idBackName', file.name); });
               }}
               receipts={receipts}
               onAddReceiptFiles={(files) => {
                 for (const file of files) {
-                  const mime = file.type === 'image/png' ? 'image/png' : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+                  const mime = detectSupportedImageMime(file);
+                  if (mime === null) { setErrorMsg(isAr ? `تم تجاهل "${file.name}" — استخدم JPG/PNG/WebP.` : `Skipped "${file.name}" — use JPG/PNG/WebP.`); continue; }
                   void file.arrayBuffer().then((buffer) => {
-                    setReceipts((prev) => [
-                      ...prev,
-                      {
-                        id: `rcpt-${String(Date.now())}-${Math.random().toString(36).slice(2, 6)}`,
-                        fileName: file.name,
-                        mimeType: mime,
-                        buffer,
-                        storeName: file.name.replace(/\.[^.]+$/, ''),
-                        purchaseDate: new Date().toISOString().slice(0, 10),
-                        amountText: '',
-                      },
-                    ]);
+                    setReceipts((prev) => [...prev, { id: `rcpt-${String(Date.now())}-${Math.random().toString(36).slice(2, 6)}`, fileName: file.name, mimeType: mime, buffer, storeName: file.name.replace(/\.[^.]+$/, ''), purchaseDate: new Date().toISOString().slice(0, 10), amountText: '' }]);
                   });
                 }
               }}
-              onUpdateReceiptMeta={(id, field, value) => {
-                setReceipts((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
-              }}
+              onUpdateReceiptMeta={(id, field, value) => { setReceipts((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r))); }}
               onRemoveReceipt={(id) => { setReceipts((prev) => prev.filter((r) => r.id !== id)); }}
-              onSelectArabicFont={(file) => {
-                void file.arrayBuffer().then((buf) => {
-                  setArabicFontBuffer(buf);
-                  updateOption('arabicFontName', file.name);
-                });
-              }}
+              onSelectArabicFont={(file) => { void file.arrayBuffer().then((buf) => { setArabicFontBuffer(buf); updateOption('arabicFontName', file.name); }); }}
               onSelectCoverLogo={(file) => {
-                const mime: 'image/png' | 'image/jpeg' = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
-                void file.arrayBuffer().then((buf) => {
-                  setCoverLogo({ buffer: buf, mimeType: mime });
-                  updateCampus('coverLogoName', file.name);
-                });
+                const mime = detectSupportedImageMime(file);
+                if (mime !== 'image/jpeg' && mime !== 'image/png') { setErrorMsg(isAr ? 'شعار الجامعة يجب أن يكون PNG أو JPG.' : 'Logo must be PNG or JPG.'); return; }
+                void file.arrayBuffer().then((buf) => { setCoverLogo({ buffer: buf, mimeType: mime }); updateCampus('coverLogoName', file.name); });
               }}
               hasSignaturePng={signaturePng !== null}
               onCaptureSignature={setSignaturePng}
@@ -1302,20 +1211,17 @@ export function App() {
               scannerFrames={scannerFrames}
               onAddScannerFrame={(frame) => { setScannerFrames((prev) => [...prev, frame]); }}
               onRemoveScannerFrame={(id) => { setScannerFrames((prev) => prev.filter((f) => f.id !== id)); }}
+              onUpdateAllScannerFrames={(nextFilter: ScannerFilter, nextInset: number) => {
+                setScannerFrames((prev) => prev.map((f) => ({ ...f, filter: nextFilter, cropInsetRatio: nextInset })));
+              }}
               savedPipelines={savedPipelines}
               onSavePipeline={() => {
                 const next: SavedPipeline = { id: `pl-${String(Date.now())}`, name: campus.pipelineSaveName.trim(), steps: campus.pipelineSteps };
                 const updated = [...savedPipelines, next];
-                setSavedPipelines(updated);
-                savePipelines(updated);
-                updateCampus('pipelineSaveName', '');
+                setSavedPipelines(updated); savePipelines(updated); updateCampus('pipelineSaveName', '');
               }}
               onLoadPipeline={(pl) => { updateCampus('pipelineSteps', pl.steps); }}
-              onDeletePipeline={(id) => {
-                const updated = savedPipelines.filter((p) => p.id !== id);
-                setSavedPipelines(updated);
-                savePipelines(updated);
-              }}
+              onDeletePipeline={(id) => { const updated = savedPipelines.filter((p) => p.id !== id); setSavedPipelines(updated); savePipelines(updated); }}
               onWipeMetadata={() => { void executeTool(true); }}
               onRunDesktopBatch={() => { void handleRunDesktopBatch(); }}
               desktopBatchProgress={desktopBatchProgress}
@@ -1342,25 +1248,14 @@ export function App() {
 
             {activeTool !== 'desktop-batch' && (
               <div className="actions-row">
-                <button type="button" className="btn btn--primary" disabled={!canRunPrimaryAction} onClick={() => { void executeTool(false); }}>
-                  {dict.actions.process}
-                </button>
-
-                {activeJobId !== null && (
-                  <button type="button" className="btn" onClick={() => { pdfWorkerPool.cancel(activeJobId); }}>
-                    {dict.actions.cancel}
-                  </button>
-                )}
-
-                {(docs.length > 0 || images.length > 0 || scannerFrames.length > 0 || receipts.length > 0) && (
-                  <button type="button" className="btn" onClick={() => { void clearWorkspace(); }}>
-                    {dict.actions.clearAll}
-                  </button>
+                <button type="button" className="btn btn--primary" disabled={!canRunPrimaryAction} onClick={() => { void executeTool(false); }}>{dict.actions.process}</button>
+                {activeJobId !== null && <button type="button" className="btn" onClick={() => { pdfWorkerPool.cancel(activeJobId); }}>{dict.actions.cancel}</button>}
+                {(docs.length > 0 || images.length > 0 || scannerFrames.length > 0 || receipts.length > 0 || idFront !== null || idBack !== null) && (
+                  <button type="button" className="btn" onClick={() => { void clearWorkspace(); }}>{dict.actions.clearAll}</button>
                 )}
               </div>
             )}
 
-            {/* Everyday Feature 20: Progress + Live Estimated Seconds Remaining (ETA) */}
             {progress !== null && (
               <div>
                 <div className="progress-bar-track" role="progressbar" aria-valuenow={progress}>
@@ -1368,9 +1263,7 @@ export function App() {
                 </div>
                 <p className="field-hint">
                   {progress}%
-                  {etaSeconds !== null && etaSeconds > 0
-                    ? ` • ${isAr ? `الوقت المتبقي التقريبي: ~${String(etaSeconds)} ثانية` : `Estimated remaining: ~${String(etaSeconds)}s`}`
-                    : ''}
+                  {etaSeconds !== null && etaSeconds > 0 ? ` • ${isAr ? `الوقت المتبقي التقريبي: ~${String(etaSeconds)} ثانية` : `Estimated remaining: ~${String(etaSeconds)}s`}` : ''}
                 </p>
               </div>
             )}
@@ -1381,17 +1274,12 @@ export function App() {
           {result !== null && (
             <ResultCard
               result={result}
-              canCompareBeforeAfter={docs.length > 0}
+              canCompareBeforeAfter={lastComparedDocId !== null}
               onOpenBeforeAfter={(afterBuf) => {
-                const first = docs[0];
-                if (first === undefined) return;
-                void loadDocumentBuffer(first.id).then((beforeBuf) => {
-                  setBeforeAfterBuffers({ before: beforeBuf, after: afterBuf });
-                });
+                if (lastComparedDocId === null) return;
+                void loadDocumentBuffer(lastComparedDocId).then((beforeBuf) => { setBeforeAfterBuffers({ before: beforeBuf, after: afterBuf }); });
               }}
-              onOpenQuickViewer={(fileName, buf) => {
-                setViewerTarget({ fileName, buffer: buf });
-              }}
+              onOpenQuickViewer={(fileName, buf) => { setViewerTarget({ fileName, buffer: buf }); }}
             />
           )}
         </main>

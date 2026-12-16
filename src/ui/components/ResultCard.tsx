@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { OperationResult, OutputArtifact } from '@core/types';
+import { sanitizeFileName } from '@core/utils/securityUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
 
@@ -19,13 +20,23 @@ function getSendReadyBadges(bytes: number, isAr: boolean): readonly { readonly l
   ];
 }
 
-function canNativeShareFile(artifact: OutputArtifact): boolean {
-  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
-    return false;
+function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
+  switch (mimeType) {
+    case 'application/pdf': return '.pdf';
+    case 'application/zip': return '.zip';
+    case 'image/png': return '.png';
+    case 'image/jpeg': return '.jpg';
+    case 'text/plain': return '.txt';
+    case 'text/markdown': return '.md';
+    case 'text/csv': return '.csv';
   }
+}
+
+function probeNativeFileShare(mimeType: OutputArtifact['mimeType']): boolean {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
   try {
-    const file = new File([artifact.buffer], artifact.fileName, { type: artifact.mimeType });
-    return navigator.canShare({ files: [file] });
+    const probe = new File([new Uint8Array([0])], `probe${extensionForMime(mimeType)}`, { type: mimeType });
+    return navigator.canShare({ files: [probe] });
   } catch {
     return false;
   }
@@ -38,12 +49,7 @@ export interface ResultCardProps {
   readonly onOpenQuickViewer: (fileName: string, buffer: ArrayBuffer) => void;
 }
 
-export function ResultCard({
-  result,
-  canCompareBeforeAfter,
-  onOpenBeforeAfter,
-  onOpenQuickViewer,
-}: ResultCardProps) {
+export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer }: ResultCardProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
   const [copied, setCopied] = useState(false);
@@ -55,6 +61,7 @@ export function ResultCard({
     setCustomNames(init);
   }, [result]);
 
+  const shareSupportByIdx = useMemo(() => result.artifacts.map((a) => probeNativeFileShare(a.mimeType)), [result.artifacts]);
   const report = result.compressionReport;
   const preflight = result.preflightSummary;
   const diff = result.diffSummary;
@@ -69,8 +76,9 @@ export function ResultCard({
 
   const handleShare = async (artifact: OutputArtifact, renamed: string): Promise<void> => {
     try {
-      const file = new File([artifact.buffer], renamed, { type: artifact.mimeType });
-      await navigator.share({ files: [file], title: renamed });
+      const safeName = sanitizeFileName(renamed, extensionForMime(artifact.mimeType));
+      const file = new File([artifact.buffer], safeName, { type: artifact.mimeType });
+      await navigator.share({ files: [file], title: safeName });
     } catch {
       // User dismissed share sheet
     }
@@ -113,9 +121,7 @@ export function ResultCard({
 
       {result.strippedLinksCount !== undefined && (
         <p className="alert-body">
-          {isAr
-            ? `تمت إزالة ${String(result.strippedLinksCount)} رابط تشعبي من المستند بنجاح.`
-            : `Removed ${String(result.strippedLinksCount)} clickable hyperlink(s) from the document.`}
+          {isAr ? `تمت إزالة ${String(result.strippedLinksCount)} رابط تشعبي من المستند بنجاح.` : `Removed ${String(result.strippedLinksCount)} clickable hyperlink(s) from the document.`}
         </p>
       )}
 
@@ -160,7 +166,7 @@ export function ResultCard({
       )}
 
       {result.artifacts.map((artifact, idx) => {
-        const renamed = (customNames[idx] ?? artifact.fileName).trim() || artifact.fileName;
+        const safeFinalName = sanitizeFileName(customNames[idx] ?? artifact.fileName, extensionForMime(artifact.mimeType));
         const isPdf = artifact.mimeType === 'application/pdf';
         const badges = getSendReadyBadges(artifact.byteLength, isAr);
 
@@ -169,12 +175,7 @@ export function ResultCard({
             <div className="form-grid" style={{ alignItems: 'end' }}>
               <label className="field">
                 <span>{isAr ? 'اسم الملف قبل التنزيل' : 'Rename File Before Download'}</span>
-                <input
-                  type="text"
-                  className="text-input"
-                  value={customNames[idx] ?? artifact.fileName}
-                  onChange={(e) => { setCustomNames((prev) => ({ ...prev, [idx]: e.target.value })); }}
-                />
+                <input type="text" className="text-input" value={customNames[idx] ?? artifact.fileName} onChange={(e) => { setCustomNames((prev) => ({ ...prev, [idx]: e.target.value })); }} />
               </label>
               <div className="send-badges">
                 {badges.map((b) => (
@@ -186,26 +187,19 @@ export function ResultCard({
             </div>
 
             <div className="actions-row">
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => { triggerArtifactDownload({ ...artifact, fileName: renamed }); }}
-              >
+              <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); }}>
                 ⬇ {dict.actions.download} ({formatBytes(artifact.byteLength)})
               </button>
-
-              {canNativeShareFile(artifact) && (
-                <button type="button" className="btn" onClick={() => { void handleShare(artifact, renamed); }}>
+              {shareSupportByIdx[idx] === true && (
+                <button type="button" className="btn" onClick={() => { void handleShare(artifact, safeFinalName); }}>
                   📤 {isAr ? 'مشاركة فورية' : 'Share'}
                 </button>
               )}
-
               {isPdf && (
-                <button type="button" className="btn" onClick={() => { onOpenQuickViewer(renamed, artifact.buffer); }}>
+                <button type="button" className="btn" onClick={() => { onOpenQuickViewer(safeFinalName, artifact.buffer); }}>
                   👁 {isAr ? 'معاينة النتيجة' : 'Preview Output'}
                 </button>
               )}
-
               {isPdf && canCompareBeforeAfter && (
                 <button type="button" className="btn" onClick={() => { onOpenBeforeAfter(artifact.buffer); }}>
                   ◧ {isAr ? 'مقارنة قبل ↔ بعد' : 'Before ↔ After Slider'}

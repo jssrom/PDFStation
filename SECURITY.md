@@ -1,14 +1,14 @@
-# Security Policy
+# Security Policy (v1.4 Hardened)
 
-## Privacy & Zero-Network Guarantee
-PDFToolbox-WASM is architected so user documents never leave the device:
-- Production builds enforce `Content-Security-Policy: connect-src 'none'`.
-- All parsing, rendering, compression, and sanitization execute inside isolated Web Workers.
-- Original file buffers are cloned before transfer and never mutated.
+## Privacy & Zero-Third-Party Guarantee
+- Production CSP enforces `connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'` + `<meta name="referrer" content="no-referrer">` — allowing same-origin WASM loading while provably blocking all external/third-party requests (`fetch`, `XHR`, `sendBeacon`).
+- **Wipe All for Privacy** and **True Redaction** strip both legacy `/Info` and XML **XMP `/Metadata`** streams.
+- **Share-Safe** and **Encrypt AES-256** generate 192-bit cryptographically random owner passwords (`crypto.getRandomValues`) when omitted, reject delimiter injection characters, and clear passwords from React state immediately after completion.
+- **Campus PC Panic Clear** terminates all Web Workers, revokes Blob URLs, wipes OPFS, `localStorage`, `sessionStorage`, Cache Storage, and IndexedDB before reloading.
 
-## Threat Model for Untrusted PDFs
-- Every opened file is scanned via a zero-allocation chunked byte scanner for `/Sig`, `/ByteRange`, `/JS`, `/JavaScript`, `/OpenAction`, `/AA`, and `/Encrypt`.
-- Explicit warnings appear before modifying digitally signed documents or files containing embedded scripts.
-
-## Reporting a Vulnerability
-Please report security issues privately via GitHub Security Advisories (`Security → Advisories → Report a vulnerability`).
+## Threat Model & Untrusted PDF Defenses
+- **Parsed Inspection + Sanitization:** Inspects both raw bytes and decompressed indirect dictionaries (`/ObjStm` + hex-escaped names), stripping `/JS`, `/JavaScript`, `/OpenAction`, `/AA`, `/Launch`, `/SubmitForm`, `/GoToR`, `/ImportData`, `/EmbeddedFiles`, `/XFA`, `/RichMedia`, and external annotation `/URI` actions.
+- **CSV Formula Injection Defense:** Neutralizes leading `=`, `+`, `-`, `@`, `\t`, `\r` cells before exporting CSV.
+- **Zip-Slip & BiDi RLO Filename Protection:** Sanitizes all download and ZIP entry names.
+- **Canvas DoS Protection:** Clamps rendered canvas buffers to `<= 4096 px` and `<= 16 MP` and caps page range amplification.
+- **Tauri 2 Desktop Hardening:** Enforces canonicalized `ApprovedBatchScope` allowlists, skips symlinks (`symlink_metadata`), restricts reads/writes strictly to `.pdf` files within approved roots, and ships a minimal `capabilities/default.json`.

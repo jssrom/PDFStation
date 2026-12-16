@@ -8,6 +8,7 @@ export interface CameraScannerPanelProps {
   readonly cropInsetRatio: number;
   readonly onChangeFilter: (f: ScannerFilter) => void;
   readonly onChangeCropInset: (ratio: number) => void;
+  readonly onUpdateAllFrames: (filter: ScannerFilter, cropInsetRatio: number) => void;
   readonly onAddFrame: (frame: ScannerImageFrame) => void;
   readonly onRemoveFrame: (id: string) => void;
 }
@@ -18,6 +19,7 @@ export function CameraScannerPanel({
   cropInsetRatio,
   onChangeFilter,
   onChangeCropInset,
+  onUpdateAllFrames,
   onAddFrame,
   onRemoveFrame,
 }: CameraScannerPanelProps) {
@@ -100,7 +102,7 @@ export function CameraScannerPanel({
       <div className="form-grid">
         <label className="field">
           <span>{isAr ? 'فلتر التحسين' : 'Enhancement Filter'}</span>
-          <select className="select-input" value={defaultFilter} onChange={(e) => { onChangeFilter(e.target.value as ScannerFilter); }}>
+          <select className="select-input" value={defaultFilter} onChange={(e) => { const next = e.target.value as ScannerFilter; onChangeFilter(next); onUpdateAllFrames(next, cropInsetRatio); }}>
             <option value="whiteboard-clean">{isAr ? 'تنظيف السبورة' : 'Whiteboard Clean'}</option>
             <option value="bw-crisp">{isAr ? 'أبيض وأسود حاد' : 'Crisp B&W'}</option>
             <option value="high-contrast">{isAr ? 'تباين عالٍ' : 'High Contrast'}</option>
@@ -109,7 +111,7 @@ export function CameraScannerPanel({
         </label>
         <label className="field">
           <span>{isAr ? 'قص الحواف' : 'Edge Trim'} ({Math.round(cropInsetRatio * 100)}%)</span>
-          <input type="range" min={0} max={0.18} step={0.02} value={cropInsetRatio} onChange={(e) => { onChangeCropInset(Number(e.target.value)); }} />
+          <input type="range" min={0} max={0.18} step={0.02} value={cropInsetRatio} onChange={(e) => { const next = Number(e.target.value); onChangeCropInset(next); onUpdateAllFrames(defaultFilter, next); }} />
         </label>
       </div>
 

@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import type {
   DocumentId,
   InspectionWarningCode,
@@ -8,11 +8,23 @@ import type {
 
 type ScriptToken = '/JS' | '/JavaScript' | '/OpenAction' | '/AA';
 
-const SCRIPT_TOKENS: readonly ScriptToken[] = ['/JS', '/JavaScript', '/OpenAction', '/AA'];
+const RAW_SCRIPT_TOKENS: readonly ScriptToken[] = ['/JS', '/JavaScript', '/OpenAction', '/AA'];
+const DANGEROUS_DICT_KEYS: ReadonlyMap<string, ScriptToken> = new Map([
+  ['/JS', '/JS'],
+  ['/JavaScript', '/JavaScript'],
+  ['/OpenAction', '/OpenAction'],
+  ['/AA', '/AA'],
+  ['/Launch', '/OpenAction'],
+  ['/SubmitForm', '/OpenAction'],
+  ['/GoToR', '/OpenAction'],
+  ['/ImportData', '/OpenAction'],
+  ['/XFA', '/JavaScript'],
+  ['/RichMedia', '/JavaScript'],
+]);
+
 const LARGE_FILE_WARNING_BYTES = 50 * 1024 * 1024;
 const SCAN_CHUNK_BYTES = 1024 * 1024;
 const SCAN_OVERLAP_BYTES = 64;
-
 const asciiEncoder = new TextEncoder();
 
 function countBytePattern(haystack: Uint8Array, needleAscii: string): number {
@@ -104,28 +116,18 @@ export async function inspectPdfBuffer(
   const bytes = new Uint8Array(buffer);
   const pdfVersion = extractPdfVersionFromHeader(bytes);
 
-  const sigCount = countBytePattern(bytes, '/Type /Sig') + countBytePattern(bytes, '/Type/Sig');
+  let sigCount = countBytePattern(bytes, '/Type /Sig') + countBytePattern(bytes, '/Type/Sig');
   const hasByteRange = containsBytePattern(bytes, '/ByteRange');
-  const hasDigitalSignature =
-    sigCount > 0 || (hasByteRange && containsBytePattern(bytes, '/Sig'));
+  let hasDigitalSignature = sigCount > 0 || (hasByteRange && containsBytePattern(bytes, '/Sig'));
 
-  const detectedScriptTokens: ScriptToken[] = [];
-  for (const token of SCRIPT_TOKENS) {
+  const tokenSet = new Set<ScriptToken>();
+  for (const token of RAW_SCRIPT_TOKENS) {
     if (containsBytePattern(bytes, token)) {
-      detectedScriptTokens.push(token);
+      tokenSet.add(token);
     }
   }
 
-  const hasEmbeddedScripts = detectedScriptTokens.length > 0;
   const hasEncryptDict = containsBytePattern(bytes, '/Encrypt');
-
-  const warnings: InspectionWarningCode[] = [];
-  if (hasDigitalSignature) warnings.push('DIGITAL_SIGNATURE_PRESENT');
-  if (hasEmbeddedScripts) warnings.push('EMBEDDED_SCRIPTS_DETECTED');
-  if (buffer.byteLength >= LARGE_FILE_WARNING_BYTES) {
-    warnings.push('LARGE_FILE_OPFS_RECOMMENDED');
-  }
-
   let pageCount = 0;
   let isEncrypted = hasEncryptDict;
   let isCorrupted = false;
@@ -141,6 +143,27 @@ export async function inspectPdfBuffer(
 
     isEncrypted = pdfDoc.isEncrypted || hasEncryptDict;
     pageCount = pdfDoc.getPageCount();
+
+    for (const [, obj] of pdfDoc.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFDict)) continue;
+
+      const typeVal = obj.get(PDFName.of('Type'));
+      if (typeVal instanceof PDFName && typeVal.decodeText() === 'Sig') {
+        hasDigitalSignature = true;
+        sigCount = Math.max(sigCount, 1);
+      }
+
+      for (const [keyObj, valObj] of obj.entries()) {
+        const keyName = `/${keyObj.decodeText()}`;
+        const mappedKey = DANGEROUS_DICT_KEYS.get(keyName);
+        if (mappedKey !== undefined) tokenSet.add(mappedKey);
+        if (valObj instanceof PDFName) {
+          const valName = `/${valObj.decodeText()}`;
+          const mappedVal = DANGEROUS_DICT_KEYS.get(valName);
+          if (mappedVal !== undefined) tokenSet.add(mappedVal);
+        }
+      }
+    }
 
     try {
       hasFormFields = pdfDoc.getForm().getFields().length > 0;
@@ -169,9 +192,16 @@ export async function inspectPdfBuffer(
     };
   } catch {
     isCorrupted = true;
-    warnings.push('PARTIAL_CORRUPTION_DETECTED');
   }
 
+  const detectedScriptTokens = Array.from(tokenSet);
+  const hasEmbeddedScripts = detectedScriptTokens.length > 0;
+
+  const warnings: InspectionWarningCode[] = [];
+  if (hasDigitalSignature) warnings.push('DIGITAL_SIGNATURE_PRESENT');
+  if (hasEmbeddedScripts) warnings.push('EMBEDDED_SCRIPTS_DETECTED');
+  if (buffer.byteLength >= LARGE_FILE_WARNING_BYTES) warnings.push('LARGE_FILE_OPFS_RECOMMENDED');
+  if (isCorrupted) warnings.push('PARTIAL_CORRUPTION_DETECTED');
   if (isEncrypted) warnings.push('ENCRYPTED_DOCUMENT');
 
   return {

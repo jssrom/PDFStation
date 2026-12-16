@@ -3,6 +3,7 @@ import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-li
 import { PdfToolboxDomainError } from '../../errors';
 import type { CompressionProfile, CompressionReport, DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, FrontMatterStyle } from '../../types.campus';
+import { prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import { attachRootOutlines } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { buildCompressionReport } from '../wasm/compressionProfiles';
@@ -22,14 +23,9 @@ function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
-function getBytes(
-  sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
-  docId: DocumentId,
-): Uint8Array {
+function getBytes(sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, docId: DocumentId): Uint8Array {
   const buf = sourceBuffers[docId];
-  if (buf === undefined) {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${docId}`);
-  }
+  if (buf === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${docId}`);
   return new Uint8Array(buf);
 }
 
@@ -42,10 +38,7 @@ export function toRomanNumeral(num: number): string {
   let remaining = Math.max(1, Math.floor(num));
   let out = '';
   for (const [value, symbol] of table) {
-    while (remaining >= value) {
-      out += symbol;
-      remaining -= value;
-    }
+    while (remaining >= value) { out += symbol; remaining -= value; }
   }
   return out;
 }
@@ -55,8 +48,7 @@ export function toArabicAbjad(num: number): string {
   const direct = ARABIC_ABJAD[idx];
   if (direct !== undefined) return direct;
   const repeat = Math.floor(idx / ARABIC_ABJAD.length) + 1;
-  const base = ARABIC_ABJAD[idx % ARABIC_ABJAD.length] ?? 'أ';
-  return base.repeat(repeat);
+  return (ARABIC_ABJAD[idx % ARABIC_ABJAD.length] ?? 'أ').repeat(repeat);
 }
 
 export function formatDigits(num: number, style: 'arabic-indic' | 'western'): string {
@@ -70,23 +62,29 @@ export function formatDigits(num: number, style: 'arabic-indic' | 'western'): st
   return out;
 }
 
-function formatFrontMatter(num: number, style: FrontMatterStyle): string {
-  return style === 'roman' ? toRomanNumeral(num) : toArabicAbjad(num);
+function formatFrontMatter(num: number, style: FrontMatterStyle, hasUnicodeFont: boolean): string {
+  return style === 'arabic-abjad' && hasUnicodeFont ? toArabicAbjad(num) : toRomanNumeral(num);
 }
 
-async function resolveFont(
+async function resolveFontPair(
   doc: PDFDocument,
   arabicFontBytes: ArrayBuffer | undefined,
-  boldFallback = false,
-): Promise<PDFFont> {
+): Promise<{ readonly regular: PDFFont; readonly bold: PDFFont; readonly hasUnicodeFont: boolean }> {
   if (arabicFontBytes !== undefined && arabicFontBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
-    return await doc.embedFont(new Uint8Array(arabicFontBytes), {
+    const customFont = await doc.embedFont(new Uint8Array(arabicFontBytes), {
       subset: true,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });
+    return { regular: customFont, bold: customFont, hasUnicodeFont: true };
   }
-  return await doc.embedFont(boldFallback ? StandardFonts.HelveticaBold : StandardFonts.Helvetica);
+  const regular = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  return { regular, bold, hasUnicodeFont: false };
+}
+
+function encodeDrawText(text: string, hasUnicodeFont: boolean): string {
+  return hasUnicodeFont ? prepareArabicPdfText(text) : sanitizeForWinAnsi(text);
 }
 
 export async function executeTargetSizeCompress(
@@ -100,14 +98,7 @@ export async function executeTargetSizeCompress(
   if (originalBytes.byteLength <= targetBytes) {
     onProgress(100, 'already-under-target');
     return {
-      artifacts: [
-        {
-          fileName: op.outputFileName,
-          mimeType: 'application/pdf',
-          byteLength: originalBytes.byteLength,
-          buffer: toIndependentBuffer(originalBytes),
-        },
-      ],
+      artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: originalBytes.byteLength, buffer: toIndependentBuffer(originalBytes) }],
       compressionReport: buildCompressionReport(originalBytes.byteLength, originalBytes.byteLength, true),
     };
   }
@@ -129,7 +120,6 @@ export async function executeTargetSizeCompress(
     const step = ladder[i];
     if (step === undefined) continue;
     onProgress(15 + Math.round(((i + 1) / ladder.length) * 75), `target-pass-${String(i + 1)}`);
-
     const downsampled = await downsampleEmbeddedImages(originalBytes, step);
     const doc = mupdf.PDFDocument.openDocument(downsampled, 'application/pdf');
     try {
@@ -138,15 +128,9 @@ export async function executeTargetSizeCompress(
         const root = doc.getTrailer().get('Root');
         if (root !== null && root.isDictionary()) root.delete('Metadata');
       }
-      const candidate = doc
-        .saveToBuffer('garbage=4,compress=yes,compress-images=yes,compress-fonts=yes,clean=yes,sanitize=yes')
-        .asUint8Array();
-
+      const candidate = doc.saveToBuffer('garbage=4,compress,compress-images,compress-fonts,clean,sanitize').asUint8Array();
       if (candidate.byteLength < bestBytes.byteLength) bestBytes = new Uint8Array(candidate);
-      if (candidate.byteLength <= targetBytes) {
-        bestBytes = new Uint8Array(candidate);
-        break;
-      }
+      if (candidate.byteLength <= targetBytes) { bestBytes = new Uint8Array(candidate); break; }
     } finally {
       doc.destroy();
     }
@@ -155,16 +139,8 @@ export async function executeTargetSizeCompress(
   const report = buildCompressionReport(originalBytes.byteLength, bestBytes.byteLength, true);
   const finalBytes = report.keptOriginal ? originalBytes : bestBytes;
   onProgress(100, 'done');
-
   return {
-    artifacts: [
-      {
-        fileName: op.outputFileName,
-        mimeType: 'application/pdf',
-        byteLength: finalBytes.byteLength,
-        buffer: toIndependentBuffer(finalBytes),
-      },
-    ],
+    artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) }],
     compressionReport: report,
   };
 }
@@ -176,20 +152,17 @@ export async function executeAcademicCover(
 ): Promise<readonly OutputArtifact[]> {
   onProgress(10, 'creating-cover');
   const outDoc = await PDFDocument.create();
-  const font = await resolveFont(outDoc, op.arabicFontBytes, false);
-  const boldFont = await resolveFont(outDoc, op.arabicFontBytes, true);
+  const { regular: font, bold: boldFont, hasUnicodeFont } = await resolveFontPair(outDoc, op.arabicFontBytes);
 
   const page = outDoc.addPage(PageSizes.A4);
   const { width, height } = page.getSize();
-
   page.drawRectangle({ x: 32, y: 32, width: width - 64, height: height - 64, borderColor: rgb(0.12, 0.25, 0.45), borderWidth: 1.5 });
   page.drawRectangle({ x: 38, y: 38, width: width - 76, height: height - 76, borderColor: rgb(0.65, 0.72, 0.82), borderWidth: 0.6 });
 
   let cursorY = height - 86;
   if (op.logoBytes !== undefined && op.logoBytes.byteLength > 0) {
     const logoArr = new Uint8Array(op.logoBytes);
-    const embeddedLogo =
-      op.logoMimeType === 'image/jpeg' ? await outDoc.embedJpg(logoArr) : await outDoc.embedPng(logoArr);
+    const embeddedLogo = op.logoMimeType === 'image/jpeg' ? await outDoc.embedJpg(logoArr) : await outDoc.embedPng(logoArr);
     const scale = Math.min(88 / embeddedLogo.width, 88 / embeddedLogo.height);
     const lw = embeddedLogo.width * scale;
     const lh = embeddedLogo.height * scale;
@@ -198,11 +171,11 @@ export async function executeAcademicCover(
   }
 
   const drawCentered = (text: string, size: number, useBold: boolean, color = rgb(0.1, 0.14, 0.22)): void => {
-    const trimmed = text.trim();
-    if (trimmed.length === 0) return;
+    const rendered = encodeDrawText(text.trim(), hasUnicodeFont);
+    if (rendered.length === 0) return;
     const f = useBold ? boldFont : font;
-    const tw = f.widthOfTextAtSize(trimmed, size);
-    page.drawText(trimmed, { x: Math.max(54, (width - tw) / 2), y: cursorY, size, font: f, color });
+    const tw = f.widthOfTextAtSize(rendered, size);
+    page.drawText(rendered, { x: Math.max(54, (width - tw) / 2), y: cursorY, size, font: f, color });
     cursorY -= size * 1.65;
   };
 
@@ -217,7 +190,7 @@ export async function executeAcademicCover(
 
   cursorY = 260;
   const labels =
-    op.direction === 'rtl'
+    op.direction === 'rtl' && hasUnicodeFont
       ? { student: 'إعداد الطالب:', id: 'الرقم الجامعي:', instructor: 'إشراف الدكتور:', date: 'التاريخ:' }
       : { student: 'Submitted by:', id: 'Student ID:', instructor: 'Instructor:', date: 'Date:' };
 
@@ -241,14 +214,7 @@ export async function executeAcademicCover(
 
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-  return [
-    {
-      fileName: op.outputFileName,
-      mimeType: 'application/pdf',
-      byteLength: saved.byteLength,
-      buffer: toIndependentBuffer(saved),
-    },
-  ];
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeEditBookmarks(
@@ -260,21 +226,11 @@ export async function executeEditBookmarks(
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
   const entries = op.bookmarks
     .filter((b) => b.title.trim().length > 0)
-    .map((b) => ({
-      title: b.title.trim(),
-      targetPageIndex: Math.max(0, Math.min(doc.getPageCount() - 1, b.pageNumber - 1)),
-    }));
+    .map((b) => ({ title: b.title.trim(), targetPageIndex: Math.max(0, Math.min(doc.getPageCount() - 1, b.pageNumber - 1)) }));
   attachRootOutlines(doc, entries);
   const saved = await doc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-  return [
-    {
-      fileName: op.outputFileName,
-      mimeType: 'application/pdf',
-      byteLength: saved.byteLength,
-      buffer: toIndependentBuffer(saved),
-    },
-  ];
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeMixedNumbering(
@@ -284,7 +240,7 @@ export async function executeMixedNumbering(
 ): Promise<readonly OutputArtifact[]> {
   onProgress(10, 'loading-source');
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
-  const font = await resolveFont(doc, op.arabicFontBytes, false);
+  const { regular: font, hasUnicodeFont } = await resolveFontPair(doc, op.arabicFontBytes);
   const pages = doc.getPages();
   let frontCounter = 1;
   let mainCounter = 1;
@@ -295,15 +251,16 @@ export async function executeMixedNumbering(
     const p1 = i + 1;
     if (p1 <= op.skipFirstPages) continue;
 
-    let label: string;
+    let rawLabel: string;
     if (op.frontMatterEndPage > 0 && p1 <= op.frontMatterEndPage) {
-      label = formatFrontMatter(frontCounter, op.frontMatterStyle);
+      rawLabel = formatFrontMatter(frontCounter, op.frontMatterStyle, hasUnicodeFont);
       frontCounter += 1;
     } else {
-      label = formatDigits(mainCounter, op.mainDigitStyle);
+      rawLabel = formatDigits(mainCounter, hasUnicodeFont ? op.mainDigitStyle : 'western');
       mainCounter += 1;
     }
 
+    const label = encodeDrawText(rawLabel, hasUnicodeFont);
     const { width } = page.getSize();
     const textW = font.widthOfTextAtSize(label, 11);
     page.drawText(label, { x: (width - textW) / 2, y: 22, size: 11, font, color: rgb(0.2, 0.22, 0.28) });
@@ -312,14 +269,7 @@ export async function executeMixedNumbering(
 
   const saved = await doc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-  return [
-    {
-      fileName: op.outputFileName,
-      mimeType: 'application/pdf',
-      byteLength: saved.byteLength,
-      buffer: toIndependentBuffer(saved),
-    },
-  ];
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeSignHandwritten(
@@ -331,43 +281,23 @@ export async function executeSignHandwritten(
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
   const pages = doc.getPages();
   const page = pages[Math.max(0, Math.min(pages.length - 1, op.pageNumber - 1))];
-  if (page === undefined) {
-    throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', 'Target signature page does not exist.');
-  }
+  if (page === undefined) throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', 'Target signature page does not exist.');
 
   const sigImg = await doc.embedPng(new Uint8Array(op.signaturePngBytes));
   const drawW = Math.max(40, op.widthPt);
   const drawH = (sigImg.height / Math.max(1, sigImg.width)) * drawW;
   const { width } = page.getSize();
   const margin = 48;
-  const x =
-    op.placement === 'bottom-start'
-      ? margin
-      : op.placement === 'bottom-center'
-        ? (width - drawW) / 2
-        : Math.max(margin, width - drawW - margin);
+  const x = op.placement === 'bottom-start' ? margin : op.placement === 'bottom-center' ? (width - drawW) / 2 : Math.max(margin, width - drawW - margin);
   const y = 52;
   page.drawImage(sigImg, { x, y, width: drawW, height: drawH });
 
   if (op.includeDateStamp) {
     const font = await doc.embedFont(StandardFonts.Helvetica);
-    page.drawText(new Date().toISOString().slice(0, 10), {
-      x,
-      y: y - 14,
-      size: 9,
-      font,
-      color: rgb(0.3, 0.35, 0.42),
-    });
+    page.drawText(new Date().toISOString().slice(0, 10), { x, y: y - 14, size: 9, font, color: rgb(0.3, 0.35, 0.42) });
   }
 
   const saved = await doc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-  return [
-    {
-      fileName: op.outputFileName,
-      mimeType: 'application/pdf',
-      byteLength: saved.byteLength,
-      buffer: toIndependentBuffer(saved),
-    },
-  ];
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }

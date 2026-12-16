@@ -4,9 +4,9 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, PreflightIssue, PreflightReport, VisualDiffPageSummary, VisualDiffReport } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { clampCanvasDimensions, generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
-
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -29,9 +29,8 @@ export async function executeVisualDiff(
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly diffReport: VisualDiffReport }> {
-  if (typeof OffscreenCanvas === 'undefined') {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-  }
+  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
+
   onProgress(5, 'opening-drafts');
   const docA = await openPdfJs(getBytes(sourceBuffers, op.documentAId));
   const docB = await openPdfJs(getBytes(sourceBuffers, op.documentBId));
@@ -43,16 +42,51 @@ export async function executeVisualDiff(
   try {
     for (let i = 0; i < maxPages; i += 1) {
       const pageNum = i + 1;
-      if (pageNum > docA.numPages) { pageSummaries.push({ pageNumber: pageNum, diffPercent: 100, status: 'added' }); changedPageCount += 1; continue; }
-      if (pageNum > docB.numPages) { pageSummaries.push({ pageNumber: pageNum, diffPercent: 100, status: 'removed' }); changedPageCount += 1; continue; }
+      const inA = pageNum <= docA.numPages;
+      const inB = pageNum <= docB.numPages;
+
+      if (!inA || !inB) {
+        const isAdded = !inA;
+        pageSummaries.push({ pageNumber: pageNum, diffPercent: 100, status: isAdded ? 'added' : 'removed' });
+        changedPageCount += 1;
+
+        const soloPage = isAdded ? await docB.getPage(pageNum) : await docA.getPage(pageNum);
+        try {
+          const rawVp = soloPage.getViewport({ scale: 1 });
+          const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
+          const vp = clamped.scaleFactor < 1 ? soloPage.getViewport({ scale: clamped.scaleFactor }) : rawVp;
+          const c = new OffscreenCanvas(clamped.width, clamped.height);
+          const ctx = c.getContext('2d');
+          if (ctx !== null) {
+            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, clamped.width, clamped.height);
+            await soloPage.render({ canvasContext: ctx, viewport: vp }).promise;
+            ctx.fillStyle = isAdded ? 'rgba(16, 185, 129, 0.22)' : 'rgba(239, 68, 68, 0.22)';
+            ctx.fillRect(0, 0, clamped.width, clamped.height);
+            const jpgBlob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.84 });
+            const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
+            c.width = 0; c.height = 0;
+            const emb = await outDoc.embedJpg(jpgBytes);
+            const outPage = outDoc.addPage([rawVp.width, rawVp.height]);
+            outPage.drawImage(emb, { x: 0, y: 0, width: rawVp.width, height: rawVp.height });
+          }
+        } finally {
+          soloPage.cleanup();
+        }
+        onProgress(10 + Math.round(((i + 1) / Math.max(1, maxPages)) * 85), 'comparing-pages');
+        continue;
+      }
 
       const pageA = await docA.getPage(pageNum);
       const pageB = await docB.getPage(pageNum);
       try {
         const vpA = pageA.getViewport({ scale: 1 });
         const vpB = pageB.getViewport({ scale: 1 });
-        const w = Math.max(1, Math.ceil(Math.max(vpA.width, vpB.width)));
-        const h = Math.max(1, Math.ceil(Math.max(vpA.height, vpB.height)));
+        const rawW = Math.max(1, Math.ceil(Math.max(vpA.width, vpB.width)));
+        const rawH = Math.max(1, Math.ceil(Math.max(vpA.height, vpB.height)));
+        const clamped = clampCanvasDimensions(rawW, rawH);
+        const w = clamped.width;
+        const h = clamped.height;
+
         const cA = new OffscreenCanvas(w, h);
         const cB = new OffscreenCanvas(w, h);
         const ctxA = cA.getContext('2d');
@@ -60,9 +94,9 @@ export async function executeVisualDiff(
         if (ctxA === null || ctxB === null) continue;
 
         ctxA.fillStyle = '#ffffff'; ctxA.fillRect(0, 0, w, h);
-        await pageA.render({ canvasContext: ctxA, viewport: vpA }).promise;
+        await pageA.render({ canvasContext: ctxA, viewport: clamped.scaleFactor < 1 ? pageA.getViewport({ scale: clamped.scaleFactor }) : vpA }).promise;
         ctxB.fillStyle = '#ffffff'; ctxB.fillRect(0, 0, w, h);
-        await pageB.render({ canvasContext: ctxB, viewport: vpB }).promise;
+        await pageB.render({ canvasContext: ctxB, viewport: clamped.scaleFactor < 1 ? pageB.getViewport({ scale: clamped.scaleFactor }) : vpB }).promise;
 
         const dA = ctxA.getImageData(0, 0, w, h).data;
         const dB = ctxB.getImageData(0, 0, w, h).data;
@@ -94,8 +128,8 @@ export async function executeVisualDiff(
         pageSummaries.push({ pageNumber: pageNum, diffPercent, status: isChanged ? 'changed' : 'identical' });
 
         const emb = await outDoc.embedJpg(jpgBytes);
-        const outPage = outDoc.addPage([w, h]);
-        outPage.drawImage(emb, { x: 0, y: 0, width: w, height: h });
+        const outPage = outDoc.addPage([rawW, rawH]);
+        outPage.drawImage(emb, { x: 0, y: 0, width: rawW, height: rawH });
       } finally {
         pageA.cleanup();
         pageB.cleanup();
@@ -125,17 +159,25 @@ export async function executeTrueRedaction(
 
   const bytes = getBytes(sourceBuffers, op.documentId);
   const srcDoc = await PDFDocument.load(bytes, { updateMetadata: false });
-  const pdfJsDoc = await openPdfJs(bytes);
-  const outDoc = await PDFDocument.create();
-  const scale = op.dpi / 72;
+  const total = srcDoc.getPageCount();
 
-  const boxesByPage = new Map<number, typeof op.boxes>();
   for (const box of op.boxes) {
-    boxesByPage.set(box.pageIndex, [...(boxesByPage.get(box.pageIndex) ?? []), box]);
+    if (box.pageIndex < 0 || box.pageIndex >= total) {
+      throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', `Redaction page ${String(box.pageIndex + 1)} is out of bounds (1-${String(total)}).`);
+    }
+    if (box.widthRatio <= 0 || box.heightRatio <= 0) {
+      throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Every redaction region must have non-zero width and height.');
+    }
   }
 
+  const pdfJsDoc = await openPdfJs(bytes);
+  const outDoc = await PDFDocument.create();
+  const baseScale = op.dpi / 72;
+
+  const boxesByPage = new Map<number, typeof op.boxes>();
+  for (const box of op.boxes) boxesByPage.set(box.pageIndex, [...(boxesByPage.get(box.pageIndex) ?? []), box]);
+
   try {
-    const total = srcDoc.getPageCount();
     for (let i = 0; i < total; i += 1) {
       const pageBoxes = boxesByPage.get(i);
       if (pageBoxes === undefined || pageBoxes.length === 0) {
@@ -145,16 +187,24 @@ export async function executeTrueRedaction(
         const jsPage = await pdfJsDoc.getPage(i + 1);
         try {
           const baseVp = jsPage.getViewport({ scale: 1 });
-          const vp = jsPage.getViewport({ scale });
-          const canvas = new OffscreenCanvas(Math.max(1, Math.ceil(vp.width)), Math.max(1, Math.ceil(vp.height)));
+          const rawVp = jsPage.getViewport({ scale: baseScale });
+          const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
+          const vp = clamped.scaleFactor < 1 ? jsPage.getViewport({ scale: baseScale * clamped.scaleFactor }) : rawVp;
+          const canvas = new OffscreenCanvas(clamped.width, clamped.height);
           const ctx = canvas.getContext('2d');
-          if (ctx === null) continue;
+          if (ctx === null) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Failed to initialize 2D context for secure redaction.');
+
           ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
           await jsPage.render({ canvasContext: ctx, viewport: vp }).promise;
 
           ctx.fillStyle = '#000000';
           for (const box of pageBoxes) {
-            ctx.fillRect(Math.round(box.xRatio * canvas.width), Math.round(box.yRatio * canvas.height), Math.round(box.widthRatio * canvas.width), Math.round(box.heightRatio * canvas.height));
+            ctx.fillRect(
+              Math.round(box.xRatio * canvas.width),
+              Math.round(box.yRatio * canvas.height),
+              Math.max(1, Math.round(box.widthRatio * canvas.width)),
+              Math.max(1, Math.round(box.heightRatio * canvas.height)),
+            );
           }
           const pngBlob = await canvas.convertToBlob({ type: 'image/png' });
           const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
@@ -172,6 +222,9 @@ export async function executeTrueRedaction(
     await pdfJsDoc.destroy();
   }
 
+  outDoc.catalog.delete(PDFName.of('Metadata'));
+  delete outDoc.context.trailerInfo.Info;
+
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
@@ -186,9 +239,7 @@ export async function executePrintPreflight(
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
   const pages = doc.getPages();
   const sizeSet = new Set<string>();
-  for (const p of pages) {
-    sizeSet.add(`${String(Math.round((p.getWidth() / 72) * 25.4))}×${String(Math.round((p.getHeight() / 72) * 25.4))} mm`);
-  }
+  for (const p of pages) sizeSet.add(`${String(Math.round((p.getWidth() / 72) * 25.4))}×${String(Math.round((p.getHeight() / 72) * 25.4))} mm`);
   const uniquePageSizes = Array.from(sizeSet);
   let lowDpiImageCount = 0;
   let unembeddedFontCount = 0;
@@ -201,9 +252,7 @@ export async function executePrintPreflight(
       const hPx = hObj instanceof PDFNumber ? hObj.asNumber() : 0;
       if (wPx > 64 && hPx > 64 && Math.max(wPx, hPx) < 900) lowDpiImageCount += 1;
     } else if (obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('FontDescriptor')) {
-      if (!obj.has(PDFName.of('FontFile')) && !obj.has(PDFName.of('FontFile2')) && !obj.has(PDFName.of('FontFile3'))) {
-        unembeddedFontCount += 1;
-      }
+      if (!obj.has(PDFName.of('FontFile')) && !obj.has(PDFName.of('FontFile2')) && !obj.has(PDFName.of('FontFile3'))) unembeddedFontCount += 1;
     }
   }
 
@@ -218,19 +267,10 @@ export async function executePrintPreflight(
       ? { severity: 'pass', code: 'FONTS_OK', message: 'All detected font descriptors include embedded font data.' }
       : { severity: 'fail', code: 'UNEMBEDDED_FONTS', message: `Detected ${String(unembeddedFontCount)} unembedded font descriptor(s).` },
   ];
-  if (doc.isEncrypted) {
-    issues.push({ severity: 'fail', code: 'ENCRYPTED_OR_SIGNED', message: 'Document is encrypted; unlock before printing.' });
-  }
+  if (doc.isEncrypted) issues.push({ severity: 'fail', code: 'ENCRYPTED_OR_SIGNED', message: 'Document is encrypted; unlock before printing.' });
 
   onProgress(100, 'done');
-  return {
-    pageCount: pages.length,
-    uniquePageSizes,
-    lowDpiImageCount,
-    unembeddedFontCount,
-    issues,
-    readyForPrint: issues.every((issue) => issue.severity !== 'fail'),
-  };
+  return { pageCount: pages.length, uniquePageSizes, lowDpiImageCount, unembeddedFontCount, issues, readyForPrint: issues.every((issue) => issue.severity !== 'fail') };
 }
 
 export async function executeStripHeaderFooter(
@@ -249,17 +289,17 @@ export async function executeStripHeaderFooter(
   for (let i = 0; i < pages.length; i += 1) {
     const page = pages[i];
     if (page === undefined) continue;
-    const { width, height } = page.getSize();
+    const box = page.getMediaBox();
     if (op.whiteoutInsteadOfCrop) {
-      if (topPt > 0) page.drawRectangle({ x: 0, y: height - topPt, width, height: topPt, color: rgb(1, 1, 1) });
-      if (bottomPt > 0) page.drawRectangle({ x: 0, y: 0, width, height: bottomPt, color: rgb(1, 1, 1) });
-      if (leftPt > 0) page.drawRectangle({ x: 0, y: 0, width: leftPt, height, color: rgb(1, 1, 1) });
-      if (rightPt > 0) page.drawRectangle({ x: width - rightPt, y: 0, width: rightPt, height, color: rgb(1, 1, 1) });
+      if (topPt > 0) page.drawRectangle({ x: box.x, y: box.y + box.height - topPt, width: box.width, height: topPt, color: rgb(1, 1, 1) });
+      if (bottomPt > 0) page.drawRectangle({ x: box.x, y: box.y, width: box.width, height: bottomPt, color: rgb(1, 1, 1) });
+      if (leftPt > 0) page.drawRectangle({ x: box.x, y: box.y, width: leftPt, height: box.height, color: rgb(1, 1, 1) });
+      if (rightPt > 0) page.drawRectangle({ x: box.x + box.width - rightPt, y: box.y, width: rightPt, height: box.height, color: rgb(1, 1, 1) });
     } else {
-      const nextW = Math.max(72, width - leftPt - rightPt);
-      const nextH = Math.max(72, height - topPt - bottomPt);
-      page.setCropBox(leftPt, bottomPt, nextW, nextH);
-      page.setMediaBox(leftPt, bottomPt, nextW, nextH);
+      const nextW = Math.max(72, box.width - leftPt - rightPt);
+      const nextH = Math.max(72, box.height - topPt - bottomPt);
+      page.setCropBox(box.x + leftPt, box.y + bottomPt, nextW, nextH);
+      page.setMediaBox(box.x + leftPt, box.y + bottomPt, nextW, nextH);
     }
     onProgress(15 + Math.round(((i + 1) / Math.max(1, pages.length)) * 80), 'stripping-margins');
   }
@@ -274,16 +314,23 @@ export async function executeShareSafePreset(
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
+  if (/[,=]/.test(op.ownerPassword)) {
+    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', "Owner password cannot contain ',' or '=' characters.");
+  }
+
   onProgress(10, 'wiping-metadata');
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
   doc.setTitle(''); doc.setAuthor(''); doc.setSubject(''); doc.setKeywords([]);
   doc.setCreator(''); doc.setProducer(''); doc.setCreationDate(new Date(0)); doc.setModificationDate(new Date(0));
+  doc.catalog.delete(PDFName.of('Metadata'));
+  delete doc.context.trailerInfo.Info;
 
   const wmText = op.watermarkText.trim();
   if (wmText.length > 0) {
     onProgress(35, 'stamping-watermark');
+    const hasUnicodeFont = op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0;
     let font;
-    if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
+    if (hasUnicodeFont && op.arabicFontBytes !== undefined) {
       doc.registerFontkit(fontkit);
       font = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
         subset: true,
@@ -292,7 +339,7 @@ export async function executeShareSafePreset(
     } else {
       font = await doc.embedFont(StandardFonts.Helvetica);
     }
-    const safeText = op.arabicFontBytes !== undefined ? wmText : wmText.replace(/[^\x20-\x7E]/g, ' ').trim();
+    const safeText = hasUnicodeFont ? prepareArabicPdfText(wmText) : sanitizeForWinAnsi(wmText);
     if (safeText.length > 0) {
       for (const page of doc.getPages()) {
         const { width, height } = page.getSize();
@@ -306,8 +353,8 @@ export async function executeShareSafePreset(
   const mupdf = await loadMuPdfWasm();
   const muDoc = mupdf.PDFDocument.openDocument(intermediate, 'application/pdf');
   try {
-    const safeOwnerPw = (op.ownerPassword.trim() || 'pdftoolbox-share-lock').replace(/[,=]/g, '');
-    const lockedBytes = muDoc.saveToBuffer(`encrypt=aes-256,owner-password=${safeOwnerPw},permissions=4,garbage=4,compress=yes`).asUint8Array();
+    const safeOwnerPw = op.ownerPassword.trim().length > 0 ? op.ownerPassword.trim() : generateSecureRandomPassword(24);
+    const lockedBytes = muDoc.saveToBuffer(`encrypt=aes-256,owner-password=${safeOwnerPw},permissions=4,garbage=4,compress`).asUint8Array();
     onProgress(100, 'done');
     return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: lockedBytes.byteLength, buffer: toIndependentBuffer(lockedBytes) }];
   } finally {

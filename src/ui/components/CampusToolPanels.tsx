@@ -17,6 +17,7 @@ import type {
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { CameraScannerPanel } from './CameraScannerPanel';
+import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SignaturePad } from './SignaturePad';
 
 export interface CampusOptionsState {
@@ -91,6 +92,9 @@ export interface CampusToolPanelsProps {
   readonly scannerFrames: readonly ScannerImageFrame[];
   readonly onAddScannerFrame: (frame: ScannerImageFrame) => void;
   readonly onRemoveScannerFrame: (id: string) => void;
+  readonly onUpdateAllScannerFrames: (filter: ScannerFilter, cropInsetRatio: number) => void;
+  readonly activeDocKey: string | null;
+  readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
   readonly savedPipelines: readonly SavedPipeline[];
   readonly onSavePipeline: () => void;
   readonly onLoadPipeline: (pipeline: SavedPipeline) => void;
@@ -122,6 +126,9 @@ export function CampusToolPanels({
   scannerFrames,
   onAddScannerFrame,
   onRemoveScannerFrame,
+  onUpdateAllScannerFrames,
+  activeDocKey,
+  loadActivePdfBuffer,
   savedPipelines,
   onSavePipeline,
   onLoadPipeline,
@@ -376,6 +383,7 @@ export function CampusToolPanels({
         onChangeCropInset={(r) => { onChange('scannerCropInset', r); }}
         onAddFrame={onAddScannerFrame}
         onRemoveFrame={onRemoveScannerFrame}
+        onUpdateAllFrames={onUpdateAllScannerFrames}
       />
     );
   }
@@ -412,7 +420,14 @@ export function CampusToolPanels({
   if (activeTool === 'true-redaction') {
     return (
       <div className="tool-panel">
-        <button type="button" className="btn btn--sm" onClick={() => { onChange('redactionBoxes', [...campus.redactionBoxes, { pageIndex: 0, xRatio: 0.1, yRatio: 0.15, widthRatio: 0.35, heightRatio: 0.06 }]); }}>+ {isAr ? 'إضافة منطقة طمس' : 'Add Redaction Region'}</button>
+        <InteractivePageCanvas
+          mode="box"
+          docKey={activeDocKey}
+          loadPdfBuffer={loadActivePdfBuffer}
+          boxes={campus.redactionBoxes}
+          onAddBox={(box) => { onChange('redactionBoxes', [...campus.redactionBoxes, box]); }}
+        />
+        <button type="button" className="btn btn--sm" onClick={() => { onChange('redactionBoxes', [...campus.redactionBoxes, { pageIndex: 0, xRatio: 0.1, yRatio: 0.15, widthRatio: 0.35, heightRatio: 0.06 }]); }}>+ {isAr ? 'إضافة منطقة طمس يدوياً' : 'Add Redaction Region Manually'}</button>
         <ul className="doc-list">
           {campus.redactionBoxes.map((box, idx) => (
             <li key={idx} className="doc-item">

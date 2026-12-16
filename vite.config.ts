@@ -14,7 +14,7 @@ const PROD_CSP = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",
-  "connect-src 'none'",
+  "connect-src 'self' blob: data:",
 ].join('; ');
 
 function strictProductionCspPlugin(): Plugin {
@@ -38,14 +38,14 @@ export default defineConfig({
       injectRegister: 'auto',
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,mjs}'],
-        maximumFileSizeToCacheInBytes: 25 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
       },
       manifest: {
-        name: 'PDFToolbox-WASM — Campus & Pro Edition',
+        name: 'PDFToolbox-WASM — Everyday, Campus & Pro Edition',
         short_name: 'PDFToolbox',
-        description: 'Zero-backend local-first PDF & student study suite powered by WebAssembly.',
+        description: 'Zero-backend local-first PDF suite powered by WebAssembly.',
         theme_color: '#0f172a',
         background_color: '#0f172a',
         display: 'standalone',
@@ -59,21 +59,17 @@ export default defineConfig({
             purpose: 'any maskable',
           },
         ],
-        share_target: {
-          action: './?shared=1',
-          method: 'POST',
-          enctype: 'multipart/form-data',
-          params: {
-            title: 'title',
-            text: 'text',
-            files: [
-              {
-                name: 'media',
-                accept: ['application/pdf', '.pdf', 'image/jpeg', 'image/png', 'image/webp'],
-              },
-            ],
+        file_handlers: [
+          {
+            action: './',
+            accept: {
+              'application/pdf': ['.pdf'],
+              'image/jpeg': ['.jpg', '.jpeg'],
+              'image/png': ['.png'],
+              'image/webp': ['.webp'],
+            },
           },
-        },
+        ],
       },
     }),
   ],

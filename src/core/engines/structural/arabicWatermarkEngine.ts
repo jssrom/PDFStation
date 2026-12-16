@@ -3,6 +3,7 @@ import { degrees, PDFDocument, rgb } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { PageNumberFormat, WatermarkAndNumberingOperation } from '../../types.v2';
+import { prepareArabicPdfText } from '../../utils/securityUtils';
 
 const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'] as const;
 
@@ -59,7 +60,8 @@ export async function executeWatermarkAndNumbering(
 
     if (op.watermark !== undefined && op.watermark.text.trim().length > 0) {
       const wm = op.watermark;
-      const textWidth = embeddedFont.widthOfTextAtSize(wm.text, wm.fontSize);
+      const shapedWmText = prepareArabicPdfText(wm.text);
+      const textWidth = embeddedFont.widthOfTextAtSize(shapedWmText, wm.fontSize);
       const textHeight = embeddedFont.heightAtSize(wm.fontSize);
       const color = rgb(wm.colorRgb[0], wm.colorRgb[1], wm.colorRgb[2]);
 
@@ -79,7 +81,7 @@ export async function executeWatermarkAndNumbering(
         y = 36;
       }
 
-      page.drawText(wm.text, {
+      page.drawText(shapedWmText, {
         x,
         y,
         size: wm.fontSize,
@@ -94,7 +96,7 @@ export async function executeWatermarkAndNumbering(
       const pn = op.pageNumbers;
       const currentNum = formatNumber(pn.startAt + i, pn.format);
       const totalNum = formatNumber(pn.startAt + totalPages - 1, pn.format);
-      const label = pn.template.replace('{n}', currentNum).replace('{total}', totalNum);
+      const label = prepareArabicPdfText(pn.template.replace('{n}', currentNum).replace('{total}', totalNum));
 
       const labelWidth = embeddedFont.widthOfTextAtSize(label, pn.fontSize);
       page.drawText(label, {

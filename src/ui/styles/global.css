@@ -556,3 +556,13 @@ body {
 .ba-tag--right { right: 0.5rem; }
 .ba-range { inline-size: 100%; margin-block-start: 0.75rem; }
 .workspace-layout--simple { grid-template-columns: 1fr; }
+
+/* === v1.4 Interactive Page Canvas & Active Tool Header === */
+.active-tool-header { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-block-start: 0.9rem; }
+.active-tool-title { margin: 0; font-size: 1.08rem; font-weight: 800; }
+.interactive-canvas-box { padding: 0.75rem; border-radius: var(--radius-sm); background: var(--surface-elevated); border: 1px solid var(--border-subtle); }
+.interactive-stage { position: relative; display: inline-block; inline-size: 100%; max-inline-size: 560px; cursor: crosshair; touch-action: none; border: 1px solid var(--border-subtle); border-radius: 0.25rem; overflow: hidden; background: #fff; }
+.interactive-canvas { display: block; inline-size: 100%; block-size: auto; user-select: none; }
+.overlay-redaction-box { position: absolute; background: rgba(0, 0, 0, 0.85); border: 1px solid #ef4444; pointer-events: none; }
+.overlay-redaction-box--draft { background: rgba(239, 68, 68, 0.35); border-style: dashed; }
+.overlay-fill-pin { position: absolute; transform: translate(-15%, -85%); padding: 0.1rem 0.35rem; border-radius: 0.25rem; background: rgba(2, 132, 199, 0.9); color: #fff; font-size: 0.72rem; font-weight: 700; pointer-events: none; white-space: nowrap; }

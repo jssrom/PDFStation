@@ -2,6 +2,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import type { OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
+import { prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -16,12 +17,8 @@ function wrapTextLines(text: string, font: PDFFont, fontSize: number, maxWidth: 
   let current = '';
   for (const word of words) {
     const candidate = current.length === 0 ? word : `${current} ${word}`;
-    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current.length > 0) lines.push(current);
-      current = word;
-    }
+    if (font.widthOfTextAtSize(candidate, fontSize) <= maxWidth) current = candidate;
+    else { if (current.length > 0) lines.push(current); current = word; }
   }
   if (current.length > 0) lines.push(current);
   return lines.length > 0 ? lines : [''];
@@ -36,8 +33,9 @@ export async function executeMarkdownToPdf(
   let regularFont: PDFFont;
   let boldFont: PDFFont;
   const monoFont = await doc.embedFont(StandardFonts.Courier);
+  const hasUnicodeFont = op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0;
 
-  if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
+  if (hasUnicodeFont && op.arabicFontBytes !== undefined) {
     doc.registerFontkit(fontkit);
     regularFont = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
       subset: true,
@@ -57,20 +55,20 @@ export async function executeMarkdownToPdf(
   let cursorY = height - margin;
 
   const ensureSpace = (neededPt: number): void => {
-    if (cursorY - neededPt < margin) {
-      page = doc.addPage(pageSize);
-      cursorY = height - margin;
-    }
+    if (cursorY - neededPt < margin) { page = doc.addPage(pageSize); cursorY = height - margin; }
   };
 
   const drawWrapped = (text: string, font: PDFFont, size: number, color = rgb(0.1, 0.12, 0.18), indentPt = 0): void => {
-    const lines = wrapTextLines(text, font, size, Math.max(80, maxWidth - indentPt));
+    const safeRaw = hasUnicodeFont ? text : sanitizeForWinAnsi(text);
+    if (safeRaw.length === 0) return;
+    const lines = wrapTextLines(safeRaw, font, size, Math.max(80, maxWidth - indentPt));
     const lineHeight = size * 1.5;
     for (const line of lines) {
       ensureSpace(lineHeight);
-      const textW = font.widthOfTextAtSize(line, size);
+      const rendered = hasUnicodeFont ? prepareArabicPdfText(line) : line;
+      const textW = font.widthOfTextAtSize(rendered, size);
       const x = op.direction === 'rtl' ? Math.max(margin, width - margin - indentPt - textW) : margin + indentPt;
-      page.drawText(line, { x, y: cursorY, size, font, color });
+      page.drawText(rendered, { x, y: cursorY, size, font, color });
       cursorY -= lineHeight;
     }
   };
@@ -81,7 +79,7 @@ export async function executeMarkdownToPdf(
     const raw = rawLines[i] ?? '';
     const trimmed = raw.trim();
     if (trimmed.startsWith('```')) { inCodeBlock = !inCodeBlock; cursorY -= 6; continue; }
-    if (inCodeBlock) { drawWrapped(raw.replace(/[^\x20-\x7E]/g, ' '), monoFont, 9.5, rgb(0.15, 0.25, 0.38), 12); continue; }
+    if (inCodeBlock) { drawWrapped(sanitizeForWinAnsi(raw), monoFont, 9.5, rgb(0.15, 0.25, 0.38), 12); continue; }
     if (trimmed.length === 0) { cursorY -= 8; continue; }
     if (trimmed === '---' || trimmed === '***') {
       ensureSpace(14);
@@ -93,7 +91,10 @@ export async function executeMarkdownToPdf(
     if (trimmed.startsWith('## ')) { cursorY -= 6; drawWrapped(trimmed.slice(3), boldFont, 15.5, rgb(0.08, 0.2, 0.4)); continue; }
     if (trimmed.startsWith('# ')) { cursorY -= 8; drawWrapped(trimmed.slice(2), boldFont, 19, rgb(0.05, 0.14, 0.32)); continue; }
     if (trimmed.startsWith('> ')) { drawWrapped(trimmed.slice(2), regularFont, 11, rgb(0.32, 0.38, 0.48), 16); continue; }
-    if (/^[-*]\s+/.test(trimmed)) { drawWrapped(trimmed.replace(/^[-*]\s+/, '• '), regularFont, 11.5, rgb(0.12, 0.15, 0.2), 14); continue; }
+    if (/^[-*]\s+/.test(trimmed)) {
+      drawWrapped(trimmed.replace(/^[-*]\s+/, hasUnicodeFont ? '• ' : '- '), regularFont, 11.5, rgb(0.12, 0.15, 0.2), 14);
+      continue;
+    }
     drawWrapped(trimmed.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`(.+?)`/g, '$1'), regularFont, 11.5);
     if (i % 20 === 0) onProgress(15 + Math.round(((i + 1) / Math.max(1, rawLines.length)) * 80), 'typesetting-markdown');
   }

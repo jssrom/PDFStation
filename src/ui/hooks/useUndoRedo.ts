@@ -11,6 +11,7 @@ export interface UndoRedoController<T> {
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly set: (updater: T | ((prev: T) => T)) => void;
+  readonly mapAll: (mapper: (snapshot: T) => T) => void;
   readonly reset: (next: T) => void;
   readonly undo: () => void;
   readonly redo: () => void;
@@ -27,6 +28,14 @@ export function useUndoRedo<T>(initialValue: T): UndoRedoController<T> {
       if (Object.is(next, prev.present)) return prev;
       return { past: [...prev.past, prev.present].slice(-MAX_HISTORY), present: next, future: [] };
     });
+  }, []);
+
+  const mapAll = useCallback((mapper: (snapshot: T) => T) => {
+    setState((prev) => ({
+      past: prev.past.map(mapper),
+      present: mapper(prev.present),
+      future: prev.future.map(mapper),
+    }));
   }, []);
 
   const reset = useCallback((next: T) => {
@@ -49,5 +58,5 @@ export function useUndoRedo<T>(initialValue: T): UndoRedoController<T> {
     });
   }, []);
 
-  return { value: state.present, canUndo: state.past.length > 0, canRedo: state.future.length > 0, set, reset, undo, redo };
+  return { value: state.present, canUndo: state.past.length > 0, canRedo: state.future.length > 0, set, mapAll, reset, undo, redo };
 }

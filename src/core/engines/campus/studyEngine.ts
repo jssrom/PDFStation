@@ -52,7 +52,17 @@ export async function executeNupHandout(
   const margin = 24;
   const gap = 14;
 
-  const cols = op.includeNotesLines ? 1 : op.slidesPerPage === 2 ? 1 : 2;
+  const cols = op.includeNotesLines
+    ? op.orientation === 'landscape' && op.slidesPerPage >= 4
+      ? 2
+      : 1
+    : op.orientation === 'landscape'
+      ? op.slidesPerPage === 6
+        ? 3
+        : 2
+      : op.slidesPerPage === 2
+        ? 1
+        : 2;
   const rows = Math.ceil(op.slidesPerPage / cols);
   const cellW = (sheetW - margin * 2 - gap * (cols - 1)) / cols;
   const cellH = (sheetH - margin * 2 - gap * (rows - 1)) / rows;

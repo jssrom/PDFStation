@@ -66,6 +66,7 @@ export type EverydayToolOperation =
       readonly tool: 'receipts-binder';
       readonly receipts: readonly ReceiptEntryInput[];
       readonly includeSummaryCover: boolean;
+      readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     }
   // 10. Offline QR Code Stamper

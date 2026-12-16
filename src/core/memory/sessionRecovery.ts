@@ -1,4 +1,4 @@
-import type { DocumentId } from '../types';
+import { asDocumentId, type DocumentId } from '../types';
 import { documentStore } from './opfsStorage';
 
 const RECOVERY_META_KEY = 'pdftoolbox.recovery.session.v1';
@@ -10,42 +10,91 @@ export interface RecoverableDocMeta {
   readonly savedAt: number;
 }
 
+function isValidMeta(raw: unknown): raw is RecoverableDocMeta {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const obj = raw as Record<string, unknown>;
+  return (
+    typeof obj['id'] === 'string' &&
+    obj['id'].length > 0 &&
+    typeof obj['fileName'] === 'string' &&
+    obj['fileName'].length > 0 &&
+    typeof obj['fileSizeBytes'] === 'number' &&
+    Number.isFinite(obj['fileSizeBytes']) &&
+    obj['fileSizeBytes'] >= 0 &&
+    typeof obj['savedAt'] === 'number' &&
+    Number.isFinite(obj['savedAt'])
+  );
+}
+
 export function loadRecoverableSession(): readonly RecoverableDocMeta[] {
   try {
     const raw = window.localStorage.getItem(RECOVERY_META_KEY);
     if (raw === null) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return (parsed as readonly RecoverableDocMeta[]).filter(
-      (item) => typeof item.id === 'string' && typeof item.fileName === 'string',
-    );
+    return parsed
+      .filter(isValidMeta)
+      .slice(0, 20)
+      .map((item) => ({
+        id: asDocumentId(item.id),
+        fileName: item.fileName,
+        fileSizeBytes: item.fileSizeBytes,
+        savedAt: item.savedAt,
+      }));
   } catch {
     return [];
   }
 }
 
+function saveMetaList(metas: readonly RecoverableDocMeta[]): void {
+  try {
+    if (metas.length === 0) {
+      window.localStorage.removeItem(RECOVERY_META_KEY);
+    } else {
+      window.localStorage.setItem(RECOVERY_META_KEY, JSON.stringify(metas.slice(-20)));
+    }
+  } catch {
+    // Ignore private mode restrictions
+  }
+}
+
 export async function persistSessionBackup(
-  entries: readonly { readonly id: DocumentId; readonly fileName: string; readonly blob: Blob }[],
+  entries: readonly {
+    readonly id: DocumentId;
+    readonly fileName: string;
+    readonly blob: Blob;
+    readonly alreadyInOpfs: boolean;
+  }[],
 ): Promise<void> {
-  const metas: RecoverableDocMeta[] = [];
+  const existing = loadRecoverableSession();
+  const byId = new Map<DocumentId, RecoverableDocMeta>(existing.map((m) => [m.id, m]));
+
   for (const entry of entries) {
     try {
-      await documentStore.writeFromBlob(entry.id, entry.blob);
-      metas.push({
-        id: entry.id,
-        fileName: entry.fileName,
-        fileSizeBytes: entry.blob.size,
-        savedAt: Date.now(),
-      });
+      let persistedInOpfs = entry.alreadyInOpfs;
+      if (!persistedInOpfs) {
+        const written = await documentStore.writeFromBlob(entry.id, entry.blob);
+        persistedInOpfs = written.backend === 'opfs';
+      }
+      if (persistedInOpfs) {
+        byId.set(entry.id, {
+          id: entry.id,
+          fileName: entry.fileName,
+          fileSizeBytes: entry.blob.size,
+          savedAt: Date.now(),
+        });
+      }
     } catch {
       // Non-fatal if OPFS quota is tight
     }
   }
-  try {
-    window.localStorage.setItem(RECOVERY_META_KEY, JSON.stringify(metas));
-  } catch {
-    // Ignore private mode restrictions
-  }
+
+  saveMetaList(Array.from(byId.values()));
+}
+
+export function removeRecoverableDocMeta(docId: DocumentId): void {
+  const remaining = loadRecoverableSession().filter((m) => m.id !== docId);
+  saveMetaList(remaining);
 }
 
 export function clearRecoverableSessionMeta(): void {
@@ -64,9 +113,11 @@ export async function restoreFilesFromSession(
     try {
       const buffer = await documentStore.readAsArrayBuffer(meta.id);
       files.push(new File([buffer], meta.fileName, { type: 'application/pdf' }));
+      await documentStore.remove(meta.id);
     } catch {
       // Skip missing OPFS entry
     }
   }
+  clearRecoverableSessionMeta();
   return files;
 }

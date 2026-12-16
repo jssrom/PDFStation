@@ -3,6 +3,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { clampCanvasDimensions } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
 interface TesseractWorkerLike { recognize(image: Blob): Promise<{ readonly data: { readonly text: string } }>; terminate(): Promise<void>; }
@@ -35,7 +36,7 @@ export async function executeOfflineOcr(
   } catch (err) {
     throw new PdfToolboxDomainError(
       'WASM_MODULE_LOAD_FAILED',
-      'Offline OCR requires cached Tesseract language data (.traineddata).',
+      'Offline OCR is blocked from fetching remote CDN models by strict Zero-Network CSP. Host ara.traineddata / eng.traineddata locally under /ocr/ to enable 100% offline OCR.',
       err instanceof Error ? err.message : 'OCR worker init failed',
     );
   }
@@ -51,8 +52,10 @@ export async function executeOfflineOcr(
       const page = await pdfJsDoc.getPage(i + 1);
       try {
         const baseVp = page.getViewport({ scale: 1 });
-        const vp = page.getViewport({ scale });
-        const canvas = new OffscreenCanvas(Math.max(1, Math.ceil(vp.width)), Math.max(1, Math.ceil(vp.height)));
+        const rawVp = page.getViewport({ scale });
+        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
+        const vp = clamped.scaleFactor < 1 ? page.getViewport({ scale: scale * clamped.scaleFactor }) : rawVp;
+        const canvas = new OffscreenCanvas(clamped.width, clamped.height);
         const ctx = canvas.getContext('2d');
         if (ctx === null) continue;
 

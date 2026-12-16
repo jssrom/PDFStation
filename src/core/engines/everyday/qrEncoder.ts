@@ -1,3 +1,5 @@
+import { PdfToolboxDomainError } from '../../errors';
+
 /**
  * Feature 10: Pure TypeScript, zero-dependency, 100% offline ISO/IEC 18004 QR Code encoder
  * (Byte mode, Error Correction Level L, Versions 1–6 supporting up to 134 UTF-8 bytes).
@@ -78,12 +80,10 @@ function selectSpec(byteLength: number): QrVersionSpec {
       return spec;
     }
   }
-  // Safe fallback: truncate gracefully to Version 5 max (106 bytes)
-  const fallback = QR_SPECS[QR_SPECS.length - 1];
-  if (fallback === undefined) {
-    throw new Error('QR_SPECS cannot be empty');
-  }
-  return fallback;
+  throw new PdfToolboxDomainError(
+    'UNKNOWN_PROCESSING_ERROR',
+    `QR payload is too long (${String(byteLength)} bytes; max 106 UTF-8 bytes). Shorten the link or text.`,
+  );
 }
 
 function encodeDataBits(payloadBytes: Uint8Array, spec: QrVersionSpec): Uint8Array {

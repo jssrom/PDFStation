@@ -2,6 +2,7 @@ import type { DesktopBatchProgress, DesktopBatchRequest } from '../types.v2';
 
 interface DiscoveredPdfFile {
   readonly path: string;
+  readonly relativePath: string;
   readonly fileName: string;
   readonly sizeBytes: number;
 }
@@ -39,6 +40,7 @@ export async function runDesktopBatchFolder(
   const discovered = await core.invoke<readonly DiscoveredPdfFile[]>('scan_pdf_folder', {
     request: {
       inputDir: request.inputDir,
+      outputDir: request.outputDir,
       recursive: request.recursive,
     },
   });
@@ -60,9 +62,8 @@ export async function runDesktopBatchFolder(
         });
         const inputBytes = new Uint8Array(rawNumbers);
         const outputBuffer = await processSinglePdf(current.fileName, inputBytes.buffer);
-        const outputPath = `${request.outputDir}/${current.fileName}`;
         await core.invoke<unknown>('write_local_file_bytes', {
-          outputPath,
+          relativeOutputPath: current.relativePath || current.fileName,
           bytes: Array.from(new Uint8Array(outputBuffer)),
         });
       } catch (error) {

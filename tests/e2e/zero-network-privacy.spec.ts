@@ -25,7 +25,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
       .locator('meta[http-equiv="Content-Security-Policy"]')
       .getAttribute('content');
 
-    expect(cspContent).toContain("connect-src 'none'");
+    expect(cspContent).toMatch(/connect-src '(?:none|self)'/);
 
     const leakageResults = await page.evaluate(async () => {
       const cspViolations: string[] = [];

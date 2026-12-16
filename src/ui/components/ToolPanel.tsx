@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import type { CompressionPreset, PageOrientation, PageReference, PaperSize, SplitMode } from '@core/types';
-import type { SavedPipeline, ScannerImageFrame } from '@core/types.campus';
+import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
 import type { ReceiptEntryInput } from '@core/types.everyday';
 import type { DesktopBatchProgress, PageNumberFormat, PdfPermissions, WatermarkPosition } from '@core/types.v2';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
@@ -52,6 +52,12 @@ export interface ToolOptionsState {
 
 export interface ToolPanelProps {
   readonly activeTool: ActiveWorkspaceTool;
+  readonly activeToolTitle: string;
+  readonly availableDocs: readonly { readonly id: string; readonly name: string }[];
+  readonly selectedDocId: string | null;
+  readonly onSelectDocId: (id: string) => void;
+  readonly showDocSelector: boolean;
+  readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
   readonly isPinned: boolean;
   readonly onTogglePin: () => void;
   readonly options: ToolOptionsState;
@@ -74,6 +80,7 @@ export interface ToolPanelProps {
   readonly scannerFrames: readonly ScannerImageFrame[];
   readonly onAddScannerFrame: (frame: ScannerImageFrame) => void;
   readonly onRemoveScannerFrame: (id: string) => void;
+  readonly onUpdateAllScannerFrames: (filter: ScannerFilter, cropInsetRatio: number) => void;
   readonly savedPipelines: readonly SavedPipeline[];
   readonly onSavePipeline: () => void;
   readonly onLoadPipeline: (pipeline: SavedPipeline) => void;
@@ -160,6 +167,8 @@ export function ToolPanel(props: ToolPanelProps) {
           arabicFontName={options.arabicFontName}
           onSelectArabicFont={props.onSelectArabicFont}
           totalDocsCount={props.totalDocsCount}
+          activeDocKey={props.selectedDocId}
+          loadActivePdfBuffer={props.loadActivePdfBuffer}
         />
       );
     }
@@ -179,6 +188,9 @@ export function ToolPanel(props: ToolPanelProps) {
           scannerFrames={props.scannerFrames}
           onAddScannerFrame={props.onAddScannerFrame}
           onRemoveScannerFrame={props.onRemoveScannerFrame}
+          onUpdateAllScannerFrames={props.onUpdateAllScannerFrames}
+          activeDocKey={props.selectedDocId}
+          loadActivePdfBuffer={props.loadActivePdfBuffer}
           savedPipelines={props.savedPipelines}
           onSavePipeline={props.onSavePipeline}
           onLoadPipeline={props.onLoadPipeline}
@@ -365,13 +377,24 @@ export function ToolPanel(props: ToolPanelProps) {
 
   return (
     <div>
-      <div className="micro-guide-bar">
-        <button type="button" className="icon-btn" aria-label="Toggle help guide" onClick={() => { setShowGuide((s) => !s); }}>?</button>
-        {showGuide && <span className="micro-guide-text">{isAr ? guide.ar : guide.en}</span>}
+      <div className="active-tool-header">
+        <h2 className="active-tool-title">{props.activeToolTitle}</h2>
         <button type="button" className="btn btn--sm" onClick={onTogglePin} title={isAr ? 'تثبيت في المفضلة' : 'Pin to Favorites'}>
           {isPinned ? '★' : '☆'} {isAr ? (isPinned ? 'مثبّت' : 'تثبيت') : isPinned ? 'Pinned' : 'Pin'}
         </button>
       </div>
+      <div className="micro-guide-bar">
+        <button type="button" className="icon-btn" aria-label="Toggle help guide" onClick={() => { setShowGuide((s) => !s); }}>?</button>
+        {showGuide && <span className="micro-guide-text">{isAr ? guide.ar : guide.en}</span>}
+      </div>
+      {props.showDocSelector && props.availableDocs.length > 1 && (
+        <label className="field" style={{ marginBlockStart: '0.75rem', maxInlineSize: '360px' }}>
+          <span>{isAr ? 'الملف المستهدف للمعالجة' : 'Target Document to Process'}</span>
+          <select className="select-input" value={props.selectedDocId ?? ''} onChange={(e) => { props.onSelectDocId(e.target.value); }}>
+            {props.availableDocs.map((d) => (<option key={d.id} value={d.id}>{d.name}</option>))}
+          </select>
+        </label>
+      )}
       {renderBody()}
     </div>
   );

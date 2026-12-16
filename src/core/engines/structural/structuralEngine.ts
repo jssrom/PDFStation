@@ -1,6 +1,6 @@
 import fontkit from '@pdf-lib/fontkit';
 import { zipSync, type Zippable } from 'fflate';
-import { degrees, PDFDocument, PageSizes } from 'pdf-lib';
+import { degrees, PDFDocument, PDFName, PageSizes } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type {
   DocumentId,
@@ -12,6 +12,7 @@ import type {
   ToolOperation,
 } from '../../types';
 import { attachRootOutlines, type OutlineEntrySpec } from './outlineBuilder';
+import { sanitizeZipEntryName } from '../../utils/securityUtils';
 import { resolveSplitGroups } from './pageRangeParser';
 
 export type ProgressCallback = (percent: number, stage: string) => void;
@@ -148,7 +149,7 @@ async function executeSplit(
     const partBytes = await partDoc.save({ useObjectStreams: true });
     const partNumber = String(i + 1).padStart(3, '0');
     producedFiles.push({
-      name: `${op.outputBaseName}_part_${partNumber}.pdf`,
+      name: sanitizeZipEntryName(`${op.outputBaseName}_part_${partNumber}.pdf`),
       bytes: partBytes,
     });
 
@@ -199,6 +200,8 @@ async function executeMetadata(
     doc.setProducer('');
     doc.setCreationDate(new Date(0));
     doc.setModificationDate(new Date(0));
+    doc.catalog.delete(PDFName.of('Metadata'));
+    delete doc.context.trailerInfo.Info;
   } else if (op.metadata !== undefined) {
     const m = op.metadata;
     if (m.title !== undefined) doc.setTitle(m.title ?? '');
