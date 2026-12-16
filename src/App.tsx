@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { getDeviceCapabilities } from '@core/device/capabilities';
 import { runDesktopBatchFolder } from '@core/desktop/tauriBatchBridge';
-import { loadSavedPipelines, savePipelines } from '@core/engines/campus/pipelineEngine';
+import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
 import { COMPRESSION_PRESETS } from '@core/engines/wasm/compressionProfiles';
 import { documentStore } from '@core/memory/opfsStorage';
 import {
@@ -45,7 +45,6 @@ import {
   togglePinnedTool,
   type UserPreferences,
 } from '@core/utils/preferencesStore';
-import { generateBuiltInSamplePdf } from '@core/utils/samplePdfGenerator';
 import { pdfWorkerPool } from '@core/workers/workerPool';
 import { useI18n } from '@i18n/I18nProvider';
 import { offlineGuard, type OfflineGuardState } from '@pwa/offlineGuard';
@@ -411,6 +410,7 @@ export function App() {
 
   const handleLoadSamplePdf = useCallback(async () => {
     try {
+      const { generateBuiltInSamplePdf } = await import('@core/utils/samplePdfGenerator');
       const sampleFile = await generateBuiltInSamplePdf();
       await ingestFiles([sampleFile]);
     } catch (err) {
