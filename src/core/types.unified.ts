@@ -63,7 +63,7 @@ export function extractUnifiedTransferables(request: UnifiedWorkerRequest): Tran
   if (request.type === 'INSPECT_PDF') {
     seen.add(request.buffer);
   } else if (request.type === 'EXECUTE_OPERATION') {
-    for (const buf of Object.values(request.sourceBuffers) as ArrayBuffer[]) {
+    for (const buf of Object.values<ArrayBuffer>(request.sourceBuffers)) {
       seen.add(buf);
     }
     if (request.operation.tool === 'images-to-pdf') {

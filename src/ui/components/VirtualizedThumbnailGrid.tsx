@@ -202,7 +202,9 @@ export function VirtualizedThumbnailGrid({
 
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, []);
 
   const columns = Math.max(1, Math.floor((viewportWidth + gap) / (itemWidth + gap)));

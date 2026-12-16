@@ -260,7 +260,7 @@ async function embedImageItem(doc: PDFDocument, item: ImageInputItem) {
     ctx.drawImage(bitmap, 0, 0);
     const pngBlob = await canvas.convertToBlob({ type: 'image/png' });
     const pngBuffer = await pngBlob.arrayBuffer();
-    return doc.embedPng(new Uint8Array(pngBuffer));
+    return await doc.embedPng(new Uint8Array(pngBuffer));
   } finally {
     bitmap.close();
   }

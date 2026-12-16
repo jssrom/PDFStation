@@ -5,7 +5,7 @@ function detectIOSSafari(): boolean {
   const ua = navigator.userAgent;
   const isIOS =
     /iPad|iPhone|iPod/.test(ua) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   const isWebKit = /WebKit/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
   return isIOS && isWebKit;
 }
@@ -14,7 +14,7 @@ function detectMobile(): boolean {
   if (typeof navigator === 'undefined') return false;
   return (
     /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
   );
 }
 

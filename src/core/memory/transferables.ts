@@ -10,7 +10,7 @@ export function extractTransferables(request: WorkerRequest): Transferable[] {
   if (request.type === 'INSPECT_PDF') {
     seen.add(request.buffer);
   } else if (request.type === 'EXECUTE_OPERATION') {
-    const entries = Object.values(request.sourceBuffers) as ArrayBuffer[];
+    const entries = Object.values<ArrayBuffer>(request.sourceBuffers);
     for (const buf of entries) {
       seen.add(buf);
     }

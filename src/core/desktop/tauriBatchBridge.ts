@@ -61,7 +61,7 @@ export async function runDesktopBatchFolder(
         const inputBytes = new Uint8Array(rawNumbers);
         const outputBuffer = await processSinglePdf(current.fileName, inputBytes.buffer);
         const outputPath = `${request.outputDir}/${current.fileName}`;
-        await core.invoke<void>('write_local_file_bytes', {
+        await core.invoke<unknown>('write_local_file_bytes', {
           outputPath,
           bytes: Array.from(new Uint8Array(outputBuffer)),
         });

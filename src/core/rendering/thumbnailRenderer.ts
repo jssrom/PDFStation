@@ -26,6 +26,10 @@ interface PdfJsModule {
   };
 }
 
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
 export class PdfThumbnailRenderer {
   private readonly openDocs = new Map<DocumentId, Promise<PdfJsDocument>>();
 
@@ -35,12 +39,12 @@ export class PdfThumbnailRenderer {
     signal: AbortSignal,
     targetWidthPx = 170,
   ): Promise<ImageBitmap> {
-    if (signal.aborted) {
+    if (isAborted(signal)) {
       throw new DOMException('Thumbnail render aborted', 'AbortError');
     }
 
     const pdfDoc = await this.getOrOpenDocument(pageRef.documentId, loadBuffer);
-    if (signal.aborted) {
+    if (isAborted(signal)) {
       throw new DOMException('Thumbnail render aborted', 'AbortError');
     }
 
@@ -75,7 +79,7 @@ export class PdfThumbnailRenderer {
         signal.removeEventListener('abort', onAbort);
       }
 
-      if (signal.aborted) {
+      if (isAborted(signal)) {
         canvas.width = 0;
         canvas.height = 0;
         throw new DOMException('Thumbnail render aborted', 'AbortError');
