@@ -108,8 +108,6 @@ export function resolveSplitGroups(
           'Split interval must be a positive integer.',
         );
       }
-      const MAX_EXPANDED_PAGES = 2000;
-  let totalExpanded = 0;
   const groups: number[][] = [];
       for (let i = 0; i < totalPages; i += mode.interval) {
         const chunk: number[] = [];
@@ -123,8 +121,6 @@ export function resolveSplitGroups(
     }
 
     case 'extract-all': {
-      const MAX_EXPANDED_PAGES = 2000;
-  let totalExpanded = 0;
   const groups: number[][] = [];
       for (let i = 0; i < totalPages; i += 1) {
         groups.push([i]);
