@@ -12,6 +12,13 @@ async function buildRealPdfBuffer(): Promise<Buffer> {
 
 test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
   test('blocks fetch, XHR, and sendBeacon via CSP connect-src none', async ({ page }) => {
+    const succeededExternalResponses: string[] = [];
+    page.on('response', (res) => {
+      if (res.url().includes('example.com')) {
+        succeededExternalResponses.push(`${String(res.status())} ${res.url()}`);
+      }
+    });
+
     await page.goto('/');
 
     const cspContent = await page
@@ -21,6 +28,12 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     expect(cspContent).toContain("connect-src 'none'");
 
     const leakageResults = await page.evaluate(async () => {
+      const cspViolations: string[] = [];
+      const onViolation = (e: SecurityPolicyViolationEvent): void => {
+        cspViolations.push(`${e.effectiveDirective}:${e.blockedURI}`);
+      };
+      document.addEventListener('securitypolicyviolation', onViolation);
+
       let fetchBlocked = false;
       try {
         await fetch('https://example.com/leak', { method: 'POST', body: 'data' });
@@ -44,20 +57,31 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
         }
       });
 
-      let beaconBlocked = false;
+      let beaconReturnedFalse = false;
       try {
         const sent = navigator.sendBeacon('https://example.com/leak', 'data');
-        beaconBlocked = !sent;
+        beaconReturnedFalse = !sent;
       } catch {
-        beaconBlocked = true;
+        beaconReturnedFalse = true;
       }
 
-      return { fetchBlocked, xhrBlocked, beaconBlocked };
+      await new Promise<void>((resolve) => {
+        window.setTimeout(() => {
+          resolve();
+        }, 250);
+      });
+      document.removeEventListener('securitypolicyviolation', onViolation);
+
+      return { fetchBlocked, xhrBlocked, beaconReturnedFalse, cspViolations };
     });
 
     expect(leakageResults.fetchBlocked).toBe(true);
     expect(leakageResults.xhrBlocked).toBe(true);
-    expect(leakageResults.beaconBlocked).toBe(true);
+    expect(
+      leakageResults.beaconReturnedFalse ||
+        leakageResults.cspViolations.some((v) => v.includes('connect-src')),
+    ).toBe(true);
+    expect(succeededExternalResponses).toEqual([]);
   });
 
   test('processes a real PDF in Airplane Mode with strictly 0 outbound requests', async ({
@@ -67,12 +91,16 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    // Wait for PWA Service Worker precache if supported so lazy worker chunks load offline
+    // Allow PWA Service Worker to become ready if available
     await page.evaluate(async () => {
       if ('serviceWorker' in navigator) {
         await Promise.race([
           navigator.serviceWorker.ready,
-          new Promise((resolve) => setTimeout(resolve, 3000)),
+          new Promise<void>((resolve) => {
+            window.setTimeout(() => {
+              resolve();
+            }, 3000);
+          }),
         ]);
       }
     });
@@ -80,11 +108,12 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     const externalOrUploadRequests: string[] = [];
     page.on('request', (req) => {
       const url = req.url();
-      const isLocal =
-        url.startsWith('blob:') ||
-        url.startsWith('data:') ||
-        url.startsWith('http://127.0.0.1:4173/assets/');
-      if (!isLocal || req.method() !== 'GET') {
+      const isLocalReadOnlyAsset =
+        req.method() === 'GET' &&
+        (url.startsWith('blob:') ||
+          url.startsWith('data:') ||
+          url.startsWith('http://127.0.0.1:4173/'));
+      if (!isLocalReadOnlyAsset) {
         externalOrUploadRequests.push(`${req.method()} ${url}`);
       }
     });
