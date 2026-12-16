@@ -1,10 +1,19 @@
 export const MAX_CANVAS_DIM = 4096;
 export const MAX_CANVAS_PIXELS = 16_777_216;
 
-const UNSAFE_FILENAME_REGEX = /[\x00-\x1F\x7F<>:"/\\|?*\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const UNSAFE_FILENAME_REGEX = /[<>:"/\\|?*\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+function stripControlChars(input: string): string {
+  let out = '';
+  for (const ch of input) {
+    const code = ch.charCodeAt(0);
+    out += code < 32 || code === 127 ? '_' : ch;
+  }
+  return out;
+}
 
 export function sanitizeFileName(rawName: string, requiredExtension?: string): string {
-  const stripped = rawName
+  const stripped = stripControlChars(rawName)
     .replace(UNSAFE_FILENAME_REGEX, '_')
     .replace(/\.\./g, '_')
     .replace(/\s+/g, ' ')

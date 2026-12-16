@@ -328,11 +328,15 @@ export async function executeShareSafePreset(
   const wmText = op.watermarkText.trim();
   if (wmText.length > 0) {
     onProgress(35, 'stamping-watermark');
-    const hasUnicodeFont = op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0;
+    const unicodeFontBytes =
+      op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0
+        ? op.arabicFontBytes
+        : null;
+    const hasUnicodeFont = unicodeFontBytes !== null;
     let font;
-    if (hasUnicodeFont && op.arabicFontBytes !== undefined) {
+    if (unicodeFontBytes !== null) {
       doc.registerFontkit(fontkit);
-      font = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
+      font = await doc.embedFont(new Uint8Array(unicodeFontBytes), {
         subset: true,
         features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
       });

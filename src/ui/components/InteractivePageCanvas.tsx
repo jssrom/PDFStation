@@ -34,31 +34,33 @@ export function InteractivePageCanvas({
 
   useEffect(() => {
     if (docKey === null) { setPdfDoc(null); return; }
-    const state = { active: true };
+    const controller = new AbortController();
+    const isCancelled = (): boolean => controller.signal.aborted;
     let current: PdfJsDocument | null = null;
     setPageNum(1);
 
     void loadPdfBuffer()
       .then(async (buf) => {
-        if (!state.active || buf === null) return;
+        if (isCancelled() || buf === null) return;
         const doc = await openLocalPdfJsDocument(new Uint8Array(buf));
-        if (!state.active) { void doc.destroy(); return; }
+        if (isCancelled()) { void doc.destroy(); return; }
         current = doc;
         setPdfDoc(doc);
       })
-      .catch(() => { if (state.active) setPdfDoc(null); });
+      .catch(() => { if (!isCancelled()) setPdfDoc(null); });
 
-    return () => { state.active = false; if (current !== null) void current.destroy(); };
+    return () => { controller.abort(); if (current !== null) void current.destroy(); };
   }, [docKey, loadPdfBuffer]);
 
   useEffect(() => {
     if (pdfDoc === null) return;
-    const state = { active: true };
+    const controller = new AbortController();
+    const isCancelled = (): boolean => controller.signal.aborted;
     const safePage = Math.min(pdfDoc.numPages, Math.max(1, pageNum));
 
     void pdfDoc.getPage(safePage).then(async (page) => {
       try {
-        if (!state.active) return;
+        if (isCancelled()) return;
         const baseVp = page.getViewport({ scale: 1 });
         const targetScale = 560 / Math.max(1, baseVp.width);
         const rawVp = page.getViewport({ scale: targetScale });
@@ -76,7 +78,7 @@ export function InteractivePageCanvas({
       }
     });
 
-    return () => { state.active = false; };
+    return () => { controller.abort(); };
   }, [pdfDoc, pageNum]);
 
   const toRatio = (e: PointerEvent<HTMLDivElement>): readonly [number, number] => {
