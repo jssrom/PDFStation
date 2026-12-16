@@ -31,7 +31,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
 
   useEffect(() => {
     if (buffer === null) return;
-    let active = true;
+    const state = { active: true };
     setPageNum(1);
     setMatchedPages([]);
     setSearchQuery('');
@@ -39,13 +39,13 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
     void (async () => {
       const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
       const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer.slice(0)), useWorkerFetch: false }).promise;
-      if (!active) { await doc.destroy(); return; }
+      if (!state.active) { await doc.destroy(); return; }
       docRef.current = doc;
       setNumPages(doc.numPages);
     })();
 
     return () => {
-      active = false;
+      state.active = false;
       const d = docRef.current;
       docRef.current = null;
       if (d !== null) void d.destroy();

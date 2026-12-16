@@ -559,6 +559,11 @@ export async function executeBookletMaker(
   if (srcPages.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Document has no pages.');
 
   const outDoc = await PDFDocument.create();
+  for (const p of srcPages) {
+    if (!p.node.has(PDFName.of('Contents'))) {
+      p.drawRectangle({ x: 0, y: 0, width: 0, height: 0, opacity: 0 });
+    }
+  }
   const embedded = await outDoc.embedPages(srcPages);
   const spreads = computeBookletSpreads(srcPages.length, op.rtlBinding);
 

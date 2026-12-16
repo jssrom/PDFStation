@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, PageSizes, rgb } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PageSizes, rgb, type PDFPage } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, NotePagePattern } from '../../types.campus';
@@ -21,6 +21,14 @@ function getBytes(
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${docId}`);
   }
   return new Uint8Array(buf);
+}
+
+function ensureEmbeddablePages(pages: readonly PDFPage[]): void {
+  for (const page of pages) {
+    if (!page.node.has(PDFName.of('Contents'))) {
+      page.drawRectangle({ x: 0, y: 0, width: 0, height: 0, opacity: 0 });
+    }
+  }
 }
 
 export async function executeNupHandout(
@@ -49,6 +57,7 @@ export async function executeNupHandout(
   const cellW = (sheetW - margin * 2 - gap * (cols - 1)) / cols;
   const cellH = (sheetH - margin * 2 - gap * (rows - 1)) / rows;
 
+  ensureEmbeddablePages(srcPages);
   const embeddedPages = await outDoc.embedPages(srcPages);
 
   for (let i = 0; i < embeddedPages.length; i += op.slidesPerPage) {
@@ -251,7 +260,9 @@ export async function executeNormalizePages(
   const outDoc = await PDFDocument.create();
   const base = op.targetSize === 'A4' ? PageSizes.A4 : PageSizes.Letter;
   const marginPt = Math.max(0, op.marginMm * MM_TO_PT);
-  const embedded = await outDoc.embedPages(srcDoc.getPages());
+  const srcPages = srcDoc.getPages();
+  ensureEmbeddablePages(srcPages);
+  const embedded = await outDoc.embedPages(srcPages);
 
   for (let i = 0; i < embedded.length; i += 1) {
     const emb = embedded[i];
