@@ -60,10 +60,10 @@ describe('Security & Hardening Regression Suite (v1.4)', () => {
   });
 
   it('neutralizes CSV Formula Injection (DDE) payloads', () => {
-    expect(neutralizeCsvFormula('=CMD|" /C calc"!A0')).toBe(''=CMD|" /C calc"!A0');
+    expect(neutralizeCsvFormula('=CMD|" /C calc"!A0')).toBe('\'=CMD|" /C calc"!A0');
     expect(escapeCsvCell('+SUM(A1:A10)')).toBe("'+SUM(A1:A10)");
     expect(escapeCsvCell('-2+3')).toBe("'-2+3");
-    expect(escapeCsvCell('@HYPERLINK("http://evil")')).toBe('"'@HYPERLINK(""http://evil"")"');
+    expect(escapeCsvCell('@HYPERLINK("http://evil")')).toBe('"\'@HYPERLINK(""http://evil"")"');
     expect(escapeCsvCell('Normal Text')).toBe('Normal Text');
   });
 

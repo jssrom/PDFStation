@@ -71,8 +71,8 @@ describe('pdfInspector & structuralEngine', () => {
     if (cleaned !== undefined) {
       const report = await inspectPdfBuffer(asDocumentId('doc-clean'), 'clean.pdf', cleaned.buffer);
       expect(report.pageCount).toBe(2);
-      expect(report.metadata.title).toBe('');
-      expect(report.metadata.author).toBe('');
+      expect(report.metadata.title).toBeNull();
+      expect(report.metadata.author).toBeNull();
     }
   });
 });
