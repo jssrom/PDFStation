@@ -1,0 +1,234 @@
+export type DocumentId = string & { readonly __brand: 'DocumentId' };
+export type JobId = string & { readonly __brand: 'JobId' };
+
+export function asDocumentId(value: string): DocumentId {
+  return value as DocumentId;
+}
+
+export function asJobId(value: string): JobId {
+  return value as JobId;
+}
+
+export interface DeviceCapabilities {
+  readonly isMobile: boolean;
+  readonly isIOSSafari: boolean;
+  readonly hardwareConcurrency: number;
+  readonly maxWorkers: number;
+  readonly supportsOPFS: boolean;
+  readonly opfsThresholdBytes: number;
+  readonly thumbnailCacheLimit: number;
+}
+
+export interface PdfMetadata {
+  readonly title: string | null;
+  readonly author: string | null;
+  readonly subject: string | null;
+  readonly keywords: readonly string[];
+  readonly creator: string | null;
+  readonly producer: string | null;
+  readonly creationDate: string | null;
+  readonly modificationDate: string | null;
+}
+
+export type InspectionWarningCode =
+  | 'DIGITAL_SIGNATURE_PRESENT'
+  | 'EMBEDDED_SCRIPTS_DETECTED'
+  | 'ENCRYPTED_DOCUMENT'
+  | 'PARTIAL_CORRUPTION_DETECTED'
+  | 'LARGE_FILE_OPFS_RECOMMENDED';
+
+export interface PdfInspectionReport {
+  readonly documentId: DocumentId;
+  readonly fileName: string;
+  readonly fileSizeBytes: number;
+  readonly pageCount: number;
+  readonly pdfVersion: string;
+  readonly isEncrypted: boolean;
+  readonly isCorrupted: boolean;
+  readonly hasDigitalSignature: boolean;
+  readonly signatureFieldCount: number;
+  readonly hasEmbeddedScripts: boolean;
+  readonly detectedScriptTokens: readonly ('/JS' | '/JavaScript' | '/OpenAction' | '/AA')[];
+  readonly hasFormFields: boolean;
+  readonly metadata: PdfMetadata;
+  readonly warnings: readonly InspectionWarningCode[];
+}
+
+export type PageRotation = 0 | 90 | 180 | 270;
+
+export interface PageReference {
+  readonly documentId: DocumentId;
+  readonly sourcePageIndex: number;
+  readonly rotation: PageRotation;
+}
+
+export type CompressionPreset = 'web' | 'balanced' | 'print';
+
+export interface CompressionProfile {
+  readonly preset: CompressionPreset;
+  readonly targetDpi: 96 | 150 | 300;
+  readonly jpegQuality: number;
+  readonly stripMetadata: boolean;
+  readonly keepOriginalIfLarger: boolean;
+}
+
+export type PaperSize = 'A4' | 'LETTER' | 'FIT';
+export type PageOrientation = 'portrait' | 'landscape' | 'auto';
+export type SupportedImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
+
+export interface ImageInputItem {
+  readonly id: string;
+  readonly fileName: string;
+  readonly mimeType: SupportedImageMime;
+  readonly buffer: ArrayBuffer;
+}
+
+export type SplitMode =
+  | { readonly kind: 'ranges'; readonly expression: string }
+  | { readonly kind: 'every-n'; readonly interval: number }
+  | { readonly kind: 'extract-all' };
+
+export type ToolOperation =
+  | {
+      readonly tool: 'merge';
+      readonly pages: readonly PageReference[];
+      readonly preserveOutline: boolean;
+      readonly documentTitles?: Readonly<Record<DocumentId, string>>;
+      readonly outputFileName: string;
+    }
+  | {
+      readonly tool: 'split';
+      readonly documentId: DocumentId;
+      readonly mode: SplitMode;
+      readonly outputAsZip: boolean;
+      readonly outputBaseName: string;
+    }
+  | {
+      readonly tool: 'organize';
+      readonly documentId: DocumentId;
+      readonly pages: readonly PageReference[];
+      readonly outputFileName: string;
+    }
+  | {
+      readonly tool: 'compress';
+      readonly documentId: DocumentId;
+      readonly profile: CompressionProfile;
+      readonly outputFileName: string;
+    }
+  | {
+      readonly tool: 'flatten';
+      readonly documentId: DocumentId;
+      readonly flattenForms: boolean;
+      readonly flattenAnnotations: boolean;
+      readonly removeScripts: boolean;
+      readonly outputFileName: string;
+    }
+  | {
+      readonly tool: 'metadata';
+      readonly documentId: DocumentId;
+      readonly mode: 'update' | 'wipe-all';
+      readonly metadata?: Partial<PdfMetadata>;
+      readonly outputFileName: string;
+    }
+  | {
+      readonly tool: 'images-to-pdf';
+      readonly images: readonly ImageInputItem[];
+      readonly paperSize: PaperSize;
+      readonly orientation: PageOrientation;
+      readonly marginMm: number;
+      readonly outputFileName: string;
+    }
+  | {
+      readonly tool: 'pdf-to-images';
+      readonly documentId: DocumentId;
+      readonly format: 'image/png' | 'image/jpeg';
+      readonly quality: number;
+      readonly dpi: 72 | 150 | 300;
+      readonly pageIndices?: readonly number[];
+      readonly outputAsZip: boolean;
+      readonly outputBaseName: string;
+    };
+
+export interface OutputArtifact {
+  readonly fileName: string;
+  readonly mimeType: 'application/pdf' | 'application/zip' | 'image/png' | 'image/jpeg';
+  readonly byteLength: number;
+  readonly buffer: ArrayBuffer;
+}
+
+export interface CompressionReport {
+  readonly originalBytes: number;
+  readonly compressedBytes: number;
+  readonly savedBytes: number;
+  readonly savedPercent: number;
+  readonly keptOriginal: boolean;
+  readonly reason: 'SAVED_SPACE' | 'NO_SIGNIFICANT_GAIN' | 'COMPRESSED_WAS_LARGER';
+}
+
+export interface OperationResult {
+  readonly jobId: JobId;
+  readonly tool: ToolOperation['tool'] | 'encrypt' | 'unlock' | 'watermark-and-number';
+  readonly artifacts: readonly OutputArtifact[];
+  readonly durationMs: number;
+  readonly compressionReport?: CompressionReport;
+}
+
+export type PdfToolboxErrorCode =
+  | 'UNSUPPORTED_FILE_TYPE'
+  | 'ENCRYPTED_PDF_REQUIRES_PASSWORD'
+  | 'CORRUPTED_PDF_STRUCTURE'
+  | 'INVALID_PAGE_RANGE'
+  | 'EMPTY_PAGE_SELECTION'
+  | 'MEMORY_LIMIT_EXCEEDED'
+  | 'OPFS_NOT_AVAILABLE'
+  | 'WASM_MODULE_LOAD_FAILED'
+  | 'JOB_CANCELLED'
+  | 'UNKNOWN_PROCESSING_ERROR';
+
+export interface PdfToolboxError {
+  readonly code: PdfToolboxErrorCode;
+  readonly message: string;
+  readonly details?: string;
+}
+
+export type WorkerRequest =
+  | {
+      readonly type: 'INSPECT_PDF';
+      readonly jobId: JobId;
+      readonly documentId: DocumentId;
+      readonly fileName: string;
+      readonly buffer: ArrayBuffer;
+    }
+  | {
+      readonly type: 'EXECUTE_OPERATION';
+      readonly jobId: JobId;
+      readonly operation: ToolOperation;
+      readonly sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>;
+    }
+  | {
+      readonly type: 'CANCEL_JOB';
+      readonly jobId: JobId;
+    };
+
+export type WorkerResponse =
+  | {
+      readonly type: 'PROGRESS';
+      readonly jobId: JobId;
+      readonly percent: number;
+      readonly stage: string;
+    }
+  | {
+      readonly type: 'INSPECT_SUCCESS';
+      readonly jobId: JobId;
+      readonly report: PdfInspectionReport;
+    }
+  | {
+      readonly type: 'OPERATION_SUCCESS';
+      readonly jobId: JobId;
+      readonly result: OperationResult;
+    }
+  | {
+      readonly type: 'ERROR';
+      readonly jobId: JobId;
+      readonly error: PdfToolboxError;
+    };
