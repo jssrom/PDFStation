@@ -2,16 +2,9 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
+import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
-interface PdfJsViewport { readonly width: number; readonly height: number; }
-interface PdfJsPage {
-  getViewport(params: { readonly scale: number }): PdfJsViewport;
-  render(params: { readonly canvasContext: OffscreenCanvasRenderingContext2D; readonly viewport: PdfJsViewport }): { readonly promise: Promise<void> };
-  cleanup(): void;
-}
-interface PdfJsDocument { readonly numPages: number; getPage(pageNumber: number): Promise<PdfJsPage>; destroy(): Promise<void>; }
-interface PdfJsModule { getDocument(src: { readonly data: Uint8Array; readonly useWorkerFetch: boolean }): { readonly promise: Promise<PdfJsDocument> }; }
 interface TesseractWorkerLike { recognize(image: Blob): Promise<{ readonly data: { readonly text: string } }>; terminate(): Promise<void>; }
 interface TesseractModuleLike { createWorker(langs: string): Promise<TesseractWorkerLike>; }
 
@@ -47,8 +40,7 @@ export async function executeOfflineOcr(
     );
   }
 
-  const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
-  const pdfJsDoc = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)), useWorkerFetch: false }).promise;
+  const pdfJsDoc = await openLocalPdfJsDocument(new Uint8Array(buf));
   const outDoc = await PDFDocument.create();
   const hiddenFont = await outDoc.embedFont(StandardFonts.Helvetica);
   const transcripts: string[] = [];

@@ -3,17 +3,10 @@ import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, StandardFonts, 
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, PreflightIssue, PreflightReport, VisualDiffPageSummary, VisualDiffReport } from '../../types.campus';
+import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
 
-interface PdfJsViewport { readonly width: number; readonly height: number; }
-interface PdfJsPage {
-  getViewport(params: { readonly scale: number }): PdfJsViewport;
-  render(params: { readonly canvasContext: OffscreenCanvasRenderingContext2D; readonly viewport: PdfJsViewport }): { readonly promise: Promise<void> };
-  cleanup(): void;
-}
-interface PdfJsDocument { readonly numPages: number; getPage(pageNumber: number): Promise<PdfJsPage>; destroy(): Promise<void>; }
-interface PdfJsModule { getDocument(src: { readonly data: Uint8Array; readonly useWorkerFetch: boolean }): { readonly promise: Promise<PdfJsDocument> }; }
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -29,10 +22,7 @@ function getBytes(sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, docI
   return new Uint8Array(buf);
 }
 
-async function openPdfJs(bytes: Uint8Array): Promise<PdfJsDocument> {
-  const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
-  return await pdfjs.getDocument({ data: bytes.slice(0), useWorkerFetch: false }).promise;
-}
+const openPdfJs = openLocalPdfJsDocument;
 
 export async function executeVisualDiff(
   op: Extract<CampusToolOperation, { readonly tool: 'visual-diff' }>,

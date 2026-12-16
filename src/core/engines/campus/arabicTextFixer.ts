@@ -1,29 +1,8 @@
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
+import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import type { ProgressCallback } from '../structural/structuralEngine';
-
-interface PdfJsTextItem {
-  readonly str?: string;
-  readonly hasEOL?: boolean;
-}
-
-interface PdfJsPage {
-  getTextContent(): Promise<{ readonly items: readonly PdfJsTextItem[] }>;
-  cleanup(): void;
-}
-
-interface PdfJsDocument {
-  readonly numPages: number;
-  getPage(pageNumber: number): Promise<PdfJsPage>;
-  destroy(): Promise<void>;
-}
-
-interface PdfJsModule {
-  getDocument(src: { readonly data: Uint8Array; readonly useWorkerFetch: boolean }): {
-    readonly promise: Promise<PdfJsDocument>;
-  };
-}
 
 const ARABIC_CHAR_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const MIRROR_BRACKETS: Readonly<Record<string, string>> = {
@@ -64,8 +43,7 @@ export async function executeArabicTextFixer(
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   }
   onProgress(10, 'loading-text-extractor');
-  const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)), useWorkerFetch: false }).promise;
+  const doc = await openLocalPdfJsDocument(new Uint8Array(buf));
   const pageBlocks: string[] = [];
 
   try {

@@ -1,18 +1,9 @@
 import { useEffect, useState } from 'react';
+import { openLocalPdfJsDocument } from '@core/rendering/pdfjsLoader';
 import { useI18n } from '@i18n/I18nProvider';
 
-interface PdfJsViewport { readonly width: number; readonly height: number; }
-interface PdfJsPage {
-  getViewport(params: { readonly scale: number }): PdfJsViewport;
-  render(params: { readonly canvasContext: CanvasRenderingContext2D; readonly viewport: PdfJsViewport }): { readonly promise: Promise<void> };
-  cleanup(): void;
-}
-interface PdfJsDocument { getPage(pageNumber: number): Promise<PdfJsPage>; destroy(): Promise<void>; }
-interface PdfJsModule { getDocument(src: { readonly data: Uint8Array; readonly useWorkerFetch: boolean }): { readonly promise: Promise<PdfJsDocument> }; }
-
 async function renderFirstPageDataUrl(buffer: ArrayBuffer): Promise<string> {
-  const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer.slice(0)), useWorkerFetch: false }).promise;
+  const doc = await openLocalPdfJsDocument(new Uint8Array(buffer));
   try {
     const page = await doc.getPage(1);
     try {
@@ -51,27 +42,57 @@ export function BeforeAfterSlider({ beforeBuffer, afterBuffer, onClose }: Before
   const [splitPct, setSplitPct] = useState(50);
   const [beforeUrl, setBeforeUrl] = useState<string | null>(null);
   const [afterUrl, setAfterUrl] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    let active = true;
-    void Promise.all([renderFirstPageDataUrl(beforeBuffer), renderFirstPageDataUrl(afterBuffer)]).then(([b, a]) => {
-      if (!active) return;
-      setBeforeUrl(b);
-      setAfterUrl(a);
-    });
-    return () => { active = false; };
+    const state = { active: true };
+    setErrMsg(null);
+    void Promise.all([renderFirstPageDataUrl(beforeBuffer), renderFirstPageDataUrl(afterBuffer)])
+      .then(([b, a]) => {
+        if (!state.active) return;
+        setBeforeUrl(b);
+        setAfterUrl(a);
+      })
+      .catch((err: unknown) => {
+        if (!state.active) return;
+        setErrMsg(err instanceof Error ? err.message : 'Failed to render comparison.');
+      });
+    return () => {
+      state.active = false;
+    };
   }, [beforeBuffer, afterBuffer]);
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Before and After Comparison" onClick={onClose}>
-      <div className="modal-card modal-card--wide" onClick={(e) => { e.stopPropagation(); }}>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Before and After Comparison"
+      onClick={onClose}
+    >
+      <div
+        className="modal-card modal-card--wide"
+        onClick={(e) => {
+          e.stopPropagation();
+        }}
+      >
         <header className="modal-header">
-          <strong>{isAr ? 'مقارنة الجودة: قبل ↔ بعد (اسحب المنزلق)' : 'Quality Comparison: Before ↔ After (Drag Slider)'}</strong>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">×</button>
+          <strong>
+            {isAr ? 'مقارنة الجودة: قبل ↔ بعد (اسحب المنزلق)' : 'Quality Comparison: Before ↔ After'}
+          </strong>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
+            ×
+          </button>
         </header>
 
-        {beforeUrl === null || afterUrl === null ? (
-          <p className="field-hint">{isAr ? 'جارٍ تحضير معاينة الصفحة الأولى...' : 'Rendering Page 1 comparison...'}</p>
+        {errMsg !== null ? (
+          <div className="alert-banner alert-banner--danger" role="alert">
+            {errMsg}
+          </div>
+        ) : beforeUrl === null || afterUrl === null ? (
+          <p className="field-hint">
+            {isAr ? 'جارٍ تحضير معاينة الصفحة الأولى...' : 'Rendering Page 1 comparison...'}
+          </p>
         ) : (
           <>
             <div className="ba-stage" dir="ltr">
@@ -91,7 +112,9 @@ export function BeforeAfterSlider({ beforeBuffer, afterBuffer, onClose }: Before
               value={splitPct}
               aria-label="Comparison split slider"
               className="ba-range"
-              onChange={(e) => { setSplitPct(Number(e.target.value)); }}
+              onChange={(e) => {
+                setSplitPct(Number(e.target.value));
+              }}
             />
           </>
         )}

@@ -3,12 +3,9 @@ import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
+import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
-interface PdfJsTextItem { readonly str?: string; readonly transform?: readonly number[]; }
-interface PdfJsPage { getTextContent(): Promise<{ readonly items: readonly PdfJsTextItem[] }>; cleanup(): void; }
-interface PdfJsDocument { readonly numPages: number; getPage(pageNumber: number): Promise<PdfJsPage>; destroy(): Promise<void>; }
-interface PdfJsModule { getDocument(src: { readonly data: Uint8Array; readonly useWorkerFetch: boolean }): { readonly promise: Promise<PdfJsDocument> }; }
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -115,8 +112,7 @@ export async function executeExtractTablesCsv(
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   }
   onProgress(10, 'loading-table-parser');
-  const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(buf.slice(0)), useWorkerFetch: false }).promise;
+  const doc = await openLocalPdfJsDocument(new Uint8Array(buf));
   const csvLines: string[] = [];
 
   try {

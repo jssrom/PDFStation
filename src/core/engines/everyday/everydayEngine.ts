@@ -14,17 +14,10 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { EverydayToolOperation, QuickStampKind } from '../../types.everyday';
+import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { generateQrMatrix } from './qrEncoder';
 
-interface PdfJsViewport { readonly width: number; readonly height: number; }
-interface PdfJsPage {
-  getViewport(params: { readonly scale: number }): PdfJsViewport;
-  render(params: { readonly canvasContext: OffscreenCanvasRenderingContext2D; readonly viewport: PdfJsViewport }): { readonly promise: Promise<void> };
-  cleanup(): void;
-}
-interface PdfJsDocument { readonly numPages: number; getPage(pageNumber: number): Promise<PdfJsPage>; destroy(): Promise<void>; }
-interface PdfJsModule { getDocument(src: { readonly data: Uint8Array; readonly useWorkerFetch: boolean }): { readonly promise: Promise<PdfJsDocument> }; }
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -468,8 +461,7 @@ export async function executeGrayscalePdf(
   if (typeof OffscreenCanvas === 'undefined') {
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
   }
-  const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
-  const pdfJsDoc = await pdfjs.getDocument({ data: getBytes(sourceBuffers, op.documentId).slice(0), useWorkerFetch: false }).promise;
+  const pdfJsDoc = await openLocalPdfJsDocument(getBytes(sourceBuffers, op.documentId));
   const outDoc = await PDFDocument.create();
   const scale = op.dpi / 72;
 

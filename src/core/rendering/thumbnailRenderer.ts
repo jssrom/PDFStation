@@ -1,30 +1,5 @@
 import type { DocumentId, PageReference } from '../types';
-
-interface PdfJsViewport {
-  readonly width: number;
-  readonly height: number;
-}
-
-interface PdfJsPage {
-  getViewport(params: { readonly scale: number; readonly rotation?: number }): PdfJsViewport;
-  render(params: {
-    readonly canvasContext: CanvasRenderingContext2D;
-    readonly viewport: PdfJsViewport;
-  }): { readonly promise: Promise<void>; cancel(): void };
-  cleanup(): void;
-}
-
-interface PdfJsDocument {
-  readonly numPages: number;
-  getPage(pageNumber: number): Promise<PdfJsPage>;
-  destroy(): Promise<void>;
-}
-
-interface PdfJsModule {
-  getDocument(src: { readonly data: Uint8Array; readonly useWorkerFetch: boolean }): {
-    readonly promise: Promise<PdfJsDocument>;
-  };
-}
+import { openLocalPdfJsDocument, type PdfJsDocument } from './pdfjsLoader';
 
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
@@ -120,12 +95,8 @@ export class PdfThumbnailRenderer {
     if (existing !== undefined) return existing;
 
     const promise = (async () => {
-      const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
       const buffer = await loadBuffer(docId);
-      return pdfjs.getDocument({
-        data: new Uint8Array(buffer.slice(0)),
-        useWorkerFetch: false,
-      }).promise;
+      return await openLocalPdfJsDocument(new Uint8Array(buffer));
     })();
 
     this.openDocs.set(docId, promise);

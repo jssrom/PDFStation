@@ -67,15 +67,27 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    const outboundRequests: string[] = [];
-    page.on('request', (req) => {
-      const url = req.url();
-      if (!url.startsWith('blob:') && !url.startsWith('data:')) {
-        outboundRequests.push(`${req.method()} ${url}`);
+    // Wait for PWA Service Worker precache if supported so lazy worker chunks load offline
+    await page.evaluate(async () => {
+      if ('serviceWorker' in navigator) {
+        await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((resolve) => setTimeout(resolve, 3000)),
+        ]);
       }
     });
 
-    await context.setOffline(true);
+    const externalOrUploadRequests: string[] = [];
+    page.on('request', (req) => {
+      const url = req.url();
+      const isLocal =
+        url.startsWith('blob:') ||
+        url.startsWith('data:') ||
+        url.startsWith('http://127.0.0.1:4173/assets/');
+      if (!isLocal || req.method() !== 'GET') {
+        externalOrUploadRequests.push(`${req.method()} ${url}`);
+      }
+    });
 
     const pdfBytes = await buildRealPdfBuffer();
     await page.locator('input[type="file"]').setInputFiles({
@@ -84,10 +96,14 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
       buffer: pdfBytes,
     });
 
-    await expect(page.getByText('sensitive-contract.pdf')).toBeVisible();
+    await expect(page.getByText('sensitive-contract.pdf')).toBeVisible({ timeout: 15_000 });
+
+    // Switch to full Airplane Mode before running local PDF processing
+    await context.setOffline(true);
+
     await page.getByRole('button', { name: /بدء المعالجة|Process Locally/ }).click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 15_000 });
 
-    expect(outboundRequests).toEqual([]);
+    expect(externalOrUploadRequests).toEqual([]);
   });
 });

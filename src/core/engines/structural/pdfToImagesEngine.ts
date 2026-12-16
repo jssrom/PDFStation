@@ -1,33 +1,8 @@
 import { zipSync, type Zippable } from 'fflate';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact, ToolOperation } from '../../types';
+import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import type { ProgressCallback } from './structuralEngine';
-
-interface PdfJsViewport {
-  readonly width: number;
-  readonly height: number;
-}
-
-interface PdfJsPage {
-  getViewport(params: { readonly scale: number }): PdfJsViewport;
-  render(params: {
-    readonly canvasContext: OffscreenCanvasRenderingContext2D;
-    readonly viewport: PdfJsViewport;
-  }): { readonly promise: Promise<void> };
-  cleanup(): void;
-}
-
-interface PdfJsDocument {
-  readonly numPages: number;
-  getPage(pageNumber: number): Promise<PdfJsPage>;
-  destroy(): Promise<void>;
-}
-
-interface PdfJsModule {
-  getDocument(src: { readonly data: Uint8Array; readonly useWorkerFetch: boolean }): {
-    readonly promise: Promise<PdfJsDocument>;
-  };
-}
 
 function toIndependentArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -49,11 +24,7 @@ export async function executePdfToImages(
   }
 
   onProgress(5, 'loading-pdfjs-renderer');
-  const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsModule;
-  const doc = await pdfjs.getDocument({
-    data: new Uint8Array(rawBuffer),
-    useWorkerFetch: false,
-  }).promise;
+  const doc = await openLocalPdfJsDocument(new Uint8Array(rawBuffer));
 
   try {
     const totalPages = doc.numPages;
