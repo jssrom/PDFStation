@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import type { PageReference } from '@core/types';
 import { makeThumbnailKey, type ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 
@@ -6,6 +14,9 @@ export interface VirtualizedThumbnailGridProps {
   readonly pages: readonly PageReference[];
   readonly cache: ThumbnailLruCache;
   readonly renderThumbnail: (page: PageReference, signal: AbortSignal) => Promise<ImageBitmap>;
+  readonly selectedIndices?: ReadonlySet<number>;
+  readonly onToggleSelect?: (index: number, shiftKey: boolean) => void;
+  readonly onZoomPage?: (index: number) => void;
   readonly itemWidth?: number;
   readonly itemHeight?: number;
   readonly gap?: number;
@@ -20,8 +31,11 @@ interface ThumbnailTileProps {
   readonly totalPages: number;
   readonly cache: ThumbnailLruCache;
   readonly renderThumbnail: (page: PageReference, signal: AbortSignal) => Promise<ImageBitmap>;
+  readonly isSelected: boolean;
   readonly isDragTarget: boolean;
   readonly draggable: boolean;
+  readonly onClickTile?: (e: MouseEvent<HTMLElement>) => void;
+  readonly onDoubleClickTile?: () => void;
   readonly onDragStart: () => void;
   readonly onDragOver: (e: DragEvent<HTMLElement>) => void;
   readonly onDrop: () => void;
@@ -37,8 +51,11 @@ function ThumbnailTile({
   totalPages,
   cache,
   renderThumbnail,
+  isSelected,
   isDragTarget,
   draggable,
+  onClickTile,
+  onDoubleClickTile,
   onDragStart,
   onDragOver,
   onDrop,
@@ -78,93 +95,61 @@ function ThumbnailTile({
     const cached = cache.get(cacheKey);
     if (cached !== undefined) {
       drawBitmap(cached);
-      return () => {
-        active = false;
-        controller.abort();
-      };
+      return () => { active = false; controller.abort(); };
     }
 
     setStatus('loading');
     void renderThumbnail(page, controller.signal)
       .then((bitmap) => {
-        if (!active) {
-          bitmap.close();
-          return;
-        }
+        if (!active) { bitmap.close(); return; }
         cache.set(cacheKey, bitmap);
         drawBitmap(bitmap);
       })
-      .catch(() => {
-        if (active && !controller.signal.aborted) {
-          setStatus('error');
-        }
-      });
+      .catch(() => { if (active && !controller.signal.aborted) setStatus('error'); });
 
-    return () => {
-      active = false;
-      controller.abort();
-    };
+    return () => { active = false; controller.abort(); };
   }, [cache, cacheKey, page, renderThumbnail]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     if (onMoveByOffset === undefined || !e.altKey) return;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (displayIndex > 0) onMoveByOffset(-1);
-    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (displayIndex < totalPages - 1) onMoveByOffset(1);
-    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); if (displayIndex > 0) onMoveByOffset(-1); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); if (displayIndex < totalPages - 1) onMoveByOffset(1); }
   };
+
+  const tileClass = ['thumb-tile', isDragTarget ? 'thumb-tile--drag-target' : '', isSelected ? 'thumb-tile--selected' : ''].filter((c) => c.length > 0).join(' ');
 
   return (
     <article
       role="gridcell"
+      aria-selected={isSelected}
       tabIndex={0}
       draggable={draggable}
+      onClick={onClickTile}
+      onDoubleClick={onDoubleClickTile}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       onKeyDown={handleKeyDown}
       aria-label={`Page ${String(displayIndex + 1)} of ${String(totalPages)}`}
-      className={isDragTarget ? 'thumb-tile thumb-tile--drag-target' : 'thumb-tile'}
+      className={tileClass}
     >
       <div className="thumb-canvas-wrap">
-        <canvas
-          ref={canvasRef}
-          style={{
-            maxWidth: '100%',
-            maxHeight: '100%',
-            display: status === 'ready' ? 'block' : 'none',
-          }}
-        />
+        <canvas ref={canvasRef} style={{ maxWidth: '100%', maxHeight: '100%', display: status === 'ready' ? 'block' : 'none' }} />
         {status === 'loading' && <span aria-busy="true">...</span>}
         {status === 'error' && <span role="alert">!</span>}
       </div>
-
       <footer className="thumb-footer">
         <span>{displayIndex + 1}</span>
         <div className="thumb-actions">
+          {onDoubleClickTile !== undefined && (
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDoubleClickTile(); }} aria-label={`Zoom page ${String(displayIndex + 1)}`}>🔍</button>
+          )}
           {onRotate !== undefined && (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onRotate}
-              aria-label={`Rotate page ${String(displayIndex + 1)}`}
-            >
-              ↻
-            </button>
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onRotate(); }} aria-label={`Rotate page ${String(displayIndex + 1)}`}>↻</button>
           )}
           {onDelete !== undefined && (
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={onDelete}
-              aria-label={`Delete page ${String(displayIndex + 1)}`}
-            >
-              ×
-            </button>
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(); }} aria-label={`Delete page ${String(displayIndex + 1)}`}>×</button>
           )}
         </div>
       </footer>
@@ -176,6 +161,9 @@ export function VirtualizedThumbnailGrid({
   pages,
   cache,
   renderThumbnail,
+  selectedIndices,
+  onToggleSelect,
+  onZoomPage,
   itemWidth = 170,
   itemHeight = 235,
   gap = 12,
@@ -193,18 +181,11 @@ export function VirtualizedThumbnailGrid({
   useEffect(() => {
     const el = containerRef.current;
     if (el === null) return;
-
-    const updateSize = (): void => {
-      setViewportWidth(el.clientWidth);
-      setViewportHeight(el.clientHeight);
-    };
+    const updateSize = (): void => { setViewportWidth(el.clientWidth); setViewportHeight(el.clientHeight); };
     updateSize();
-
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
-    return () => {
-      observer.disconnect();
-    };
+    return () => { observer.disconnect(); };
   }, []);
 
   const columns = Math.max(1, Math.floor((viewportWidth + gap) / (itemWidth + gap)));
@@ -222,53 +203,29 @@ export function VirtualizedThumbnailGrid({
 
   const overscanRows = 2;
   const startRow = Math.max(0, Math.floor(scrollTop / rowHeight) - overscanRows);
-  const endRow = Math.min(
-    totalRows - 1,
-    Math.ceil((scrollTop + viewportHeight) / rowHeight) + overscanRows,
-  );
+  const endRow = Math.min(totalRows - 1, Math.ceil((scrollTop + viewportHeight) / rowHeight) + overscanRows);
 
   const visibleIndices = useMemo(() => {
     const indices: number[] = [];
     if (pages.length === 0) return indices;
     const startIdx = startRow * columns;
     const endIdx = Math.min(pages.length - 1, (endRow + 1) * columns - 1);
-    for (let i = startIdx; i <= endIdx; i += 1) {
-      indices.push(i);
-    }
+    for (let i = startIdx; i <= endIdx; i += 1) indices.push(i);
     return indices;
   }, [columns, endRow, pages.length, startRow]);
 
   return (
-    <div
-      ref={containerRef}
-      role="grid"
-      aria-rowcount={totalRows}
-      aria-colcount={columns}
-      onScroll={(e) => {
-        setScrollTop(e.currentTarget.scrollTop);
-      }}
-      className="virtual-grid-viewport"
-    >
+    <div ref={containerRef} role="grid" aria-rowcount={totalRows} aria-colcount={columns} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} className="virtual-grid-viewport">
       <div style={{ position: 'relative', height: `${String(totalHeight)}px`, width: '100%' }}>
         {visibleIndices.map((index) => {
           const page = pages[index];
           if (page === undefined) return null;
-
           const row = Math.floor(index / columns);
           const col = index % columns;
-          const top = row * rowHeight;
-          const inlineStart = col * (itemWidth + gap);
-
           return (
             <div
               key={`${page.documentId}-${String(page.sourcePageIndex)}-${String(index)}`}
-              style={{
-                position: 'absolute',
-                insetBlockStart: `${String(top)}px`,
-                insetInlineStart: `${String(inlineStart)}px`,
-                width: `${String(itemWidth)}px`,
-                height: `${String(itemHeight)}px`,
-              }}
+              style={{ position: 'absolute', insetBlockStart: `${String(row * rowHeight)}px`, insetInlineStart: `${String(col * (itemWidth + gap))}px`, width: `${String(itemWidth)}px`, height: `${String(itemHeight)}px` }}
             >
               <ThumbnailTile
                 page={page}
@@ -276,51 +233,21 @@ export function VirtualizedThumbnailGrid({
                 totalPages={pages.length}
                 cache={cache}
                 renderThumbnail={renderThumbnail}
+                isSelected={selectedIndices?.has(index) ?? false}
                 draggable={onReorderPages !== undefined}
                 isDragTarget={dragOverIndex === index && dragFromIndex !== index}
-                onDragStart={() => {
-                  setDragFromIndex(index);
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (dragOverIndex !== index) setDragOverIndex(index);
-                }}
+                {...(onToggleSelect !== undefined ? { onClickTile: (e: MouseEvent<HTMLElement>) => { onToggleSelect(index, e.shiftKey); } } : {})}
+                {...(onZoomPage !== undefined ? { onDoubleClickTile: () => { onZoomPage(index); } } : {})}
+                onDragStart={() => { setDragFromIndex(index); }}
+                onDragOver={(e) => { e.preventDefault(); if (dragOverIndex !== index) setDragOverIndex(index); }}
                 onDrop={() => {
-                  if (
-                    onReorderPages !== undefined &&
-                    dragFromIndex !== null &&
-                    dragFromIndex !== index
-                  ) {
-                    onReorderPages(dragFromIndex, index);
-                  }
-                  setDragFromIndex(null);
-                  setDragOverIndex(null);
+                  if (onReorderPages !== undefined && dragFromIndex !== null && dragFromIndex !== index) onReorderPages(dragFromIndex, index);
+                  setDragFromIndex(null); setDragOverIndex(null);
                 }}
-                onDragEnd={() => {
-                  setDragFromIndex(null);
-                  setDragOverIndex(null);
-                }}
-                {...(onReorderPages !== undefined
-                  ? {
-                      onMoveByOffset: (offset: number) => {
-                        onReorderPages(index, index + offset);
-                      },
-                    }
-                  : {})}
-                {...(onRotatePage !== undefined
-                  ? {
-                      onRotate: () => {
-                        onRotatePage(index);
-                      },
-                    }
-                  : {})}
-                {...(onDeletePage !== undefined
-                  ? {
-                      onDelete: () => {
-                        onDeletePage(index);
-                      },
-                    }
-                  : {})}
+                onDragEnd={() => { setDragFromIndex(null); setDragOverIndex(null); }}
+                {...(onReorderPages !== undefined ? { onMoveByOffset: (offset: number) => { onReorderPages(index, index + offset); } } : {})}
+                {...(onRotatePage !== undefined ? { onRotate: () => { onRotatePage(index); } } : {})}
+                {...(onDeletePage !== undefined ? { onDelete: () => { onDeletePage(index); } } : {})}
               />
             </div>
           );

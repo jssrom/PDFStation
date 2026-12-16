@@ -1,4 +1,4 @@
-import type { MuPdfDocument, MuPdfObject } from 'mupdf';
+import type { MuPdfDocument, MuPdfObject } from './wasmLoader';
 import { PdfToolboxDomainError } from '../../errors';
 import type { CompressionReport, DocumentId, OutputArtifact, ToolOperation } from '../../types';
 import { buildCompressionReport } from './compressionProfiles';

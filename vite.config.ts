@@ -43,9 +43,9 @@ export default defineConfig({
         navigateFallback: 'index.html',
       },
       manifest: {
-        name: 'PDFToolbox-WASM',
+        name: 'PDFToolbox-WASM — Campus & Pro Edition',
         short_name: 'PDFToolbox',
-        description: 'Zero-backend local-first PDF processor powered by WebAssembly.',
+        description: 'Zero-backend local-first PDF & student study suite powered by WebAssembly.',
         theme_color: '#0f172a',
         background_color: '#0f172a',
         display: 'standalone',
@@ -59,6 +59,21 @@ export default defineConfig({
             purpose: 'any maskable',
           },
         ],
+        share_target: {
+          action: './?shared=1',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            title: 'title',
+            text: 'text',
+            files: [
+              {
+                name: 'media',
+                accept: ['application/pdf', '.pdf', 'image/jpeg', 'image/png', 'image/webp'],
+              },
+            ],
+          },
+        },
       },
     }),
   ],
@@ -71,7 +86,7 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    exclude: ['mupdf'],
+    exclude: ['mupdf', 'tesseract.js'],
   },
   worker: {
     format: 'es',
@@ -90,6 +105,7 @@ export default defineConfig({
           if (id.includes('node_modules/pdfjs-dist')) return 'engine-pdfjs';
           if (id.includes('node_modules/fflate')) return 'engine-zip';
           if (id.includes('node_modules/mupdf')) return 'engine-mupdf-wasm';
+          if (id.includes('node_modules/tesseract.js')) return 'engine-ocr';
           return undefined;
         },
       },

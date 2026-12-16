@@ -6,12 +6,16 @@ import type {
   PdfToolboxError,
   ToolOperation,
 } from './types';
+import type { CampusToolOperation } from './types.campus';
+import type { EverydayToolOperation } from './types.everyday';
 import type { SecurityOperation, WatermarkAndNumberingOperation } from './types.v2';
 
 export type UnifiedToolOperation =
   | ToolOperation
   | SecurityOperation
-  | WatermarkAndNumberingOperation;
+  | WatermarkAndNumberingOperation
+  | CampusToolOperation
+  | EverydayToolOperation;
 
 export type ActiveWorkspaceTool = UnifiedToolOperation['tool'] | 'desktop-batch';
 
@@ -66,12 +70,31 @@ export function extractUnifiedTransferables(request: UnifiedWorkerRequest): Tran
     for (const buf of Object.values<ArrayBuffer>(request.sourceBuffers)) {
       seen.add(buf);
     }
-    if (request.operation.tool === 'images-to-pdf') {
-      for (const img of request.operation.images) {
-        seen.add(img.buffer);
-      }
-    } else if (request.operation.tool === 'watermark-and-number') {
-      seen.add(request.operation.arabicFontBytes);
+    const op = request.operation;
+    if (op.tool === 'images-to-pdf') {
+      for (const img of op.images) seen.add(img.buffer);
+    } else if (op.tool === 'watermark-and-number') {
+      seen.add(op.arabicFontBytes);
+    } else if (op.tool === 'academic-cover') {
+      if (op.arabicFontBytes !== undefined) seen.add(op.arabicFontBytes);
+      if (op.logoBytes !== undefined) seen.add(op.logoBytes);
+    } else if (
+      op.tool === 'mixed-numbering' ||
+      op.tool === 'markdown-to-pdf' ||
+      op.tool === 'share-safe-preset' ||
+      op.tool === 'type-and-fill' ||
+      op.tool === 'quick-stamp'
+    ) {
+      if (op.arabicFontBytes !== undefined) seen.add(op.arabicFontBytes);
+    } else if (op.tool === 'sign-handwritten') {
+      seen.add(op.signaturePngBytes);
+    } else if (op.tool === 'camera-scanner') {
+      for (const frame of op.frames) seen.add(frame.buffer);
+    } else if (op.tool === 'id-card-merge') {
+      seen.add(op.frontImage.buffer);
+      seen.add(op.backImage.buffer);
+    } else if (op.tool === 'receipts-binder') {
+      for (const r of op.receipts) seen.add(r.buffer);
     }
   }
 

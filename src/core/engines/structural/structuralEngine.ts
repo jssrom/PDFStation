@@ -246,7 +246,7 @@ async function embedImageItem(doc: PDFDocument, item: ImageInputItem) {
   if (item.mimeType === 'image/jpeg') return doc.embedJpg(bytes);
   if (item.mimeType === 'image/png') return doc.embedPng(bytes);
 
-  const blob = new Blob([bytes], { type: item.mimeType });
+  const blob = new Blob([toArrayBuffer(bytes)], { type: item.mimeType });
   const bitmap = await createImageBitmap(blob);
   try {
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);

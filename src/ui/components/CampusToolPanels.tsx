@@ -1,0 +1,482 @@
+import type { ChangeEvent } from 'react';
+import type { PaperSize } from '@core/types';
+import type {
+  BookmarkNodeInput,
+  FrontMatterStyle,
+  NoteInsertMode,
+  NotePagePattern,
+  NupSlidesPerPage,
+  OcrLanguage,
+  PipelineStepKind,
+  RedactionBox,
+  SavedPipeline,
+  ScannerFilter,
+  ScannerImageFrame,
+  SignaturePlacement,
+} from '@core/types.campus';
+import type { ActiveWorkspaceTool } from '@core/types.unified';
+import { useI18n } from '@i18n/I18nProvider';
+import { CameraScannerPanel } from './CameraScannerPanel';
+import { SignaturePad } from './SignaturePad';
+
+export interface CampusOptionsState {
+  readonly nupSlidesPerPage: NupSlidesPerPage;
+  readonly nupIncludeNotes: boolean;
+  readonly nupOrientation: 'portrait' | 'landscape';
+  readonly invertOnlyDark: boolean;
+  readonly invertDpi: 110 | 150 | 200;
+  readonly cropPaddingPt: number;
+  readonly cropWhiteThreshold: number;
+  readonly notePattern: NotePagePattern;
+  readonly noteInsertMode: NoteInsertMode;
+  readonly noteInterval: number;
+  readonly normalizeTargetSize: Exclude<PaperSize, 'FIT'>;
+  readonly normalizeOrientation: 'portrait' | 'landscape' | 'auto';
+  readonly normalizeMarginMm: number;
+  readonly targetSizeMb: number;
+  readonly targetStripMetadata: boolean;
+  readonly coverDirection: 'rtl' | 'ltr';
+  readonly coverUniversity: string;
+  readonly coverDepartment: string;
+  readonly coverCourse: string;
+  readonly coverTitle: string;
+  readonly coverStudentName: string;
+  readonly coverStudentId: string;
+  readonly coverInstructor: string;
+  readonly coverDate: string;
+  readonly coverLogoName: string | null;
+  readonly bookmarks: readonly BookmarkNodeInput[];
+  readonly mixedSkipFirst: number;
+  readonly mixedFrontMatterEnd: number;
+  readonly mixedFrontStyle: FrontMatterStyle;
+  readonly mixedMainDigits: 'arabic-indic' | 'western';
+  readonly sigPageNumber: number;
+  readonly sigPlacement: SignaturePlacement;
+  readonly sigWidthPt: number;
+  readonly sigIncludeDate: boolean;
+  readonly arabicReverseVisual: boolean;
+  readonly arabicOutputFormat: 'txt' | 'md';
+  readonly ocrLanguage: OcrLanguage;
+  readonly ocrDpi: 150 | 200;
+  readonly scannerFilter: ScannerFilter;
+  readonly scannerCropInset: number;
+  readonly scannerPaperSize: PaperSize;
+  readonly blankWhiteRatio: number;
+  readonly markdownText: string;
+  readonly markdownDirection: 'rtl' | 'ltr';
+  readonly markdownPaperSize: Exclude<PaperSize, 'FIT'>;
+  readonly redactionBoxes: readonly RedactionBox[];
+  readonly redactionDpi: 150 | 200;
+  readonly stripTopMm: number;
+  readonly stripBottomMm: number;
+  readonly stripLeftMm: number;
+  readonly stripRightMm: number;
+  readonly stripWhiteout: boolean;
+  readonly shareWatermarkText: string;
+  readonly shareOwnerPassword: string;
+  readonly pipelineSteps: readonly PipelineStepKind[];
+  readonly pipelineSaveName: string;
+}
+
+export interface CampusToolPanelsProps {
+  readonly activeTool: ActiveWorkspaceTool;
+  readonly campus: CampusOptionsState;
+  readonly onChange: <K extends keyof CampusOptionsState>(key: K, value: CampusOptionsState[K]) => void;
+  readonly arabicFontName: string | null;
+  readonly onSelectArabicFont: (file: File) => void;
+  readonly onSelectCoverLogo: (file: File) => void;
+  readonly hasSignaturePng: boolean;
+  readonly onCaptureSignature: (pngBuf: ArrayBuffer) => void;
+  readonly onClearSignature: () => void;
+  readonly scannerFrames: readonly ScannerImageFrame[];
+  readonly onAddScannerFrame: (frame: ScannerImageFrame) => void;
+  readonly onRemoveScannerFrame: (id: string) => void;
+  readonly savedPipelines: readonly SavedPipeline[];
+  readonly onSavePipeline: () => void;
+  readonly onLoadPipeline: (pipeline: SavedPipeline) => void;
+  readonly onDeletePipeline: (id: string) => void;
+  readonly totalDocsCount: number;
+}
+
+const ALL_PIPELINE_STEPS: readonly { readonly id: PipelineStepKind; readonly ar: string; readonly en: string }[] = [
+  { id: 'remove-blank-pages', ar: 'حذف الصفحات الفارغة', en: 'Remove Blank Pages' },
+  { id: 'auto-crop', ar: 'قص الهوامش البيضاء', en: 'Smart Auto-Crop' },
+  { id: 'normalize-a4', ar: 'توحيد مقاس A4', en: 'Normalize to A4' },
+  { id: 'mixed-numbering', ar: 'ترقيم أكاديمي', en: 'Academic Numbering' },
+  { id: 'wipe-metadata', ar: 'مسح البيانات الوصفية', en: 'Wipe Metadata' },
+  { id: 'flatten-sanitize', ar: 'تسطيح وتعقيم', en: 'Flatten & Sanitize' },
+  { id: 'compress-balanced', ar: 'ضغط متوازن (150 DPI)', en: 'Balanced Compress' },
+  { id: 'compress-target-5mb', ar: 'ضغط لأقل من 5 MB', en: 'Compress Under 5 MB' },
+];
+
+export function CampusToolPanels({
+  activeTool,
+  campus,
+  onChange,
+  arabicFontName,
+  onSelectArabicFont,
+  onSelectCoverLogo,
+  hasSignaturePng,
+  onCaptureSignature,
+  onClearSignature,
+  scannerFrames,
+  onAddScannerFrame,
+  onRemoveScannerFrame,
+  savedPipelines,
+  onSavePipeline,
+  onLoadPipeline,
+  onDeletePipeline,
+  totalDocsCount,
+}: CampusToolPanelsProps) {
+  const { locale } = useI18n();
+  const isAr = locale === 'ar';
+
+  const handleFontFile = (e: ChangeEvent<HTMLInputElement>): void => {
+    const file = e.target.files?.[0];
+    if (file !== undefined) onSelectArabicFont(file);
+    e.target.value = '';
+  };
+
+  const handleLogoFile = (e: ChangeEvent<HTMLInputElement>): void => {
+    const file = e.target.files?.[0];
+    if (file !== undefined) onSelectCoverLogo(file);
+    e.target.value = '';
+  };
+
+  if (activeTool === 'nup-handout') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field">
+            <span>{isAr ? 'عدد الشرائح / صفحة A4' : 'Slides per A4 Sheet'}</span>
+            <select className="select-input" value={campus.nupSlidesPerPage} onChange={(e) => { onChange('nupSlidesPerPage', Number(e.target.value) as NupSlidesPerPage); }}>
+              <option value={2}>2</option>
+              <option value={4}>4</option>
+              <option value={6}>6</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>{isAr ? 'اتجاه الورقة' : 'Orientation'}</span>
+            <select className="select-input" value={campus.nupOrientation} onChange={(e) => { onChange('nupOrientation', e.target.value as 'portrait' | 'landscape'); }}>
+              <option value="portrait">{isAr ? 'عمودي' : 'Portrait'}</option>
+              <option value="landscape">{isAr ? 'أفقي' : 'Landscape'}</option>
+            </select>
+          </label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.nupIncludeNotes} onChange={(e) => { onChange('nupIncludeNotes', e.target.checked); }} />
+          <span>{isAr ? 'أسطر ملاحظات بجانب كل شريحة' : 'Add ruled note lines beside each slide'}</span>
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'invert-dark-slides') {
+    return (
+      <div className="tool-panel">
+        <label className="field" style={{ maxInlineSize: '240px' }}>
+          <span>{isAr ? 'الدقة (DPI)' : 'Render DPI'}</span>
+          <select className="select-input" value={campus.invertDpi} onChange={(e) => { onChange('invertDpi', Number(e.target.value) as 110 | 150 | 200); }}>
+            <option value={110}>110 DPI</option>
+            <option value={150}>150 DPI</option>
+            <option value={200}>200 DPI</option>
+          </select>
+        </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.invertOnlyDark} onChange={(e) => { onChange('invertOnlyDark', e.target.checked); }} />
+          <span>{isAr ? 'عكس الشرائح الداكنة فقط تلقائياً' : 'Smart detect dark slides only'}</span>
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'auto-crop') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field">
+          <span>{isAr ? 'هامش الأمان (نقطة)' : 'Padding (pt)'}</span>
+          <input type="number" min={0} max={48} className="text-input" value={campus.cropPaddingPt} onChange={(e) => { onChange('cropPaddingPt', Math.max(0, Number(e.target.value) || 0)); }} />
+        </label>
+        <label className="field">
+          <span>{isAr ? 'حساسية الأبيض (200-252)' : 'White Threshold'}</span>
+          <input type="number" min={200} max={252} className="text-input" value={campus.cropWhiteThreshold} onChange={(e) => { onChange('cropWhiteThreshold', Math.min(252, Math.max(200, Number(e.target.value) || 242))); }} />
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'insert-note-pages') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field">
+          <span>{isAr ? 'النمط' : 'Pattern'}</span>
+          <select className="select-input" value={campus.notePattern} onChange={(e) => { onChange('notePattern', e.target.value as NotePagePattern); }}>
+            <option value="ruled">{isAr ? 'مسطّر' : 'Ruled'}</option>
+            <option value="grid">{isAr ? 'شبكي' : 'Grid'}</option>
+            <option value="dot-grid">{isAr ? 'نقطي' : 'Dot Grid'}</option>
+            <option value="blank">{isAr ? 'فارغ' : 'Blank'}</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>{isAr ? 'الموضع' : 'Mode'}</span>
+          <select className="select-input" value={campus.noteInsertMode} onChange={(e) => { onChange('noteInsertMode', e.target.value as NoteInsertMode); }}>
+            <option value="after-each">{isAr ? 'بعد كل صفحة' : 'After Each Page'}</option>
+            <option value="every-n">{isAr ? 'كل N صفحة' : 'Every N Pages'}</option>
+            <option value="at-end">{isAr ? 'في النهاية' : 'At End'}</option>
+          </select>
+        </label>
+        {campus.noteInsertMode !== 'after-each' && (
+          <label className="field">
+            <span>N</span>
+            <input type="number" min={1} className="text-input" value={campus.noteInterval} onChange={(e) => { onChange('noteInterval', Math.max(1, Number(e.target.value) || 1)); }} />
+          </label>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTool === 'extract-annotated') {
+    return <p className="field-hint" style={{ marginBlockStart: '0.75rem' }}>{isAr ? 'يستخرج الصفحات التي تحتوي على تظليل أو ملاحظات فقط.' : 'Extracts only pages with highlights or notes.'}</p>;
+  }
+
+  if (activeTool === 'normalize-pages') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field">
+          <span>{isAr ? 'المقاس' : 'Size'}</span>
+          <select className="select-input" value={campus.normalizeTargetSize} onChange={(e) => { onChange('normalizeTargetSize', e.target.value as Exclude<PaperSize, 'FIT'>); }}>
+            <option value="A4">A4</option>
+            <option value="LETTER">Letter</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>{isAr ? 'الاتجاه' : 'Orientation'}</span>
+          <select className="select-input" value={campus.normalizeOrientation} onChange={(e) => { onChange('normalizeOrientation', e.target.value as 'portrait' | 'landscape' | 'auto'); }}>
+            <option value="portrait">{isAr ? 'عمودي' : 'Portrait'}</option>
+            <option value="landscape">{isAr ? 'أفقي' : 'Landscape'}</option>
+            <option value="auto">{isAr ? 'تلقائي' : 'Auto'}</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>{isAr ? 'الهامش (ملم)' : 'Margin (mm)'}</span>
+          <input type="number" min={0} max={30} className="text-input" value={campus.normalizeMarginMm} onChange={(e) => { onChange('normalizeMarginMm', Math.max(0, Number(e.target.value) || 0)); }} />
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'compress-target-size') {
+    return (
+      <div className="tool-panel">
+        <label className="field" style={{ maxInlineSize: '260px' }}>
+          <span>{isAr ? 'الحجم الأقصى المطلوب (MB)' : 'Target Max Size (MB)'}</span>
+          <input type="number" min={0.2} max={100} step={0.5} className="text-input" value={campus.targetSizeMb} onChange={(e) => { onChange('targetSizeMb', Math.max(0.2, Number(e.target.value) || 2)); }} />
+        </label>
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          {[1, 2, 5, 10].map((mb) => (
+            <button key={mb} type="button" className="btn btn--sm" onClick={() => { onChange('targetSizeMb', mb); }}>≤ {mb} MB</button>
+          ))}
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.targetStripMetadata} onChange={(e) => { onChange('targetStripMetadata', e.target.checked); }} />
+          <span>{isAr ? 'مسح البيانات الوصفية لتوفير إضافي' : 'Strip metadata for extra savings'}</span>
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'academic-cover') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field"><span>{isAr ? 'الاتجاه' : 'Direction'}</span><select className="select-input" value={campus.coverDirection} onChange={(e) => { onChange('coverDirection', e.target.value as 'rtl' | 'ltr'); }}><option value="rtl">RTL</option><option value="ltr">LTR</option></select></label>
+        <label className="field"><span>{isAr ? 'الجامعة' : 'University'}</span><input type="text" className="text-input" value={campus.coverUniversity} onChange={(e) => { onChange('coverUniversity', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'القسم' : 'Department'}</span><input type="text" className="text-input" value={campus.coverDepartment} onChange={(e) => { onChange('coverDepartment', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'المادة' : 'Course'}</span><input type="text" className="text-input" value={campus.coverCourse} onChange={(e) => { onChange('coverCourse', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'العنوان' : 'Title'}</span><input type="text" className="text-input" value={campus.coverTitle} onChange={(e) => { onChange('coverTitle', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'الطالب' : 'Student'}</span><input type="text" className="text-input" value={campus.coverStudentName} onChange={(e) => { onChange('coverStudentName', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'الرقم الجامعي' : 'Student ID'}</span><input type="text" className="text-input" value={campus.coverStudentId} onChange={(e) => { onChange('coverStudentId', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'المشرف' : 'Instructor'}</span><input type="text" className="text-input" value={campus.coverInstructor} onChange={(e) => { onChange('coverInstructor', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'التاريخ' : 'Date'}</span><input type="text" className="text-input" value={campus.coverDate} onChange={(e) => { onChange('coverDate', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'الشعار (PNG/JPG)' : 'Logo'}</span><input type="file" accept="image/png,image/jpeg" onChange={handleLogoFile} />{campus.coverLogoName !== null && <small className="text-safe">✓ {campus.coverLogoName}</small>}</label>
+        <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'edit-bookmarks') {
+    return (
+      <div className="tool-panel">
+        <button type="button" className="btn btn--sm" onClick={() => {
+          onChange('bookmarks', [...campus.bookmarks, { id: `bm-${String(Date.now())}`, title: `Chapter ${String(campus.bookmarks.length + 1)}`, pageNumber: 1 }]);
+        }}>+ {isAr ? 'إضافة فصل' : 'Add Bookmark'}</button>
+        <ul className="doc-list">
+          {campus.bookmarks.map((bm, idx) => (
+            <li key={bm.id} className="doc-item">
+              <input type="text" className="text-input" value={bm.title} onChange={(e) => { onChange('bookmarks', campus.bookmarks.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it))); }} />
+              <input type="number" min={1} className="text-input" style={{ inlineSize: '90px' }} value={bm.pageNumber} onChange={(e) => { onChange('bookmarks', campus.bookmarks.map((it, i) => (i === idx ? { ...it, pageNumber: Math.max(1, Number(e.target.value) || 1) } : it))); }} />
+              <button type="button" className="icon-btn" onClick={() => { onChange('bookmarks', campus.bookmarks.filter((_, i) => i !== idx)); }}>×</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  if (activeTool === 'mixed-numbering') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field"><span>{isAr ? 'استثناء أول N صفحة' : 'Skip First N'}</span><input type="number" min={0} className="text-input" value={campus.mixedSkipFirst} onChange={(e) => { onChange('mixedSkipFirst', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+        <label className="field"><span>{isAr ? 'نهاية التمهيد' : 'Front Matter End'}</span><input type="number" min={0} className="text-input" value={campus.mixedFrontMatterEnd} onChange={(e) => { onChange('mixedFrontMatterEnd', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+        <label className="field"><span>{isAr ? 'نمط التمهيد' : 'Front Style'}</span><select className="select-input" value={campus.mixedFrontStyle} onChange={(e) => { onChange('mixedFrontStyle', e.target.value as FrontMatterStyle); }}><option value="roman">i, ii, iii</option><option value="arabic-abjad">أ، ب، ج</option></select></label>
+        <label className="field"><span>{isAr ? 'أرقام المتن' : 'Main Digits'}</span><select className="select-input" value={campus.mixedMainDigits} onChange={(e) => { onChange('mixedMainDigits', e.target.value as 'arabic-indic' | 'western'); }}><option value="western">1, 2, 3</option><option value="arabic-indic">١، ٢، ٣</option></select></label>
+        <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'sign-handwritten') {
+    return (
+      <div className="tool-panel">
+        <SignaturePad hasSignature={hasSignaturePng} onCapturePng={onCaptureSignature} onClear={onClearSignature} />
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'رقم الصفحة' : 'Page'}</span><input type="number" min={1} className="text-input" value={campus.sigPageNumber} onChange={(e) => { onChange('sigPageNumber', Math.max(1, Number(e.target.value) || 1)); }} /></label>
+          <label className="field"><span>{isAr ? 'الموضع' : 'Placement'}</span><select className="select-input" value={campus.sigPlacement} onChange={(e) => { onChange('sigPlacement', e.target.value as SignaturePlacement); }}><option value="bottom-end">{isAr ? 'أسفل النهاية' : 'Bottom Right'}</option><option value="bottom-center">{isAr ? 'أسفل المنتصف' : 'Bottom Center'}</option><option value="bottom-start">{isAr ? 'أسفل البداية' : 'Bottom Left'}</option></select></label>
+          <label className="field"><span>{isAr ? 'العرض (نقطة)' : 'Width (pt)'}</span><input type="number" min={50} max={300} className="text-input" value={campus.sigWidthPt} onChange={(e) => { onChange('sigWidthPt', Math.max(50, Number(e.target.value) || 140)); }} /></label>
+        </div>
+        <label className="checkbox-label"><input type="checkbox" checked={campus.sigIncludeDate} onChange={(e) => { onChange('sigIncludeDate', e.target.checked); }} /><span>{isAr ? 'إضافة تاريخ اليوم' : 'Add today’s date'}</span></label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'arabic-text-fixer') {
+    return (
+      <div className="tool-panel">
+        <label className="field" style={{ maxInlineSize: '240px' }}><span>{isAr ? 'الصيغة' : 'Format'}</span><select className="select-input" value={campus.arabicOutputFormat} onChange={(e) => { onChange('arabicOutputFormat', e.target.value as 'txt' | 'md'); }}><option value="txt">.txt</option><option value="md">.md</option></select></label>
+        <label className="checkbox-label"><input type="checkbox" checked={campus.arabicReverseVisual} onChange={(e) => { onChange('arabicReverseVisual', e.target.checked); }} /><span>{isAr ? 'إصلاح السطور العربية المعكوسة' : 'Fix visually reversed Arabic RTL lines'}</span></label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'offline-ocr') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field"><span>{isAr ? 'اللغة' : 'Language'}</span><select className="select-input" value={campus.ocrLanguage} onChange={(e) => { onChange('ocrLanguage', e.target.value as OcrLanguage); }}><option value="ara+eng">العربية + English</option><option value="ara">العربية</option><option value="eng">English</option></select></label>
+        <label className="field"><span>DPI</span><select className="select-input" value={campus.ocrDpi} onChange={(e) => { onChange('ocrDpi', Number(e.target.value) as 150 | 200); }}><option value={150}>150 DPI</option><option value={200}>200 DPI</option></select></label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'camera-scanner') {
+    return (
+      <CameraScannerPanel
+        frames={scannerFrames}
+        defaultFilter={campus.scannerFilter}
+        cropInsetRatio={campus.scannerCropInset}
+        onChangeFilter={(f) => { onChange('scannerFilter', f); }}
+        onChangeCropInset={(r) => { onChange('scannerCropInset', r); }}
+        onAddFrame={onAddScannerFrame}
+        onRemoveFrame={onRemoveScannerFrame}
+      />
+    );
+  }
+
+  if (activeTool === 'remove-blank-pages') {
+    return (
+      <div className="tool-panel">
+        <label className="field"><span>{isAr ? 'عتبة البياض' : 'Whiteness Threshold'} ({(campus.blankWhiteRatio * 100).toFixed(1)}%)</span><input type="range" min={0.95} max={0.999} step={0.002} value={campus.blankWhiteRatio} onChange={(e) => { onChange('blankWhiteRatio', Number(e.target.value)); }} /></label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'extract-images' || activeTool === 'extract-tables-csv' || activeTool === 'print-preflight') {
+    return null;
+  }
+
+  if (activeTool === 'markdown-to-pdf') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'الاتجاه' : 'Direction'}</span><select className="select-input" value={campus.markdownDirection} onChange={(e) => { onChange('markdownDirection', e.target.value as 'rtl' | 'ltr'); }}><option value="ltr">LTR</option><option value="rtl">RTL</option></select></label>
+          <label className="field"><span>{isAr ? 'الورق' : 'Paper'}</span><select className="select-input" value={campus.markdownPaperSize} onChange={(e) => { onChange('markdownPaperSize', e.target.value as Exclude<PaperSize, 'FIT'>); }}><option value="A4">A4</option><option value="LETTER">Letter</option></select></label>
+          <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <textarea className="text-input" rows={7} value={campus.markdownText} onChange={(e) => { onChange('markdownText', e.target.value); }} />
+      </div>
+    );
+  }
+
+  if (activeTool === 'visual-diff') {
+    return <p className="field-hint" style={{ marginBlockStart: '0.75rem' }}>{totalDocsCount < 2 ? (isAr ? 'ارفع ملفي PDF (القديم ثم الجديد) للمقارنة البصرية.' : 'Upload 2 PDF files to compare visually.') : (isAr ? '✓ تم تحميل المسودتين.' : '✓ Two drafts ready.')}</p>;
+  }
+
+  if (activeTool === 'true-redaction') {
+    return (
+      <div className="tool-panel">
+        <button type="button" className="btn btn--sm" onClick={() => { onChange('redactionBoxes', [...campus.redactionBoxes, { pageIndex: 0, xRatio: 0.1, yRatio: 0.15, widthRatio: 0.35, heightRatio: 0.06 }]); }}>+ {isAr ? 'إضافة منطقة طمس' : 'Add Redaction Region'}</button>
+        <ul className="doc-list">
+          {campus.redactionBoxes.map((box, idx) => (
+            <li key={idx} className="doc-item">
+              <label className="field" style={{ inlineSize: '74px' }}><span>{isAr ? 'صفحة' : 'Pg'}</span><input type="number" min={1} className="text-input" value={box.pageIndex + 1} onChange={(e) => { onChange('redactionBoxes', campus.redactionBoxes.map((b, i) => (i === idx ? { ...b, pageIndex: Math.max(0, (Number(e.target.value) || 1) - 1) } : b))); }} /></label>
+              {(['xRatio', 'yRatio', 'widthRatio', 'heightRatio'] as const).map((field) => (
+                <label key={field} className="field" style={{ inlineSize: '74px' }}><span>{field.slice(0, 1).toUpperCase()}%</span><input type="number" min={0} max={100} className="text-input" value={Math.round(box[field] * 100)} onChange={(e) => { onChange('redactionBoxes', campus.redactionBoxes.map((b, i) => (i === idx ? { ...b, [field]: Math.min(1, Math.max(0, (Number(e.target.value) || 0) / 100)) } : b))); }} /></label>
+              ))}
+              <button type="button" className="icon-btn" onClick={() => { onChange('redactionBoxes', campus.redactionBoxes.filter((_, i) => i !== idx)); }}>×</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  if (activeTool === 'strip-header-footer') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          {([['stripTopMm', isAr ? 'أعلى (ملم)' : 'Top (mm)'], ['stripBottomMm', isAr ? 'أسفل (ملم)' : 'Bottom (mm)'], ['stripLeftMm', isAr ? 'يسار (ملم)' : 'Left (mm)'], ['stripRightMm', isAr ? 'يمين (ملم)' : 'Right (mm)']] as const).map(([key, label]) => (
+            <label key={key} className="field"><span>{label}</span><input type="number" min={0} max={80} className="text-input" value={campus[key]} onChange={(e) => { onChange(key, Math.max(0, Number(e.target.value) || 0)); }} /></label>
+          ))}
+        </div>
+        <label className="checkbox-label"><input type="checkbox" checked={campus.stripWhiteout} onChange={(e) => { onChange('stripWhiteout', e.target.checked); }} /><span>{isAr ? 'تغطية بيضاء للحفاظ على مقاس A4' : 'Whiteout instead of shrinking A4'}</span></label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'share-safe-preset') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field"><span>{isAr ? 'علامة نسب الملخص' : 'Attribution Watermark'}</span><input type="text" className="text-input" value={campus.shareWatermarkText} onChange={(e) => { onChange('shareWatermarkText', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'كلمة مرور قفل التعديل' : 'Edit-Lock Password'}</span><input type="password" className="text-input" value={campus.shareOwnerPassword} onChange={(e) => { onChange('shareOwnerPassword', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+      </div>
+    );
+  }
+
+  return (
+    <div className="tool-panel">
+      <div className="actions-row" style={{ marginBlockStart: 0 }}>
+        {savedPipelines.map((pl) => (
+          <div key={pl.id} style={{ display: 'inline-flex', gap: '0.25rem', alignItems: 'center' }}>
+            <button type="button" className="btn btn--sm" onClick={() => { onLoadPipeline(pl); }}>⚡ {pl.name}</button>
+            <button type="button" className="icon-btn" onClick={() => { onDeletePipeline(pl.id); }}>×</button>
+          </div>
+        ))}
+      </div>
+      <fieldset className="permissions-fieldset">
+        <legend>{isAr ? 'خطوات السلسلة' : 'Chained Steps'}</legend>
+        {ALL_PIPELINE_STEPS.map((st) => (
+          <label key={st.id} className="checkbox-label">
+            <input type="checkbox" checked={campus.pipelineSteps.includes(st.id)} onChange={() => {
+              const exists = campus.pipelineSteps.includes(st.id);
+              onChange('pipelineSteps', exists ? campus.pipelineSteps.filter((s) => s !== st.id) : [...campus.pipelineSteps, st.id]);
+            }} />
+            <span>{isAr ? st.ar : st.en}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="actions-row" style={{ marginBlockStart: 0 }}>
+        <input type="text" className="text-input" value={campus.pipelineSaveName} onChange={(e) => { onChange('pipelineSaveName', e.target.value); }} placeholder={isAr ? 'اسم الوصفة...' : 'Recipe name...'} />
+        <button type="button" className="btn btn--sm" disabled={campus.pipelineSteps.length === 0 || campus.pipelineSaveName.trim() === ''} onClick={onSavePipeline}>💾 {isAr ? 'حفظ' : 'Save'}</button>
+      </div>
+    </div>
+  );
+}

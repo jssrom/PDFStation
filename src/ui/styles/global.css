@@ -507,3 +507,52 @@ body {
   color: var(--text-primary);
   cursor: pointer;
 }
+
+/* === Campus + Everyday v1.3 Additions === */
+.thumb-tile--selected { border: 2px solid var(--accent-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 28%, transparent); }
+.smart-toolbar { margin-block-end: 0.6rem; padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); background: var(--surface-elevated); border: 1px solid var(--border-subtle); }
+.tool-sidebar { max-block-size: 82vh; overflow-y: auto; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(2, 6, 23, 0.72); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.modal-card { inline-size: min(560px, 94vw); max-block-size: 88vh; overflow-y: auto; background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 1rem; box-shadow: var(--shadow-popover); }
+.modal-card--wide { inline-size: min(880px, 95vw); }
+.modal-header { display: flex; align-items: center; justify-content: space-between; margin-block-end: 0.75rem; }
+.lightbox-body { display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--surface-canvas); border-radius: var(--radius-sm); padding: 0.75rem; overflow: auto; }
+.lightbox-canvas { max-inline-size: 100%; block-size: auto; border-radius: 0.25rem; }
+.command-input { inline-size: 100%; margin-block-end: 0.6rem; }
+.command-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.3rem; }
+.command-item { inline-size: 100%; display: flex; align-items: center; justify-content: space-between; padding-block: 0.55rem; padding-inline: 0.75rem; border-radius: var(--radius-sm); border: 1px solid transparent; background: var(--surface-elevated); color: var(--text-primary); font-weight: 600; cursor: pointer; }
+.command-item:hover { border-color: var(--accent-primary); }
+.signature-pad-wrap { display: flex; flex-direction: column; }
+.signature-canvas { inline-size: 100%; max-inline-size: 480px; block-size: 170px; background: #ffffff; border: 1px dashed var(--border-subtle); border-radius: var(--radius-sm); touch-action: none; cursor: crosshair; }
+.extracted-preview { margin-block: 0.9rem; }
+.extracted-textarea { inline-size: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+.preflight-box { margin-block: 0.75rem; }
+
+/* Everyday UX: Intent Home, Pinned Bar, Micro-Guides, Send Badges, Before/After Slider */
+.pinned-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-block-start: 0.9rem; padding-block: 0.5rem; padding-inline: 0.75rem; border-radius: var(--radius-sm); background: var(--surface-card); border: 1px solid var(--border-subtle); }
+.intent-home { margin-block-start: 1rem; }
+.intent-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-block-end: 0.85rem; }
+.intent-title { margin: 0; font-size: 1.15rem; }
+.intent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; margin-block-end: 1.1rem; }
+.intent-card { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; padding: 0.95rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--surface-card); color: var(--text-primary); text-align: start; cursor: pointer; transition: border-color 140ms ease, transform 140ms ease; }
+.intent-card:hover { border-color: var(--accent-primary); transform: translateY(-1px); }
+.intent-card--active { border-color: var(--accent-primary); background: color-mix(in srgb, var(--accent-primary) 14%, var(--surface-card)); }
+.intent-icon { font-size: 1.4rem; }
+.intent-card-title { font-size: 0.96rem; }
+.intent-card-desc { font-size: 0.82rem; color: var(--text-secondary); }
+.micro-guide-bar { display: flex; align-items: center; gap: 0.6rem; margin-block-start: 0.9rem; padding-block: 0.5rem; padding-inline: 0.75rem; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent-primary) 10%, var(--surface-elevated)); border: 1px solid color-mix(in srgb, var(--accent-primary) 30%, var(--border-subtle)); }
+.micro-guide-text { flex: 1; font-size: 0.86rem; color: var(--text-primary); }
+.artifact-row { margin-block-start: 0.85rem; padding-block-start: 0.85rem; border-block-start: 1px solid var(--border-subtle); }
+.send-badges { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.send-badge { font-size: 0.74rem; font-weight: 600; padding-block: 0.2rem; padding-inline: 0.5rem; border-radius: 999px; }
+.send-badge--ok { background: color-mix(in srgb, var(--status-safe) 16%, transparent); color: var(--status-safe); }
+.send-badge--over { background: color-mix(in srgb, var(--status-warn) 14%, transparent); color: var(--status-warn); }
+.ba-stage { position: relative; inline-size: 100%; max-inline-size: 640px; margin-inline: auto; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); background: #fff; }
+.ba-img { display: block; inline-size: 100%; block-size: auto; user-select: none; }
+.ba-overlay { position: absolute; inset: 0; }
+.ba-divider { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent-primary); pointer-events: none; }
+.ba-tag { position: absolute; top: 0.5rem; padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: rgba(15, 23, 42, 0.82); color: #fff; }
+.ba-tag--left { left: 0.5rem; }
+.ba-tag--right { right: 0.5rem; }
+.ba-range { inline-size: 100%; margin-block-start: 0.75rem; }
+.workspace-layout--simple { grid-template-columns: 1fr; }

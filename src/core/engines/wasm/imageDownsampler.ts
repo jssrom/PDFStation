@@ -17,8 +17,8 @@ async function reencodeJpegBytes(
   }
 
   const copy = new Uint8Array(rawBytes.byteLength);
-copy.set(rawBytes);
-const blob = new Blob([copy.buffer], { type: 'image/jpeg' });
+  copy.set(rawBytes);
+  const blob = new Blob([copy.buffer], { type: 'image/jpeg' });
   const bitmap = await createImageBitmap(blob);
 
   try {

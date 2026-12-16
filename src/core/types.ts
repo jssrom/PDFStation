@@ -151,7 +151,14 @@ export type ToolOperation =
 
 export interface OutputArtifact {
   readonly fileName: string;
-  readonly mimeType: 'application/pdf' | 'application/zip' | 'image/png' | 'image/jpeg';
+  readonly mimeType:
+    | 'application/pdf'
+    | 'application/zip'
+    | 'image/png'
+    | 'image/jpeg'
+    | 'text/plain'
+    | 'text/markdown'
+    | 'text/csv';
   readonly byteLength: number;
   readonly buffer: ArrayBuffer;
 }
@@ -167,10 +174,36 @@ export interface CompressionReport {
 
 export interface OperationResult {
   readonly jobId: JobId;
-  readonly tool: ToolOperation['tool'] | 'encrypt' | 'unlock' | 'watermark-and-number';
+  readonly tool: string;
   readonly artifacts: readonly OutputArtifact[];
   readonly durationMs: number;
   readonly compressionReport?: CompressionReport;
+  readonly extractedText?: string;
+  readonly removedPages?: readonly number[];
+  readonly strippedLinksCount?: number;
+  readonly preflightSummary?: {
+    readonly pageCount: number;
+    readonly uniquePageSizes: readonly string[];
+    readonly lowDpiImageCount: number;
+    readonly unembeddedFontCount: number;
+    readonly readyForPrint: boolean;
+    readonly issues: readonly {
+      readonly severity: 'pass' | 'warn' | 'fail';
+      readonly code: string;
+      readonly message: string;
+      readonly details?: string;
+    }[];
+  };
+  readonly diffSummary?: {
+    readonly docAPages: number;
+    readonly docBPages: number;
+    readonly changedPageCount: number;
+    readonly pages: readonly {
+      readonly pageNumber: number;
+      readonly diffPercent: number;
+      readonly status: 'identical' | 'changed' | 'added' | 'removed';
+    }[];
+  };
 }
 
 export type PdfToolboxErrorCode =

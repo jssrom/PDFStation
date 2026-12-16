@@ -1,9 +1,9 @@
 {
   "name": "pdftoolbox-wasm",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "private": false,
   "type": "module",
-  "description": "Zero-backend, local-first PDF processing platform powered by WebAssembly and Web Workers.",
+  "description": "Zero-backend, local-first PDF & Campus Study platform powered by WebAssembly and Web Workers.",
   "keywords": [
     "pdf",
     "wasm",
@@ -14,6 +14,8 @@
     "pwa",
     "rtl",
     "arabic",
+    "student",
+    "ocr",
     "tauri"
   ],
   "license": "MIT",
@@ -40,7 +42,8 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tesseract.js": "^5.1.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.18.0",
