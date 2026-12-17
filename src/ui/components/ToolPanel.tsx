@@ -12,6 +12,7 @@ import { useI18n } from '@i18n/I18nProvider';
 import { CampusToolPanels, type CampusOptionsState } from './CampusToolPanels';
 import { EverydayToolPanels, type EverydayOptionsState } from './EverydayToolPanels';
 import { Stage5ToolPanels, type Stage5OptionsState } from './Stage5ToolPanels';
+import { BayanArabicStudio } from './BayanArabicStudio';
 import { TeacherToolPanels, type Stage6OptionsState } from './TeacherToolPanels';
 import { VirtualizedThumbnailGrid } from './VirtualizedThumbnailGrid';
 
@@ -61,6 +62,7 @@ export interface ToolPanelProps {
   readonly onSelectDocId: (id: string) => void;
   readonly showDocSelector: boolean;
   readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
+  readonly activeDocName: string | null;
   readonly isPinned: boolean;
   readonly onTogglePin: () => void;
   readonly options: ToolOptionsState;
@@ -184,6 +186,16 @@ export function ToolPanel(props: ToolPanelProps) {
   };
 
   const renderBody = () => {
+    if (activeTool === 'bayan-arabic-studio') {
+      return (
+        <BayanArabicStudio
+          hasActivePdf={props.hasDocs}
+          activePdfName={props.activeDocName}
+          loadActivePdfBuffer={props.loadActivePdfBuffer}
+        />
+      );
+    }
+
     if (STAGE6_TOOLS.has(activeTool)) {
       return (
         <TeacherToolPanels

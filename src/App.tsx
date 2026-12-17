@@ -733,7 +733,7 @@ export function App() {
 
   const executeTool = useCallback(
     async (wipeMetadata = false) => {
-      if (activeTool === 'desktop-batch') return;
+      if (activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio') return;
       if (unacknowledgedSignedDocs.length > 0) {
         setErrorMsg(isAr ? 'يرجى تأكيد تنبيه التوقيع الرقمي أولاً.' : 'Please acknowledge the digital signature notice first.');
         return;
@@ -1318,7 +1318,8 @@ export function App() {
           { id: 'edit-bookmarks', ar: 'محرر الفهرس (TOC)', en: 'Bookmarks Editor', keywords: 'toc bookmarks فهرس' },
           { id: 'mixed-numbering', ar: 'ترقيم أكاديمي مختلط', en: 'Mixed Numbering', keywords: 'roman abjad ترقيم' },
           { id: 'sign-handwritten', ar: 'توقيع يدوي + تاريخ', en: 'Handwritten Sign', keywords: 'sign draw توقيع' },
-          { id: 'arabic-text-fixer', ar: 'إصلاح النص العربي', en: 'Arabic Text Fixer', keywords: 'arabic rtl text عربي' },
+          { id: 'bayan-arabic-studio', ar: 'استوديو BayanPDF العربي (إصلاح + تصدير RTL)', en: 'BayanPDF Arabic Studio (Repair + RTL Export)', keywords: 'bayan arabic rtl repair markdown vector بيان عربي إصلاح' },
+          { id: 'arabic-text-fixer', ar: 'إصلاح النص العربي (تصدير مباشر)', en: 'Arabic Text Fixer (Batch File)', keywords: 'arabic rtl text عربي' },
         ],
       },
       {
@@ -1394,7 +1395,7 @@ export function App() {
     activeTool === 'desktop-batch' || activeTool === 'camera-scanner' || activeTool === 'markdown-to-pdf' || activeTool === 'id-card-merge' || activeTool === 'receipts-binder' || activeTool === 'bubble-answer-sheet' || activeTool === 'signin-sheet-generator';
 
   const canRunPrimaryAction = (() => {
-    if (activeJobId !== null || activeTool === 'desktop-batch') return false;
+    if (activeJobId !== null || activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio') return false;
     if (unacknowledgedSignedDocs.length > 0) return false;
     if (activeTool === 'images-to-pdf') return images.length > 0;
     if (activeTool === 'camera-scanner') return scannerFrames.length > 0;
@@ -1691,6 +1692,7 @@ export function App() {
               onSelectDocId={(id) => { setSelectedDocId(asDocumentId(id)); }}
               showDocSelector={showDocSelector}
               loadActivePdfBuffer={loadActivePdfBuffer}
+              activeDocName={targetDoc?.report.fileName ?? null}
               isPinned={prefs.pinnedTools.includes(activeTool)}
               onTogglePin={() => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, activeTool) })); }}
               options={options}
@@ -1776,7 +1778,7 @@ export function App() {
               activeDocPageCount={targetDoc?.report.pageCount ?? 0}
             />
 
-            {activeTool !== 'desktop-batch' && (
+            {activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && (
               <div className="actions-row sticky-action-bar">
                 <button type="button" className="btn btn--primary" disabled={!canRunPrimaryAction} onClick={() => { void executeTool(false); }}>{dict.actions.process}</button>
                 {activeJobId !== null && <button type="button" className="btn" onClick={() => { pdfWorkerPool.cancel(activeJobId); }}>{dict.actions.cancel}</button>}

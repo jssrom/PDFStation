@@ -1,37 +1,116 @@
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
-import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
-import { reverseGraphemeClusters } from '../../utils/securityUtils';
+import { openLocalPdfJsDocument, type PdfJsTextItem } from '../../rendering/pdfjsLoader';
+import {
+  DEFAULT_ARABIC_REPAIR_OPTIONS,
+  runArabicRepairPipeline,
+  type ArabicRepairOptions,
+} from '../bayan/arabicRepairPipeline';
+import { parseRangeExpression } from '../structural/pageRangeParser';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
-const ARABIC_LETTER_REGEX = /[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
-const MIRROR_BRACKETS: Readonly<Record<string, string>> = {
-  '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '«': '»', '»': '«',
-};
+/**
+ * Reconstructs visual lines from PDF.js text items using vertical Y-coordinate clustering
+ * instead of trusting raw PDF stream chunk order.
+ */
+export function reconstructLinesByCoordinates(
+  items: readonly PdfJsTextItem[],
+  rowTolerancePt = 3.5,
+): string {
+  interface PositionedFragment {
+    readonly x: number;
+    readonly y: number;
+    readonly str: string;
+  }
 
-export function normalizeArabicExtractedText(raw: string, reverseVisualRtlRuns: boolean): string {
-  const normalized = raw
-    .normalize('NFKC')
-    .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
-    .replace(/\u0640+/g, '');
+  const fragments: PositionedFragment[] = [];
+  for (const item of items) {
+    if (typeof item.str !== 'string' || item.str.length === 0) continue;
+    const tr = item.transform;
+    fragments.push({
+      x: tr?.[4] ?? 0,
+      y: tr?.[5] ?? 0,
+      str: item.str,
+    });
+  }
+  if (fragments.length === 0) return '';
 
-  if (!reverseVisualRtlRuns) return normalized;
-  return normalized
-    .split('\n')
-    .map((line) => fixVisuallyReversedArabicLine(line))
+  // Sort top-to-bottom by Y, then left-to-right by X
+  fragments.sort((a, b) => (Math.abs(a.y - b.y) > rowTolerancePt ? b.y - a.y : a.x - b.x));
+
+  const rows: PositionedFragment[][] = [];
+  for (const frag of fragments) {
+    const lastRow = rows.at(-1);
+    const anchor = lastRow?.[0];
+    if (lastRow !== undefined && anchor !== undefined && Math.abs(anchor.y - frag.y) <= rowTolerancePt) {
+      lastRow.push(frag);
+    } else {
+      rows.push([frag]);
+    }
+  }
+
+  return rows
+    .map((row) => {
+      row.sort((a, b) => a.x - b.x);
+      return row.map((f) => f.str).join(' ').replace(/ {2,}/g, ' ').trim();
+    })
+    .filter((line) => line.length > 0)
     .join('\n');
 }
 
-function fixVisuallyReversedArabicLine(line: string): string {
-  if (!ARABIC_LETTER_REGEX.test(line)) return line;
-  const tokens = line.match(/[\u0600-\u065F\u066A-\u06FF\s،؛؟]+|[\u0660-\u0669]+|[^\u0600-\u06FF\s،؛؟]+/g);
-  if (tokens === null) return line;
-  const fixedTokens = tokens.map((token) => {
-    if (!ARABIC_LETTER_REGEX.test(token)) return MIRROR_BRACKETS[token] ?? token;
-    return reverseGraphemeClusters(token);
+/**
+ * Backward-compatible helper used by existing unit tests and quick-fix callers.
+ */
+export function normalizeArabicExtractedText(raw: string, reverseVisualRtlRuns: boolean): string {
+  const res = runArabicRepairPipeline(raw, {
+    ...DEFAULT_ARABIC_REPAIR_OPTIONS,
+    directionMode: reverseVisualRtlRuns ? 'force-reverse' : 'keep-order',
   });
-  return fixedTokens.reverse().join('').replace(/\s{2,}/g, ' ').trim();
+  return res.repairedText;
+}
+
+export async function extractArabicTextFromPdfBuffer(
+  buffer: ArrayBuffer,
+  pageRangeExpr?: string,
+  repairOptions?: ArabicRepairOptions,
+  onProgress?: ProgressCallback,
+): Promise<{ readonly rawText: string; readonly repairedText: string }> {
+  onProgress?.(10, 'loading-text-extractor');
+  const doc = await openLocalPdfJsDocument(new Uint8Array(buffer));
+
+  let targetIndices: number[];
+  if (pageRangeExpr !== undefined && pageRangeExpr.trim().length > 0) {
+    const groups = parseRangeExpression(pageRangeExpr, doc.numPages);
+    const flat = groups.flat();
+    targetIndices = flat.length > 0 ? flat : Array.from({ length: doc.numPages }, (_, i) => i);
+  } else {
+    targetIndices = Array.from({ length: doc.numPages }, (_, i) => i);
+  }
+
+  const rawBlocks: string[] = [];
+  try {
+    for (let idx = 0; idx < targetIndices.length; idx += 1) {
+      const pageIndex0 = targetIndices[idx];
+      if (pageIndex0 === undefined) continue;
+      const page = await doc.getPage(pageIndex0 + 1);
+      try {
+        const content = await page.getTextContent();
+        const reconstructed = reconstructLinesByCoordinates(content.items);
+        rawBlocks.push(reconstructed);
+      } finally {
+        page.cleanup();
+      }
+      onProgress?.(15 + Math.round(((idx + 1) / Math.max(1, targetIndices.length)) * 75), 'extracting-lines');
+    }
+  } finally {
+    await doc.destroy();
+  }
+
+  const rawText = rawBlocks.join('\n\n');
+  const repaired = runArabicRepairPipeline(rawText, repairOptions ?? DEFAULT_ARABIC_REPAIR_OPTIONS);
+  onProgress?.(100, 'done');
+  return { rawText, repairedText: repaired.repairedText };
 }
 
 export async function executeArabicTextFixer(
@@ -52,19 +131,16 @@ export async function executeArabicTextFixer(
       const page = await doc.getPage(i + 1);
       try {
         const content = await page.getTextContent();
-        let rawPage = '';
-        for (const item of content.items) {
-          if (typeof item.str === 'string') {
-            rawPage += item.str;
-            rawPage += item.hasEOL === true ? '\n' : ' ';
-          }
-        }
-        const cleaned = normalizeArabicExtractedText(rawPage, op.reverseVisualRtlRuns);
+        const reconstructed = reconstructLinesByCoordinates(content.items);
+        const repaired = runArabicRepairPipeline(reconstructed, {
+          ...DEFAULT_ARABIC_REPAIR_OPTIONS,
+          directionMode: op.reverseVisualRtlRuns ? 'force-reverse' : 'auto',
+        });
         const heading =
           op.outputFormat === 'md'
             ? `## Page ${String(i + 1)}\n\n`
             : `--- Page ${String(i + 1)} ---\n`;
-        pageBlocks.push(`${heading}${cleaned}`);
+        pageBlocks.push(`${heading}${repaired.repairedText}`);
       } finally {
         page.cleanup();
       }

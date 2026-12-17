@@ -21,7 +21,7 @@ export type UnifiedToolOperation =
   | Stage5ToolOperation
   | Stage6ToolOperation;
 
-export type ActiveWorkspaceTool = UnifiedToolOperation['tool'] | 'desktop-batch';
+export type ActiveWorkspaceTool = UnifiedToolOperation['tool'] | 'desktop-batch' | 'bayan-arabic-studio';
 
 export type UnifiedWorkerRequest =
   | {

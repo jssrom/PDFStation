@@ -29,6 +29,7 @@ export const TOOL_MICRO_GUIDES: Readonly<Record<ActiveWorkspaceTool, ToolMicroGu
   'edit-bookmarks': { ar: 'أنشئ فهرساً جانبياً قابلاً للنقر لتسهيل التنقل بين فصول البحث أو الكتاب.', en: 'Create clickable sidebar bookmarks for chapters and sections.' },
   'mixed-numbering': { ar: 'استثنِ الغلاف، ورقّم التمهيد (أ، ب، ج أو i, ii) ثم ابدأ الترقيم العادي من الفصل الأول.', en: 'Skip the cover, use Roman/Abjad for front matter, then 1, 2, 3.' },
   'sign-handwritten': { ar: 'ارسم توقيعك بيدك أو ارفع صورته وضعه على النموذج مع تاريخ اليوم.', en: 'Draw or upload your handwritten signature and stamp it with today’s date.' },
+  'bayan-arabic-studio': { ar: 'استوديو BayanPDF المتكامل: إصلاح ذكي من 5 مراحل للنص العربي المعكوس والمفكك مع مقارنة فورية، وجسر مباشر إلى محرر RTL Markdown لتصدير PDF متجه عالي الدقة دون قص التشكيل.', en: 'Complete BayanPDF Arabic Studio: 5-stage heuristic Arabic PDF text repair with live diff & diagnostics, bridged directly into a native RTL Markdown -> crisp vector A4 PDF studio.' },
   'arabic-text-fixer': { ar: 'استخرج النص العربي من PDF وأصلح تلقائياً مشكلة الحروف المقطّعة أو المعكوسة.', en: 'Extract Arabic PDF text and repair disconnected or reversed letters.' },
   'offline-ocr': { ar: 'حوّل الملفات المصوّرة بالكاميرا إلى PDF قابل للبحث والنسخ محلياً.', en: 'Convert scanned image PDFs into searchable text locally via WASM.' },
   'camera-scanner': { ar: 'صوّر السبورة أو الدفتر بكاميرا جهازك وحسّن وضوحها كأنها مسح ضوئي.', en: 'Capture whiteboard or notebook photos and enhance contrast into PDF.' },
