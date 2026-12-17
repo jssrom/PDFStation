@@ -27,7 +27,7 @@ jobs:
           node-version: '20'
 
       - name: Install dependencies
-        run: npm install
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
       - name: Production Dependency Audit (Informational)
         run: npm audit --omit=dev --audit-level=high || true
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npm install
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - run: npm run test:unit
 
   e2e-tests:
@@ -91,7 +91,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npm install
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - run: npm run build
       - name: Install Playwright Browsers (Chromium & WebKit)
         run: npx playwright install --with-deps chromium webkit

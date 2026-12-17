@@ -25,11 +25,12 @@ const INTENT_CARDS: readonly IntentCardSpec[] = [
 export interface IntentHomeProps {
   readonly activeTool: ActiveWorkspaceTool;
   readonly onSelectTool: (tool: ActiveWorkspaceTool) => void;
+  readonly totalToolsCount: number;
   readonly onSwitchToAdvanced: () => void;
 }
 
-export function IntentHome({ activeTool, onSelectTool, onSwitchToAdvanced }: IntentHomeProps) {
-  const { locale } = useI18n();
+export function IntentHome({ activeTool, totalToolsCount, onSelectTool, onSwitchToAdvanced }: IntentHomeProps) {
+  const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
 
   return (
@@ -45,7 +46,7 @@ export function IntentHome({ activeTool, onSelectTool, onSwitchToAdvanced }: Int
         </div>
         <button type="button" className="btn btn--sm" onClick={onSwitchToAdvanced}>
           <Icon name="sliders" size={16} />
-          <span>{isAr ? 'المزيد من الأدوات (46 أداة)' : 'More Tools (46)'}</span>
+          <span>{dict.workspace.moreToolsLabel} ({String(totalToolsCount)})</span>
         </button>
       </div>
 

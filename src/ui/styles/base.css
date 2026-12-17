@@ -1,0 +1,20 @@
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  :lang(ar) body,
+  html[lang='ar'] body {
+    line-height: 1.68;
+    font-size: 1.01rem;
+  }
+  canvas {
+    direction: ltr;
+  }
+}

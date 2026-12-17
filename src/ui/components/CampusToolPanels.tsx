@@ -17,6 +17,7 @@ import type {
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { CameraScannerPanel } from './CameraScannerPanel';
+import { SegmentedControl } from './SegmentedControl';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SignaturePad } from './SignaturePad';
 
@@ -65,6 +66,7 @@ export interface CampusOptionsState {
   readonly arabicOutputFormat: 'txt' | 'md';
   readonly ocrLanguage: OcrLanguage;
   readonly ocrDpi: 150 | 200;
+  readonly ocrAllowDownload: boolean;
   readonly scannerFilter: ScannerFilter;
   readonly scannerCropInset: number;
   readonly scannerPaperSize: PaperSize;
@@ -320,10 +322,10 @@ export function CampusToolPanels({
     return (
       <div className="tool-panel form-grid">
         <label className="field"><span>{isAr ? 'الاتجاه' : 'Direction'}</span><select className="select-input" value={campus.coverDirection} onChange={(e) => { onChange('coverDirection', e.target.value as 'rtl' | 'ltr'); }}><option value="rtl">RTL</option><option value="ltr">LTR</option></select></label>
-        <label className="field"><span>{isAr ? 'الجامعة' : 'University'}</span><input type="text" className="text-input" value={campus.coverUniversity} onChange={(e) => { onChange('coverUniversity', e.target.value); }} /></label>
-        <label className="field"><span>{isAr ? 'القسم' : 'Department'}</span><input type="text" className="text-input" value={campus.coverDepartment} onChange={(e) => { onChange('coverDepartment', e.target.value); }} /></label>
-        <label className="field"><span>{isAr ? 'المادة' : 'Course'}</span><input type="text" className="text-input" value={campus.coverCourse} onChange={(e) => { onChange('coverCourse', e.target.value); }} /></label>
-        <label className="field"><span>{isAr ? 'العنوان' : 'Title'}</span><input type="text" className="text-input" value={campus.coverTitle} onChange={(e) => { onChange('coverTitle', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'الجامعة' : 'University'}</span><input type="text" className="text-input" value={campus.coverUniversity} placeholder={isAr ? 'اسم الجامعة' : 'University Name'} onChange={(e) => { onChange('coverUniversity', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'القسم' : 'Department'}</span><input type="text" className="text-input" value={campus.coverDepartment} placeholder={isAr ? 'الكلية أو القسم' : 'Department'} onChange={(e) => { onChange('coverDepartment', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'المادة' : 'Course'}</span><input type="text" className="text-input" value={campus.coverCourse} placeholder={isAr ? 'اسم المقرر (اختياري)' : 'Course (Optional)'} onChange={(e) => { onChange('coverCourse', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'العنوان' : 'Title'}</span><input type="text" className="text-input" value={campus.coverTitle} placeholder={isAr ? 'عنوان البحث أو الواجب' : 'Assignment / Report Title'} onChange={(e) => { onChange('coverTitle', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'الطالب' : 'Student'}</span><input type="text" className="text-input" value={campus.coverStudentName} onChange={(e) => { onChange('coverStudentName', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'الرقم الجامعي' : 'Student ID'}</span><input type="text" className="text-input" value={campus.coverStudentId} onChange={(e) => { onChange('coverStudentId', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'المشرف' : 'Instructor'}</span><input type="text" className="text-input" value={campus.coverInstructor} onChange={(e) => { onChange('coverInstructor', e.target.value); }} /></label>
@@ -392,9 +394,37 @@ export function CampusToolPanels({
 
   if (activeTool === 'offline-ocr') {
     return (
-      <div className="tool-panel form-grid">
-        <label className="field"><span>{isAr ? 'اللغة' : 'Language'}</span><select className="select-input" value={campus.ocrLanguage} onChange={(e) => { onChange('ocrLanguage', e.target.value as OcrLanguage); }}><option value="ara+eng">العربية + English</option><option value="ara">العربية</option><option value="eng">English</option></select></label>
-        <label className="field"><span>DPI</span><select className="select-input" value={campus.ocrDpi} onChange={(e) => { onChange('ocrDpi', Number(e.target.value) as 150 | 200); }}><option value={150}>150 DPI</option><option value={200}>200 DPI</option></select></label>
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'اللغة' : 'Language'}
+            value={campus.ocrLanguage}
+            onChange={(val) => { onChange('ocrLanguage', val); }}
+            options={[
+              { value: 'ara+eng' as OcrLanguage, label: 'العربية + EN' },
+              { value: 'ara' as OcrLanguage, label: 'العربية' },
+              { value: 'eng' as OcrLanguage, label: 'English' },
+            ]}
+          />
+          <SegmentedControl
+            label="DPI"
+            value={campus.ocrDpi}
+            onChange={(val) => { onChange('ocrDpi', val); }}
+            options={[
+              { value: 150 as const, label: '150 DPI' },
+              { value: 200 as const, label: '200 DPI' },
+            ]}
+          />
+          <label className="field"><span>{isAr ? 'خط عربي لطبقة البحث العربية (اختياري)' : 'Arabic Font for Searchable Arabic Layer (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.ocrAllowDownload} onChange={(e) => { onChange('ocrAllowDownload', e.target.checked); }} />
+          <span>
+            {isAr
+              ? 'تنزيل وحفظ حزمة OCR لمرة واحدة (~12 MB) في المتصفح (يعمل بدون إنترنت بعد التنزيل)'
+              : 'Allow one-time download & local cache of OCR language pack (~12 MB) — works offline afterward'}
+          </span>
+        </label>
       </div>
     );
   }
@@ -491,7 +521,7 @@ export function CampusToolPanels({
             <label key={key} className="field"><span>{label}</span><input type="number" min={0} max={80} className="text-input" value={campus[key]} onChange={(e) => { onChange(key, Math.max(0, Number(e.target.value) || 0)); }} /></label>
           ))}
         </div>
-        <label className="checkbox-label"><input type="checkbox" checked={campus.stripWhiteout} onChange={(e) => { onChange('stripWhiteout', e.target.checked); }} /><span>{isAr ? 'تغطية بيضاء بصرية فقط (النص يبقى قابلاً للنسخ — استخدم القص أو الطمس الحقيقي لإزالته)' : 'Visual whiteout only (underlying text stays searchable — use Crop or True Redaction to remove text)'}</span></label>
+        <label className="checkbox-label"><input type="checkbox" checked={campus.stripWhiteout} onChange={(e) => { onChange('stripWhiteout', e.target.checked); }} /><span>{isAr ? 'تغطية بيضاء بصرية للحفاظ على A4 (ملاحظة: كل من القص والتغطية يخفيان النص بصرياً فقط؛ لإزالة النص السري نهائياً استخدم أداة الطمس الحقيقي)' : 'Visual whiteout to keep A4 size (Note: both Crop and Whiteout only hide text visually — use True Redaction to permanently remove sensitive text)'}</span></label>
       </div>
     );
   }

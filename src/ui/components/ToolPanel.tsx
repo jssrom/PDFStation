@@ -11,8 +11,10 @@ import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
 import { useI18n } from '@i18n/I18nProvider';
 import { CampusToolPanels, type CampusOptionsState } from './CampusToolPanels';
 import { EverydayToolPanels, type EverydayOptionsState } from './EverydayToolPanels';
-import { Stage5ToolPanels, type Stage5OptionsState } from './Stage5ToolPanels';
+import { StudentToolPanels, type Stage5OptionsState } from './StudentToolPanels';
+import { UnifiedToolFrame } from './UnifiedToolFrame';
 import { BayanArabicStudio } from './BayanArabicStudio';
+import { DesignerToolPanels, type DesignerOptionsState } from './DesignerToolPanels';
 import { TeacherToolPanels, type Stage6OptionsState } from './TeacherToolPanels';
 import { VirtualizedThumbnailGrid } from './VirtualizedThumbnailGrid';
 
@@ -75,6 +77,8 @@ export interface ToolPanelProps {
   readonly onStage5Change: <K extends keyof Stage5OptionsState>(key: K, value: Stage5OptionsState[K]) => void;
   readonly stage6: Stage6OptionsState;
   readonly onStage6Change: <K extends keyof Stage6OptionsState>(key: K, value: Stage6OptionsState[K]) => void;
+  readonly designer: DesignerOptionsState;
+  readonly onDesignerChange: <K extends keyof DesignerOptionsState>(key: K, value: DesignerOptionsState[K]) => void;
   readonly onSelectIdFront: (file: File) => void;
   readonly onSelectIdBack: (file: File) => void;
   readonly receipts: readonly ReceiptEntryInput[];
@@ -116,9 +120,20 @@ export interface ToolPanelProps {
   readonly busy: boolean;
   readonly hasDocs: boolean;
   readonly totalDocsCount: number;
+  readonly loadedDocsMeta: readonly { readonly id: string; readonly fileName: string }[];
+  readonly onSwitchToolMode: (tool: ActiveWorkspaceTool) => void;
   readonly activeDocSizeBytes: number;
   readonly activeDocPageCount: number;
 }
+
+const DESIGNER_TOOLS = new Set<ActiveWorkspaceTool>([
+  'bleed-crop-marks',
+  'color-preflight',
+  'font-inspector',
+  'export-svg-png',
+  'step-and-repeat',
+  'extract-palette',
+]);
 
 const STAGE6_TOOLS = new Set<ActiveWorkspaceTool>([
   'exam-builder',
@@ -130,6 +145,9 @@ const STAGE6_TOOLS = new Set<ActiveWorkspaceTool>([
   'per-page-qr',
   'signin-sheet-generator',
   'split-submissions',
+  'anonymous-marking',
+  'practice-paper',
+  'exam-room-labels',
 ]);
 
 const STAGE5_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -139,6 +157,9 @@ const STAGE5_TOOLS = new Set<ActiveWorkspaceTool>([
   'highlights-to-notes',
   'lms-submission-check',
   'thesis-wizard',
+  'bibtex-references',
+  'chapter-word-count',
+  'highlights-to-quiz',
 ]);
 
 const EVERYDAY_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -152,6 +173,10 @@ const EVERYDAY_TOOLS = new Set<ActiveWorkspaceTool>([
   'grayscale-pdf',
   'booklet-maker',
   'strip-hyperlinks',
+  'split-by-size',
+  'repair-pdf',
+  'auto-straighten',
+  'fix-typo',
 ]);
 
 const CORE_AND_PRO_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -196,6 +221,16 @@ export function ToolPanel(props: ToolPanelProps) {
       );
     }
 
+    if (DESIGNER_TOOLS.has(activeTool)) {
+      return (
+        <DesignerToolPanels
+          activeTool={activeTool}
+          designer={props.designer}
+          onChange={props.onDesignerChange}
+        />
+      );
+    }
+
     if (STAGE6_TOOLS.has(activeTool)) {
       return (
         <TeacherToolPanels
@@ -212,13 +247,14 @@ export function ToolPanel(props: ToolPanelProps) {
 
     if (STAGE5_TOOLS.has(activeTool)) {
       return (
-        <Stage5ToolPanels
+        <StudentToolPanels
           activeTool={activeTool}
           stage5={props.stage5}
           onChange={props.onStage5Change}
           arabicFontName={options.arabicFontName}
           onSelectArabicFont={props.onSelectArabicFont}
           totalDocsCount={props.totalDocsCount}
+          loadedDocsMeta={props.loadedDocsMeta}
         />
       );
     }
@@ -516,16 +552,21 @@ export function ToolPanel(props: ToolPanelProps) {
   };
 
   return (
-    <div>
-      <div className="active-tool-header">
-        <h2 className="active-tool-title">{props.activeToolTitle}</h2>
+    <UnifiedToolFrame
+      activeTool={activeTool}
+      onSwitchToolMode={props.onSwitchToolMode}
+      activeDocName={props.activeDocName}
+      totalDocsCount={props.totalDocsCount}
+      isDesktopRuntime={props.isDesktopRuntime}
+    >
+      <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
+        <div className="micro-guide-bar" style={{ flex: 1 }}>
+          <button type="button" className="icon-btn" aria-label="Toggle help guide" onClick={() => { setShowGuide((s) => !s); }}>?</button>
+          {showGuide && <span className="micro-guide-text">{isAr ? guide.ar : guide.en}</span>}
+        </div>
         <button type="button" className="btn btn--sm" onClick={onTogglePin} title={isAr ? 'تثبيت في المفضلة' : 'Pin to Favorites'}>
           {isPinned ? '★' : '☆'} {isAr ? (isPinned ? 'مثبّت' : 'تثبيت') : isPinned ? 'Pinned' : 'Pin'}
         </button>
-      </div>
-      <div className="micro-guide-bar">
-        <button type="button" className="icon-btn" aria-label="Toggle help guide" onClick={() => { setShowGuide((s) => !s); }}>?</button>
-        {showGuide && <span className="micro-guide-text">{isAr ? guide.ar : guide.en}</span>}
       </div>
       {props.showDocSelector && props.availableDocs.length > 1 && (
         <label className="field" style={{ marginBlockStart: '0.75rem', maxInlineSize: '360px' }}>
@@ -543,6 +584,6 @@ export function ToolPanel(props: ToolPanelProps) {
         </p>
       )}
       {renderBody()}
-    </div>
+    </UnifiedToolFrame>
   );
 }

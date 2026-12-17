@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { DocumentId, PdfInspectionReport } from '@core/types';
 import { useI18n } from '@i18n/I18nProvider';
 
@@ -7,6 +8,8 @@ export interface InspectionAlertsProps {
   readonly onToggleAcknowledgeSigned: (docId: DocumentId, confirmed: boolean) => void;
   readonly onJumpToFlatten: () => void;
   readonly onJumpToUnlock: () => void;
+  readonly onQuickRepairDamaged?: (docId: DocumentId) => void;
+  readonly onSessionUnlock?: (docId: DocumentId, password: string) => Promise<void>;
 }
 
 export function InspectionAlerts({
@@ -15,9 +18,13 @@ export function InspectionAlerts({
   onToggleAcknowledgeSigned,
   onJumpToFlatten,
   onJumpToUnlock,
+  onQuickRepairDamaged,
+  onSessionUnlock,
 }: InspectionAlertsProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
+  const [sessionPwById, setSessionPwById] = useState<Readonly<Record<string, string>>>({});
+  const [unlockingDocId, setUnlockingDocId] = useState<string | null>(null);
 
   const signedReports = reports.filter((r) => r.hasDigitalSignature);
   const scriptReports = reports.filter((r) => r.hasEmbeddedScripts);
@@ -41,7 +48,7 @@ export function InspectionAlerts({
         <div key={`sig-${r.documentId}`} className="alert-banner alert-banner--warn" role="alert">
           <div className="alert-content">
             <strong>
-              {dict.warnings.digitalSignatureTitle} — <code>{r.fileName}</code>
+              {dict.warnings.digitalSignatureTitle} — <bdi><code>{r.fileName}</code></bdi>
             </strong>
             <p className="alert-body">{dict.warnings.digitalSignatureBody}</p>
             <label className="checkbox-label">
@@ -77,30 +84,62 @@ export function InspectionAlerts({
         </div>
       )}
 
-      {encryptedReports.length > 0 && (
-        <div className="alert-banner alert-banner--warn" role="alert">
+      {encryptedReports.map((r) => (
+        <div key={`enc-${r.documentId}`} className="alert-banner alert-banner--warn" role="alert">
           <div className="alert-content">
             <strong>
-              {dict.warnings.encryptedTitle} ({encryptedReports.map((r) => r.fileName).join(', ')})
+              {dict.warnings.encryptedTitle} — <bdi><code>{r.fileName}</code></bdi>
             </strong>
             <p className="alert-body">{dict.warnings.encryptedBody}</p>
+            {onSessionUnlock !== undefined && (
+              <div className="actions-row" style={{ marginBlockStart: '0.45rem' }}>
+                <input
+                  type="password"
+                  className="text-input"
+                  style={{ maxInlineSize: '230px' }}
+                  placeholder={isAr ? 'كلمة المرور (تُحفظ للجلسة فقط)' : 'Password (remembered for this tab only)'}
+                  value={sessionPwById[r.documentId] ?? ''}
+                  onChange={(e) => { setSessionPwById((prev) => ({ ...prev, [r.documentId]: e.target.value })); }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--sm btn--primary"
+                  disabled={unlockingDocId === r.documentId || (sessionPwById[r.documentId] ?? '').length === 0}
+                  onClick={() => {
+                    const pw = sessionPwById[r.documentId] ?? '';
+                    setUnlockingDocId(r.documentId);
+                    void onSessionUnlock(r.documentId, pw).finally(() => {
+                      setUnlockingDocId(null);
+                      setSessionPwById((prev) => ({ ...prev, [r.documentId]: '' }));
+                    });
+                  }}
+                >
+                  {unlockingDocId === r.documentId ? '...' : isAr ? 'فتح للجلسة الحالية' : 'Unlock Once for Session'}
+                </button>
+                <button type="button" className="btn btn--sm" onClick={onJumpToUnlock}>
+                  {isAr ? 'أداة إزالة كلمة المرور' : 'Unlock Tool'}
+                </button>
+              </div>
+            )}
           </div>
-          <button type="button" className="btn btn--sm" onClick={onJumpToUnlock}>
-            {isAr ? 'فك القفل (AES-256)' : 'Unlock PDF'}
-          </button>
         </div>
-      )}
+      ))}
 
-      {corruptedReports.length > 0 && (
-        <div className="alert-banner alert-banner--warn" role="alert">
+      {corruptedReports.map((r) => (
+        <div key={`corr-${r.documentId}`} className="alert-banner alert-banner--warn" role="alert">
           <div className="alert-content">
             <strong>
-              {dict.warnings.corruptedTitle} ({corruptedReports.map((r) => r.fileName).join(', ')})
+              {dict.warnings.corruptedTitle} — <bdi><code>{r.fileName}</code></bdi>
             </strong>
             <p className="alert-body">{dict.warnings.corruptedBody}</p>
           </div>
+          {onQuickRepairDamaged !== undefined && (
+            <button type="button" className="btn btn--sm btn--primary" onClick={() => { onQuickRepairDamaged(r.documentId); }}>
+              🔧 {isAr ? 'إصلاح الملف بـ MuPDF' : 'Repair Damaged PDF'}
+            </button>
+          )}
         </div>
-      )}
+      ))}
 
       {largeReports.length > 0 && (
         <div className="alert-banner alert-banner--info" role="status">

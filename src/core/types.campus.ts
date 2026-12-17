@@ -56,7 +56,14 @@ export interface PreflightIssue {
     | 'IMAGES_PRINT_READY'
     | 'UNEMBEDDED_FONTS'
     | 'FONTS_OK'
-    | 'ENCRYPTED_OR_SIGNED';
+    | 'ENCRYPTED_OR_SIGNED'
+    | 'FILE_SIZE_OK'
+    | 'FILE_TOO_LARGE'
+    | 'FILENAME_SAFE'
+    | 'FILENAME_WARN'
+    | 'PDFA_DETECTED'
+    | 'PDFA_MISSING'
+    | 'PAGE_NOT_A4';
   readonly message: string;
   readonly details?: string;
 }

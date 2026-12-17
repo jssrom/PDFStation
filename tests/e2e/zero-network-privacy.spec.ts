@@ -135,4 +135,23 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
 
     expect(externalOrUploadRequests).toEqual([]);
   });
+
+  test('Critical 5: works offline after initial load and processes a PDF without network', async ({ page, context }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('privacy-badge')).toBeVisible();
+
+    await context.setOffline(true);
+    const samplePdf = await createMinimalPdfBytes(2);
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles({
+      name: 'offline-test.pdf',
+      mimeType: 'application/pdf',
+      buffer: samplePdf,
+    });
+
+    await expect(page.getByText('offline-test.pdf')).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: /بدء المعالجة|Start Processing/i }).click();
+    await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 20_000 });
+    await context.setOffline(false);
+  });
 });

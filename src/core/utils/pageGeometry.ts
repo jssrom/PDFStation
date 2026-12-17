@@ -37,7 +37,12 @@ export function getVisualPageGeometry(page: PDFPage): VisualPageGeometry {
 /**
  * Converts a point in visual screen space (vx from left, vy from bottom, both in points)
  * into unrotated PDF page coordinate space accounting for CropBox origin and /Rotate.
- * Also returns the matching rotation so text/stamps/images appear upright on rotated pages!
+ *
+ * Verified for all 4 PDF clockwise rotations:
+ * - 0°:   (boxX + vx,        boxY + vy)
+ * - 90°:  (boxX + boxW - vy, boxY + vx)         [visual bottom-left -> unrotated bottom-right]
+ * - 180°: (boxX + boxW - vx, boxY + boxH - vy)  [visual bottom-left -> unrotated top-right]
+ * - 270°: (boxX + vy,        boxY + boxH - vx)  [visual bottom-left -> unrotated top-left]
  */
 export function visualToPdfCoords(
   geom: VisualPageGeometry,
@@ -46,13 +51,13 @@ export function visualToPdfCoords(
   extraAngleDeg = 0,
 ): PdfDrawTransform {
   const rot = geom.rotation;
-  const finalRotate = degrees((rot + extraAngleDeg) % 360);
+  const normalizedAngle = (((rot + extraAngleDeg) % 360) + 360) % 360;
+  const finalRotate = degrees(normalizedAngle);
 
   if (rot === 90) {
-    // 90° CW: visual left->right maps to PDF top->bottom; visual bottom->top maps to PDF left->right
     return {
-      x: geom.boxX + vy,
-      y: geom.boxY + geom.boxH - vx,
+      x: geom.boxX + geom.boxW - vy,
+      y: geom.boxY + vx,
       rotate: finalRotate,
     };
   }
@@ -65,8 +70,8 @@ export function visualToPdfCoords(
   }
   if (rot === 270) {
     return {
-      x: geom.boxX + geom.boxW - vy,
-      y: geom.boxY + vx,
+      x: geom.boxX + vy,
+      y: geom.boxY + geom.boxH - vx,
       rotate: finalRotate,
     };
   }
@@ -78,10 +83,6 @@ export function visualToPdfCoords(
   };
 }
 
-/**
- * Resolves logical horizontal alignment ('start' | 'center' | 'end') into visual X
- * respecting document/UI direction (RTL puts 'start' on the right and 'end' on the left).
- */
 export function resolveHorizontalVisualX(
   visualWidth: number,
   itemWidth: number,

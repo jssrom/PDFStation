@@ -3,20 +3,23 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { PageNumberFormat, WatermarkAndNumberingOperation } from '../../types.v2';
+import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
-import { prepareArabicPdfText } from '../../utils/securityUtils';
 
 const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'] as const;
 
-function formatNumber(num: number, format: PageNumberFormat): string {
-  const str = String(num);
-  if (format === 'western') return str;
+function toArabicIndicDigits(value: number): string {
+  const digits = String(value);
   let out = '';
-  for (const ch of str) {
+  for (const ch of digits) {
     const code = ch.charCodeAt(0) - 48;
     out += code >= 0 && code <= 9 ? (ARABIC_INDIC_DIGITS[code] ?? ch) : ch;
   }
   return out;
+}
+
+function formatNumber(value: number, format: PageNumberFormat): string {
+  return format === 'arabic-indic' ? toArabicIndicDigits(value) : String(value);
 }
 
 function toIndependentArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -31,24 +34,17 @@ export async function executeWatermarkAndNumbering(
 ): Promise<readonly OutputArtifact[]> {
   const rawBuffer = sourceBuffers[op.documentId];
   if (rawBuffer === undefined) {
-    throw new PdfToolboxDomainError(
-      'UNKNOWN_PROCESSING_ERROR',
-      `Missing source buffer for document: ${op.documentId}`,
-    );
+    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing source buffer for document: ${op.documentId}`);
+  }
+  if (op.arabicFontBytes.byteLength === 0) {
+    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'A local TTF/OTF Arabic font buffer is required.');
   }
 
   const doc = await PDFDocument.load(new Uint8Array(rawBuffer), { updateMetadata: false });
   doc.registerFontkit(fontkit);
-
   const embeddedFont = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
     subset: false,
-    features: {
-      liga: true,
-      rlig: true,
-      calt: true,
-      mark: true,
-      mkmk: true,
-    },
+    features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
   });
 
   const pages = doc.getPages();
@@ -61,8 +57,7 @@ export async function executeWatermarkAndNumbering(
 
     if (op.watermark !== undefined && op.watermark.text.trim().length > 0) {
       const wm = op.watermark;
-      const shapedWmText = prepareArabicPdfText(wm.text);
-      const textWidth = embeddedFont.widthOfTextAtSize(shapedWmText, wm.fontSize);
+      const textWidth = measureBiDiTextWidth(wm.text, embeddedFont, wm.fontSize);
       const textHeight = embeddedFont.heightAtSize(wm.fontSize);
       const color = rgb(wm.colorRgb[0], wm.colorRgb[1], wm.colorRgb[2]);
 
@@ -72,8 +67,10 @@ export async function executeWatermarkAndNumbering(
 
       if (wm.position === 'diagonal') {
         extraDeg = 45;
-        vx = geom.visualWidth * 0.22;
-        vy = geom.visualHeight * 0.35;
+        // Center the rotated watermark accurately around the page midpoint
+        const rad = (45 * Math.PI) / 180;
+        vx = geom.visualWidth / 2 - (textWidth / 2) * Math.cos(rad) + (textHeight / 2) * Math.sin(rad);
+        vy = geom.visualHeight / 2 - (textWidth / 2) * Math.sin(rad) - (textHeight / 2) * Math.cos(rad);
       } else if (wm.position === 'top-start') {
         vx = 36;
         vy = geom.visualHeight - textHeight - 36;
@@ -83,7 +80,7 @@ export async function executeWatermarkAndNumbering(
       }
 
       const pos = visualToPdfCoords(geom, vx, vy, extraDeg);
-      page.drawText(shapedWmText, {
+      drawBiDiText(page, wm.text, {
         x: pos.x,
         y: pos.y,
         size: wm.fontSize,
@@ -98,11 +95,11 @@ export async function executeWatermarkAndNumbering(
       const pn = op.pageNumbers;
       const currentNum = formatNumber(pn.startAt + i, pn.format);
       const totalNum = formatNumber(pn.startAt + totalPages - 1, pn.format);
-      const label = prepareArabicPdfText(pn.template.replace('{n}', currentNum).replace('{total}', totalNum));
+      const label = pn.template.replace('{n}', currentNum).replace('{total}', totalNum);
 
-      const labelWidth = embeddedFont.widthOfTextAtSize(label, pn.fontSize);
+      const labelWidth = measureBiDiTextWidth(label, embeddedFont, pn.fontSize);
       const numPos = visualToPdfCoords(geom, (geom.visualWidth - labelWidth) / 2, pn.marginBottomPt);
-      page.drawText(label, {
+      drawBiDiText(page, label, {
         x: numPos.x,
         y: numPos.y,
         rotate: numPos.rotate,
@@ -113,13 +110,13 @@ export async function executeWatermarkAndNumbering(
     }
   }
 
-  const savedBytes = await doc.save({ useObjectStreams: true });
+  const outBytes = await doc.save({ useObjectStreams: true });
   return [
     {
       fileName: op.outputFileName,
       mimeType: 'application/pdf',
-      byteLength: savedBytes.byteLength,
-      buffer: toIndependentArrayBuffer(savedBytes),
+      byteLength: outBytes.byteLength,
+      buffer: toIndependentArrayBuffer(outBytes),
     },
   ];
 }

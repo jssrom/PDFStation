@@ -32,8 +32,8 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
         <span className="status-dot" aria-hidden="true" />
         <span>
           {isAr
-            ? `محلي 100% • ${String(guardState.externalRequestCount)} طلبات خارجية`
-            : `100% Local • ${String(guardState.externalRequestCount)} external requests`}
+            ? `محلي 100% • ${String(guardState.externalRequestCount)} طلبات من الصفحة`
+            : `100% Local • ${String(guardState.externalRequestCount)} external page requests`}
         </span>
         {!guardState.isOnline && <span className="badge-pill">{dict.app.offlineActive}</span>}
       </button>
@@ -45,7 +45,7 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
           </h3>
           <dl className="privacy-dl">
             <div className="privacy-dl-row">
-              <dt>{isAr ? 'طلبات خارجية (مقاسة)' : 'External Requests (Live)'}</dt>
+              <dt>{isAr ? 'طلبات الصفحة الخارجية (مقاسة)' : 'External Page Requests (Main Thread)'}</dt>
               <dd className={hasExternal ? 'text-warn' : 'text-safe'}>
                 {guardState.externalRequestCount}
               </dd>
@@ -81,8 +81,8 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
           </dl>
           <p className="field-hint" style={{ marginBlockStart: '0.6rem', fontSize: '0.76rem' }}>
             {isAr
-              ? 'ملاحظة: تقيد سياسة CSP الصفحة الرئيسية، بينما تعمل جميع المحركات محلياً دون خادم خارجي.'
-              : 'Note: Meta CSP enforces zero external calls on the main page; all engines are configured for local same-origin assets only.'}
+              ? 'ملاحظة: عدّاد الأداء يقيس طلبات الصفحة الرئيسية فقط (لا يرصد Web Workers)، بينما تعمل جميع المحركات محلياً دون خادم خارجي.'
+              : 'Note: PerformanceObserver counts requests on this page only (workers are not observable from the main thread); all engines run locally with no backend.'}
           </p>
         </aside>
       )}

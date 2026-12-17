@@ -47,11 +47,13 @@ export interface ResultCardProps {
   readonly canCompareBeforeAfter: boolean;
   readonly onOpenBeforeAfter: (afterBuffer: ArrayBuffer) => void;
   readonly onOpenQuickViewer: (fileName: string, buffer: ArrayBuffer) => void;
-  readonly onContinueWithArtifact: (fileName: string, buffer: ArrayBuffer) => void;
+  readonly onContinueWithArtifact: (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both') => void;
+  readonly onArtifactDownloaded?: (fileName: string) => void;
+  readonly onRepeatOnAnotherFile?: () => void;
   readonly onStartOver: () => void;
 }
 
-export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onContinueWithArtifact, onStartOver }: ResultCardProps) {
+export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver }: ResultCardProps) {
   const [downloadedName, setDownloadedName] = useState<string | null>(null);
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
@@ -93,6 +95,22 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         <h2 className="result-title">✓ {dict.app.readyResultTitle}</h2>
         <span className="meta-chip">{result.durationMs} ms</span>
       </header>
+
+      {result.artifacts.length > 0 && (() => {
+        const first = result.artifacts[0];
+        if (first === undefined) return null;
+        const sizeLabel = formatBytes(first.byteLength);
+        const whatsappReady = first.byteLength <= 16_000_000;
+        const plainSentence =
+          report !== undefined && !report.keptOriginal
+            ? isAr
+              ? `أصبح حجم ملفك الآن ${sizeLabel} (كان ${formatBytes(report.originalBytes)}) — ${whatsappReady ? 'جاهز للإرسال عبر واتساب والبوابات.' : 'تم ضغطه بأقصى درجة ممكنة.'}`
+              : `Your file is now ${sizeLabel} (was ${formatBytes(report.originalBytes)}) — ${whatsappReady ? 'small enough for WhatsApp and portals.' : 'compressed cleanly.'}`
+            : isAr
+              ? `ملفك جاهز بحجم ${sizeLabel} (${String(result.artifacts.length)} ملف) — نُفّذ بالكامل داخل جهازك.`
+              : `Your output is ready at ${sizeLabel} (${String(result.artifacts.length)} file${result.artifacts.length > 1 ? 's' : ''}) — processed 100% locally.`;
+        return <p className="alert-body" style={{ marginBlockEnd: '0.6rem', fontWeight: 600 }}>{plainSentence}</p>;
+      })()}
 
       {report !== undefined && (
         <div className="compression-summary">
@@ -217,7 +235,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             </div>
 
             <div className="actions-row">
-              <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedName(safeFinalName); }}>
+              <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedName(safeFinalName); onArtifactDownloaded?.(safeFinalName); }}>
                 ⬇ {dict.actions.download} ({formatBytes(artifact.byteLength)})
               </button>
               {shareSupportByIdx[idx] === true && (
@@ -226,9 +244,14 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                 </button>
               )}
               {isPdf && (
-                <button type="button" className="btn" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer); }}>
-                  ➜ {isAr ? 'تابع التعديل على هذا الملف' : 'Continue with this file'}
-                </button>
+                <>
+                  <button type="button" className="btn" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace'); }}>
+                    ➜ {isAr ? 'استبدال الأصلي ومتابعة التعديل' : 'Continue (Replace Original)'}
+                  </button>
+                  <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'keep-both'); }}>
+                    + {isAr ? 'إضافة بجانب الأصلي' : 'Keep Both'}
+                  </button>
+                </>
               )}
               {isPdf && (
                 <button type="button" className="btn" onClick={() => { onOpenQuickViewer(safeFinalName, artifact.buffer); }}>
@@ -244,6 +267,14 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
           </div>
         );
       })}
+
+      {onRepeatOnAnotherFile !== undefined && (
+        <div className="actions-row" style={{ marginBlockStart: '0.75rem' }}>
+          <button type="button" className="btn btn--sm" onClick={onRepeatOnAnotherFile}>
+            ↻ {isAr ? 'كرّر نفس العملية على ملف آخر' : 'Do the same to another file'}
+          </button>
+        </div>
+      )}
 
       {downloadedName !== null && (
         <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem' }} role="status">

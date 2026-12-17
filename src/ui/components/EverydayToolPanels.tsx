@@ -1,14 +1,18 @@
-import type { ChangeEvent } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import type {
   CornerPlacement,
   FillItemKind,
   FormFillOverlayItem,
   QuickStampKind,
   ReceiptEntryInput,
+  TypoFontFamily,
+  TypoPatchItem,
 } from '@core/types.everyday';
+import { addSavedFormLayout, deleteSavedFormLayout, loadSavedFormLayouts, type SavedFormLayout } from '@core/utils/formLayoutStore';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
+import { SegmentedControl } from './SegmentedControl';
 
 export interface EverydayOptionsState {
   // 6. ID Card
@@ -42,6 +46,11 @@ export interface EverydayOptionsState {
   readonly replaceSourcePage: number;
   // 14. Grayscale
   readonly grayscaleDpi: 110 | 150 | 200;
+  // Normal User Stage 5 options
+  readonly splitMaxSizeMb: number;
+  readonly typoPatches: readonly TypoPatchItem[];
+  readonly typoDefaultFontFamily: TypoFontFamily;
+  readonly typoDefaultFontSize: number;
   // 15. Booklet Maker
   readonly bookletRtlBinding: boolean;
 }
@@ -81,6 +90,8 @@ export function EverydayToolPanels({
 }: EverydayToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
+  const [savedLayouts, setSavedLayouts] = useState<readonly SavedFormLayout[]>(loadSavedFormLayouts);
+  const [layoutNameInput, setLayoutNameInput] = useState('');
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
     const f = e.target.files?.[0];
@@ -210,6 +221,56 @@ export function EverydayToolPanels({
             </li>
           ))}
         </ul>
+
+        <div className="actions-row" style={{ marginBlockStart: '0.5rem' }}>
+          <input
+            type="text"
+            className="text-input"
+            style={{ maxInlineSize: '230px' }}
+            value={layoutNameInput}
+            onChange={(e) => { setLayoutNameInput(e.target.value); }}
+            placeholder={isAr ? 'اسم القالب (مثال: نموذج إجازة شهري)' : 'Layout name (e.g. Monthly Form)'}
+          />
+          <button
+            type="button"
+            className="btn btn--sm"
+            disabled={layoutNameInput.trim().length === 0 || everyday.fillItems.length === 0}
+            onClick={() => {
+              const next = addSavedFormLayout(savedLayouts, layoutNameInput, everyday.fillItems);
+              setSavedLayouts(next);
+              setLayoutNameInput('');
+            }}
+          >
+            💾 {isAr ? 'حفظ المواضع كقالب متكرر' : 'Save Positions as Layout'}
+          </button>
+        </div>
+
+        {savedLayouts.length > 0 && (
+          <div className="chips-scroll-row" style={{ marginBlockStart: '0.45rem' }}>
+            <span className="meta-chip">{isAr ? 'قوالب محفوظة:' : 'Saved layouts:'}</span>
+            {savedLayouts.map((lay) => (
+              <span key={lay.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}>
+                <button
+                  type="button"
+                  className="chip-pill"
+                  onClick={() => {
+                    onChange('fillItems', lay.items.map((it, idx) => ({ ...it, id: `loaded-${String(Date.now())}-${String(idx)}` })));
+                  }}
+                >
+                  📋 {lay.name} ({String(lay.items.length)})
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Delete saved layout"
+                  onClick={() => { setSavedLayouts(deleteSavedFormLayout(savedLayouts, lay.id)); }}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -469,6 +530,169 @@ export function EverydayToolPanels({
             ? 'يرتّب الصفحات تلقائياً على أوراق A4 أفقية للطباعة على الوجهين (Flip on Short Edge) ثم الطيّ من المنتصف ككتيّب.'
             : 'Imposes pages onto landscape A4 sheets for double-sided printing (flip on short edge) and center folding.'}
         </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'split-by-size') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field">
+            <span>{isAr ? 'الحد الأقصى لكل جزء (ميجابايت)' : 'Max Size per Part (MB)'}</span>
+            <input
+              type="number"
+              min={0.5}
+              max={100}
+              step={0.5}
+              className="text-input"
+              value={everyday.splitMaxSizeMb}
+              onChange={(e) => { onChange('splitMaxSizeMb', Math.max(0.5, Number(e.target.value) || 10)); }}
+            />
+          </label>
+        </div>
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          {[2, 5, 10, 20].map((mb) => (
+            <button
+              key={mb}
+              type="button"
+              className={everyday.splitMaxSizeMb === mb ? 'chip-pill chip-pill--active' : 'chip-pill'}
+              onClick={() => { onChange('splitMaxSizeMb', mb); }}
+            >
+              {String(mb)} MB
+            </button>
+          ))}
+        </div>
+        <p className="field-hint">
+          {isAr
+            ? 'سيحمل كل ملف ناتج نطاق صفحاته في اسمه (مثال: file_pages_1-8.pdf).'
+            : 'Each exported part keeps its exact page range in its filename (e.g. file_pages_1-8.pdf).'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'repair-pdf') {
+    return (
+      <div className="tool-panel">
+        <p className="field-hint">
+          {isAr
+            ? 'يعيد بناء جدول الفهرس (Cross-Reference Table) وتنظيف الكائنات التالفة في ملفات PDF التي لا تفتح في القارئات العادية.'
+            : 'Rebuilds damaged cross-reference (xref) tables and cleans broken PDF object streams locally via MuPDF.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'auto-straighten') {
+    return (
+      <div className="tool-panel">
+        <p className="field-hint">
+          {isAr
+            ? 'يفحص اتجاه النص في كل صفحة ويدوّر الصفحات الجانبية (90°/270°) أو المقلوبة (180°) وحدها تلقائياً مع الحفاظ على بقية الصفحات كما هي.'
+            : 'Detects text baseline orientation on every page and automatically rotates only sideways (90°/270°) or upside-down (180°) pages upright.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'fix-typo') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'نوع الخط المطابق' : 'Matching Font Style'}
+            value={everyday.typoDefaultFontFamily}
+            onChange={(val) => { onChange('typoDefaultFontFamily', val); }}
+            options={[
+              { value: 'sans' as TypoFontFamily, label: isAr ? 'حديث (Sans)' : 'Sans-Serif' },
+              { value: 'serif' as TypoFontFamily, label: isAr ? 'تقليدي (Serif)' : 'Serif' },
+              { value: 'mono' as TypoFontFamily, label: isAr ? 'ثابت (Mono)' : 'Monospace' },
+            ]}
+          />
+          <label className="field">
+            <span>{isAr ? 'حجم الخط الافتراضي (pt)' : 'Default Font Size (pt)'}</span>
+            <input
+              type="number"
+              min={7}
+              max={36}
+              className="text-input"
+              value={everyday.typoDefaultFontSize}
+              onChange={(e) => { onChange('typoDefaultFontSize', Math.min(36, Math.max(7, Number(e.target.value) || 12))); }}
+            />
+          </label>
+          <label className="field">
+            <span>{isAr ? 'خط عربي للتصحيح العربي (اختياري)' : 'Arabic Font for Arabic Typos (Optional)'}</span>
+            <input type="file" accept=".ttf,.otf" onChange={handleFont} />
+            {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
+          </label>
+        </div>
+
+        <InteractivePageCanvas
+          mode="rect"
+          docKey={activeDocKey}
+          loadPdfBuffer={loadActivePdfBuffer}
+          boxes={everyday.typoPatches.map((p) => ({
+            pageIndex: p.pageNumber - 1,
+            xRatio: p.xRatio,
+            yRatio: p.yRatio,
+            widthRatio: p.widthRatio,
+            heightRatio: p.heightRatio,
+          }))}
+          onAddRect={(box) => {
+            const nextPatch: TypoPatchItem = {
+              id: `typo-${String(Date.now())}`,
+              pageNumber: box.pageIndex + 1,
+              xRatio: box.xRatio,
+              yRatio: box.yRatio,
+              widthRatio: box.widthRatio,
+              heightRatio: box.heightRatio,
+              replacementText: '',
+              fontSize: everyday.typoDefaultFontSize,
+              fontFamily: everyday.typoDefaultFontFamily,
+            };
+            onChange('typoPatches', [...everyday.typoPatches, nextPatch]);
+          }}
+        />
+
+        {everyday.typoPatches.length > 0 && (
+          <ul className="doc-list">
+            {everyday.typoPatches.map((patch, idx) => (
+              <li key={patch.id} className="doc-item" style={{ flexWrap: 'wrap' }}>
+                <span className="badge-pill">{isAr ? `صفحة ${String(patch.pageNumber)}` : `Page ${String(patch.pageNumber)}`}</span>
+                <input
+                  type="text"
+                  className="text-input"
+                  style={{ flex: 1, minInlineSize: '180px' }}
+                  value={patch.replacementText}
+                  placeholder={isAr ? 'اكتب النص الصحيح البديل...' : 'Type replacement text...'}
+                  onChange={(e) => {
+                    onChange('typoPatches', everyday.typoPatches.map((p, i) => (i === idx ? { ...p, replacementText: e.target.value } : p)));
+                  }}
+                />
+                <input
+                  type="number"
+                  min={7}
+                  max={36}
+                  className="text-input"
+                  style={{ inlineSize: '72px' }}
+                  value={patch.fontSize}
+                  onChange={(e) => {
+                    onChange('typoPatches', everyday.typoPatches.map((p, i) => (i === idx ? { ...p, fontSize: Math.min(36, Math.max(7, Number(e.target.value) || 12)) } : p)));
+                  }}
+                />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="Remove typo patch"
+                  onClick={() => { onChange('typoPatches', everyday.typoPatches.filter((_, i) => i !== idx)); }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     );
   }

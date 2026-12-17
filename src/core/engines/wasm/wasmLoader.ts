@@ -16,6 +16,19 @@ export interface MuPdfPixmap {
   destroy(): void;
 }
 
+export interface MuPdfBuffer {
+  asString(): string;
+  asUint8Array(): Uint8Array;
+  destroy(): void;
+}
+
+export interface MuPdfDocumentWriter {
+  beginPage(bounds: readonly [number, number, number, number]): unknown;
+  endPage(): void;
+  close(): void;
+  destroy(): void;
+}
+
 export interface MuPdfPage {
   getObject(): MuPdfObject;
   getBounds(): readonly [number, number, number, number];
@@ -25,6 +38,7 @@ export interface MuPdfPage {
     alpha: boolean,
     showAnnotations?: boolean,
   ): MuPdfPixmap;
+  run?: (device: unknown, matrix: readonly number[]) => void;
   destroy(): void;
 }
 
@@ -44,8 +58,15 @@ export interface MuPdfWasmRuntime {
     openDocument(buffer: Uint8Array, magic: string): MuPdfDocument;
   };
   readonly Matrix: {
+    readonly identity?: readonly number[];
     scale(sx: number, sy: number): readonly number[];
   };
+  readonly Buffer?: new () => MuPdfBuffer;
+  readonly DocumentWriter?: new (
+    buffer: MuPdfBuffer,
+    format: string,
+    options: string,
+  ) => MuPdfDocumentWriter;
   readonly ColorSpace: {
     readonly DeviceRGB: unknown;
     readonly DeviceGray: unknown;

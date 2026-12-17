@@ -1,6 +1,6 @@
 import fontkit from '@pdf-lib/fontkit';
 import { zipSync, type Zippable } from 'fflate';
-import { degrees, PDFDocument, PDFName, PageSizes } from 'pdf-lib';
+import { degrees, PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFRef, PageSizes } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type {
   DocumentId,
@@ -11,7 +11,7 @@ import type {
   PaperSize,
   ToolOperation,
 } from '../../types';
-import { attachRootOutlines, type OutlineEntrySpec } from './outlineBuilder';
+import { attachRootOutlines, extractRootOutlines, type OutlineEntrySpec } from './outlineBuilder';
 import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
 import { sanitizeZipEntryName } from '../../utils/securityUtils';
 import { resolveSplitGroups } from './pageRangeParser';
@@ -93,7 +93,11 @@ async function buildDocumentFromPageRefs(
 
   const cursorByDoc = new Map<DocumentId, number>();
   const outlineEntries: OutlineEntrySpec[] = [];
+  const docPageOffsetMap = new Map<DocumentId, Map<number, number>>();
+  const docOrderForOutline: DocumentId[] = [];
   const seenDocsForOutline = new Set<DocumentId>();
+  const collectedFieldRefs: PDFRef[] = [];
+  const seenFieldRefTags = new Set<string>();
 
   for (let i = 0; i < pages.length; i += 1) {
     const ref = pages[i];
@@ -111,24 +115,70 @@ async function buildDocumentFromPageRefs(
       );
     }
 
-    if (preserveOutline && !seenDocsForOutline.has(ref.documentId)) {
+    const outPageIdx = outputDoc.getPageCount();
+    if (!seenDocsForOutline.has(ref.documentId)) {
       seenDocsForOutline.add(ref.documentId);
-      const title =
-        documentTitles?.[ref.documentId] ?? srcDoc.getTitle() ?? `Document ${String(seenDocsForOutline.size)}`;
-      outlineEntries.push({ title, targetPageIndex: outputDoc.getPageCount() });
+      docOrderForOutline.push(ref.documentId);
     }
+    const perDocMap = docPageOffsetMap.get(ref.documentId) ?? new Map<number, number>();
+    if (!perDocMap.has(ref.sourcePageIndex)) perDocMap.set(ref.sourcePageIndex, outPageIdx);
+    docPageOffsetMap.set(ref.documentId, perDocMap);
 
     if (ref.rotation !== 0) {
       const currentAngle = copiedPage.getRotation().angle;
       copiedPage.setRotation(degrees((currentAngle + ref.rotation) % 360));
     }
 
+    const annots = copiedPage.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (annots !== undefined) {
+      for (let aIdx = 0; aIdx < annots.size(); aIdx += 1) {
+        const annotRef = annots.get(aIdx);
+        if (!(annotRef instanceof PDFRef)) continue;
+        const annotDict = outputDoc.context.lookupMaybe(annotRef, PDFDict);
+        if (annotDict === undefined) continue;
+        if (annotDict.get(PDFName.of('Subtype')) !== PDFName.of('Widget')) continue;
+        const parentRef = annotDict.get(PDFName.of('Parent'));
+        const fieldRef = parentRef instanceof PDFRef ? parentRef : annotRef;
+        const tag = fieldRef.toString();
+        if (!seenFieldRefTags.has(tag)) {
+          seenFieldRefTags.add(tag);
+          collectedFieldRefs.push(fieldRef);
+        }
+      }
+    }
+
     outputDoc.addPage(copiedPage);
     onProgress(70 + Math.round(((i + 1) / pages.length) * 20), 'assembling-pages');
   }
 
-  if (preserveOutline && outlineEntries.length > 0) {
-    attachRootOutlines(outputDoc, outlineEntries);
+  if (preserveOutline) {
+    for (let dIdx = 0; dIdx < docOrderForOutline.length; dIdx += 1) {
+      const docId = docOrderForOutline[dIdx];
+      if (docId === undefined) continue;
+      const srcDoc = loadedDocs.get(docId);
+      const pageMap = docPageOffsetMap.get(docId);
+      if (srcDoc === undefined || pageMap === undefined) continue;
+
+      const srcOutlines = extractRootOutlines(srcDoc);
+      if (srcOutlines.length > 0) {
+        for (const entry of srcOutlines) {
+          const mappedIdx = pageMap.get(entry.targetPageIndex);
+          if (mappedIdx !== undefined) outlineEntries.push({ title: entry.title, targetPageIndex: mappedIdx });
+        }
+      } else {
+        const firstPageOut = Array.from(pageMap.values())[0] ?? 0;
+        const title = documentTitles?.[docId] ?? srcDoc.getTitle() ?? `Document ${String(dIdx + 1)}`;
+        outlineEntries.push({ title, targetPageIndex: firstPageOut });
+      }
+    }
+    if (outlineEntries.length > 0) attachRootOutlines(outputDoc, outlineEntries);
+  }
+
+  if (collectedFieldRefs.length > 0) {
+    const fieldsArr = PDFArray.withContext(outputDoc.context);
+    for (const fRef of collectedFieldRefs) fieldsArr.push(fRef);
+    const acroFormDict = outputDoc.context.obj({ Fields: fieldsArr, NeedAppearances: PDFBool.True });
+    outputDoc.catalog.set(PDFName.of('AcroForm'), outputDoc.context.register(acroFormDict));
   }
 
   onProgress(95, 'saving-pdf');

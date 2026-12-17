@@ -2,6 +2,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import type { OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
+import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
@@ -81,9 +82,9 @@ export async function executeMarkdownToPdf(
     for (const line of lines) {
       ensureSpace(lineHeight);
       const rendered = hasUnicodeFont ? prepareArabicPdfText(line) : line;
-      const textW = font.widthOfTextAtSize(rendered, size);
+      const textW = measureBiDiTextWidth(rendered, font, size, op.direction);
       const x = op.direction === 'rtl' ? Math.max(margin, width - margin - indentPt - textW) : margin + indentPt;
-      page.drawText(rendered, { x, y: cursorY, size, font, color });
+      drawBiDiText(page, rendered, { x, y: cursorY, size, font, color, baseDir: op.direction });
       cursorY -= lineHeight;
     }
   };
@@ -111,7 +112,7 @@ export async function executeMarkdownToPdf(
       const clean = hasUnicodeFont ? prepareArabicPdfText(rawCell.trim()) : sanitizeForWinAnsi(rawCell.trim());
       const visualIdx = op.direction === 'rtl' ? colCount - 1 - idx : idx;
       const cellX = margin + visualIdx * colW + 4;
-      page.drawText(clean.slice(0, 32), { x: cellX, y: cursorY, size: 10, font: f, color: rgb(0.1, 0.14, 0.22) });
+      drawBiDiText(page, clean.slice(0, 32), { x: cellX, y: cursorY, size: 10, font: f, color: rgb(0.1, 0.14, 0.22), baseDir: op.direction });
     });
     page.drawLine({ start: { x: margin, y: cursorY - 6 }, end: { x: width - margin, y: cursorY - 6 }, thickness: 0.4, color: rgb(0.8, 0.84, 0.9) });
     cursorY -= rowH;

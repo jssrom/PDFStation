@@ -1,9 +1,12 @@
 import { useState, type ChangeEvent } from 'react';
 import type { FormFillOverlayItem } from '@core/types.everyday';
-import type { GradeMarkItem } from '@core/types.stage6';
+import { restoreNamesToAnonymousMarksCsv } from '@core/engines/teacher/teacherExpansionEngine';
+import type { GradeMarkItem, PracticePaperKind, RubricRowInput } from '@core/types.teacher';
+import { addBankComment, loadCommentBank, removeBankComment } from '@core/utils/commentBankStore';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
+import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage6OptionsState {
   // Teacher 1: Exam Builder
@@ -18,6 +21,10 @@ export interface Stage6OptionsState {
   readonly gradeMarks: readonly GradeMarkItem[];
   readonly gradeAddSummaryPage: boolean;
   readonly gradeStudentLabel: string;
+  readonly gradeStudentIdForRoster: string;
+  readonly gradeRosterCsv: string;
+  readonly gradeRosterColumn: string;
+  readonly gradeRubricRows: readonly RubricRowInput[];
   // Teacher 4: Bubble Answer Sheet
   readonly bubbleExamTitle: string;
   readonly bubbleQuestionCount: number;
@@ -40,6 +47,20 @@ export interface Stage6OptionsState {
   readonly signInRoster: string;
   // Teacher 10: Split Scanned Submissions
   readonly splitDropSeparators: boolean;
+  // Teacher Expansion (Stage 6)
+  readonly anonCodePrefix: string;
+  readonly anonMaskTopRatio: number;
+  readonly anonMaskHeightRatio: number;
+  readonly practiceKind: PracticePaperKind;
+  readonly practicePaperSize: 'A4' | 'A3';
+  readonly practicePageCount: number;
+  readonly practiceTitle: string;
+  readonly roomRosterCsv: string;
+  readonly roomName: string;
+  readonly roomExamTitle: string;
+  readonly roomDirection: 'rtl' | 'ltr';
+  readonly roomIncludePlan: boolean;
+  readonly roomSeatsPerRow: number;
 }
 
 export interface TeacherToolPanelsProps {
@@ -67,6 +88,10 @@ export function TeacherToolPanels({
   const [gradePointsEarned, setGradePointsEarned] = useState(5);
   const [gradePointsMax, setGradePointsMax] = useState(5);
   const [gradeQuickComment, setGradeQuickComment] = useState('');
+  const [commentBank, setCommentBank] = useState<readonly string[]>(loadCommentBank);
+  const [anonKeyCsvInput, setAnonKeyCsvInput] = useState('');
+  const [anonMarksCsvInput, setAnonMarksCsvInput] = useState('');
+  const [restoredMarksPreview, setRestoredMarksPreview] = useState<string | null>(null);
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
     const f = e.target.files?.[0];
@@ -154,7 +179,23 @@ export function TeacherToolPanels({
             </>
           )}
           {activeGradeTool === 'comment' && (
-            <label className="field"><span>{isAr ? 'نص الملاحظة السريعة' : 'Quick Comment'}</span><input type="text" className="text-input" value={gradeQuickComment} onChange={(e) => { setGradeQuickComment(e.target.value); }} placeholder={isAr ? 'أحسنت! خطوات واضحة' : 'Great work!'} /></label>
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <span>{isAr ? 'نص الملاحظة السريعة + بنك التعليقات المتكررة' : 'Quick Comment + Reusable Comment Bank'}</span>
+              <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                <input type="text" className="text-input" style={{ flex: 1 }} value={gradeQuickComment} onChange={(e) => { setGradeQuickComment(e.target.value); }} placeholder={isAr ? 'أحسنت! خطوات واضحة' : 'Great work!'} />
+                <button type="button" className="btn btn--sm" disabled={gradeQuickComment.trim().length === 0} onClick={() => { setCommentBank(addBankComment(commentBank, gradeQuickComment)); }}>
+                  + {isAr ? 'حفظ في البنك' : 'Save to Bank'}
+                </button>
+              </div>
+              <div className="chips-scroll-row" style={{ marginBlockStart: '0.35rem' }}>
+                {commentBank.map((c) => (
+                  <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.15rem' }}>
+                    <button type="button" className={gradeQuickComment === c ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setGradeQuickComment(c); }}>{c}</button>
+                    <button type="button" className="icon-btn" aria-label="Remove saved comment" onClick={() => { setCommentBank(removeBankComment(commentBank, c)); }}>×</button>
+                  </span>
+                ))}
+              </div>
+            </div>
           )}
         </div>
 
@@ -199,6 +240,67 @@ export function TeacherToolPanels({
             ))}
           </ul>
         )}
+
+        {/* Teacher 2: Interactive Tap-to-Fill Rubric Stamp */}
+        <details style={{ marginBlockStart: '0.5rem' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+            📋 {isAr ? `جدول معايير التقييم — Rubric (${String(stage6.gradeRubricRows.length)})` : `Tap-to-Fill Rubric Stamp (${String(stage6.gradeRubricRows.length)} criteria)`}
+          </summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <button type="button" className="btn btn--sm" onClick={() => {
+              onChange('gradeRubricRows', [
+                ...stage6.gradeRubricRows,
+                { id: `rub-${String(Date.now())}`, criterion: isAr ? 'وضوح الخطوات والمنهجية' : 'Clarity & Method', selectedLevel: 'Good', pointsEarned: 4, pointsMax: 5 },
+              ]);
+            }}>+ {isAr ? 'إضافة معيار تقييم' : 'Add Rubric Criterion'}</button>
+            {stage6.gradeRubricRows.map((row, idx) => (
+              <div key={row.id} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.4rem' }}>
+                <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '150px' }} value={row.criterion} onChange={(e) => { onChange('gradeRubricRows', stage6.gradeRubricRows.map((r, i) => (i === idx ? { ...r, criterion: e.target.value } : r))); }} />
+                <div className="segmented-control">
+                  {(
+                    [
+                      ['Excellent', 1.0],
+                      ['Good', 0.8],
+                      ['Fair', 0.6],
+                      ['Needs Work', 0.4],
+                    ] as const
+                  ).map(([lvl, mult]) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={row.selectedLevel === lvl ? 'segmented-option segmented-option--active' : 'segmented-option'}
+                      onClick={() => {
+                        const pts = Number((row.pointsMax * mult).toFixed(1));
+                        onChange('gradeRubricRows', stage6.gradeRubricRows.map((r, i) => (i === idx ? { ...r, selectedLevel: lvl, pointsEarned: pts } : r)));
+                      }}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+                <input type="number" min={1} max={100} className="text-input" style={{ inlineSize: '68px' }} value={row.pointsMax} onChange={(e) => {
+                  const mx = Math.max(1, Number(e.target.value) || 5);
+                  onChange('gradeRubricRows', stage6.gradeRubricRows.map((r, i) => (i === idx ? { ...r, pointsMax: mx, pointsEarned: Math.min(r.pointsEarned, mx) } : r)));
+                }} />
+                <button type="button" className="icon-btn" onClick={() => { onChange('gradeRubricRows', stage6.gradeRubricRows.filter((_, i) => i !== idx)); }}>×</button>
+              </div>
+            ))}
+          </div>
+        </details>
+
+        {/* Teacher 1: Write Graded Total Back into Class Roster CSV */}
+        <details style={{ marginBlockStart: '0.45rem' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+            📊 {isAr ? 'إدراج الدرجة تلقائياً في كشف الطلاب (CSV)' : 'Write Total Score Back to Class Roster CSV'}
+          </summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'الرقم الجامعي للطالب المطابق في الكشف' : 'Student ID (matches CSV)'}</span><input type="text" className="text-input" value={stage6.gradeStudentIdForRoster} onChange={(e) => { onChange('gradeStudentIdForRoster', e.target.value); }} placeholder="104201" /></label>
+              <label className="field"><span>{isAr ? 'اسم عمود الدرجة الجديد' : 'New Score Column Name'}</span><input type="text" className="text-input" value={stage6.gradeRosterColumn} onChange={(e) => { onChange('gradeRosterColumn', e.target.value); }} placeholder="Midterm" /></label>
+            </div>
+            <textarea className="text-input" rows={3} value={stage6.gradeRosterCsv} onChange={(e) => { onChange('gradeRosterCsv', e.target.value); }} placeholder={'Name,ID\nAhmed,104201\nFatima,104202'} />
+          </div>
+        </details>
       </div>
     );
   }
@@ -216,6 +318,7 @@ export function TeacherToolPanels({
           </select>
         </label>
         <label className="field"><span>{isAr ? 'بيانات رمز QR الاختبار (اختياري)' : 'Exam / Key QR Code (Optional)'}</span><input type="text" dir="ltr" className="text-input" value={stage6.bubbleQrPayload} onChange={(e) => { onChange('bubbleQrPayload', e.target.value); }} placeholder="CS301-FINAL-VER-A" /></label>
+        <label className="field"><span>{isAr ? 'خط عربي لعنوان الورقة (اختياري)' : 'Arabic Font for Arabic Title (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
       </div>
     );
   }
@@ -223,13 +326,15 @@ export function TeacherToolPanels({
   if (activeTool === 'accessible-handout') {
     return (
       <div className="tool-panel form-grid">
-        <label className="field">
-          <span>{isAr ? 'وضع التكبير وإمكانية الوصول' : 'Accessible Large-Print Mode'}</span>
-          <select className="select-input" value={stage6.accessibleMode} onChange={(e) => { onChange('accessibleMode', e.target.value as 'a3-large-print' | 'zoom-150'); }}>
-            <option value="a3-large-print">{isAr ? 'تكبير على ورق A3 للطباعة الكبيرة' : 'Scale to A3 Large Print'}</option>
-            <option value="zoom-150">{isAr ? 'تكبير 150% لجميع الصفحات' : 'Zoom All Pages to 150%'}</option>
-          </select>
-        </label>
+        <SegmentedControl
+          label={isAr ? 'وضع التكبير وإمكانية الوصول' : 'Accessible Large-Print Mode'}
+          value={stage6.accessibleMode}
+          onChange={(val) => { onChange('accessibleMode', val); }}
+          options={[
+            { value: 'a3-large-print' as const, label: isAr ? 'ورق A3 للطباعة الكبيرة' : 'A3 Large Print' },
+            { value: 'zoom-150' as const, label: isAr ? '150% على ورقتي A4' : '150% Split on 2×A4' },
+          ]}
+        />
       </div>
     );
   }
@@ -299,6 +404,95 @@ export function TeacherToolPanels({
         <label className="field">
           <span>{isAr ? 'قائمة الأسماء والأرقام (الاسم، الرقم — سطر لكل طالب)' : 'Student List (Name, ID — one per line)'}</span>
           <textarea className="text-input" rows={6} value={stage6.signInRoster} onChange={(e) => { onChange('signInRoster', e.target.value); }} placeholder={'Name,ID\nSalim Al-Kindi,10201\nMaryam Al-Lawati,10202'} />
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'anonymous-marking') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'بادئة الرمز السري' : 'Blind Code Prefix'}</span><input type="text" dir="ltr" className="text-input" value={stage6.anonCodePrefix} onChange={(e) => { onChange('anonCodePrefix', e.target.value); }} placeholder="ANON" /></label>
+          <label className="field"><span>{isAr ? 'موقع غطاء الاسم من الأعلى (%)' : 'Mask Top Offset (%)'}</span><input type="number" min={0} max={40} className="text-input" value={Math.round(stage6.anonMaskTopRatio * 100)} onChange={(e) => { onChange('anonMaskTopRatio', Math.min(0.4, Math.max(0, (Number(e.target.value) || 0) / 100))); }} /></label>
+          <label className="field"><span>{isAr ? 'ارتفاع غطاء الاسم (%)' : 'Mask Height (%)'}</span><input type="number" min={4} max={20} className="text-input" value={Math.round(stage6.anonMaskHeightRatio * 100)} onChange={(e) => { onChange('anonMaskHeightRatio', Math.min(0.2, Math.max(0.04, (Number(e.target.value) || 8) / 100))); }} /></label>
+        </div>
+
+        <details style={{ marginBlockStart: '0.5rem' }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
+            🔓 {isAr ? 'استعادة أسماء الطلاب إلى جدول الدرجات بعد الانتهاء من التصحيح' : 'Restore Real Student Names to Graded Codes CSV'}
+          </summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'محتوى ملف المفتاح الخاص (anonymous_key)' : 'Private Mapping CSV'}</span><textarea className="text-input" rows={4} value={anonKeyCsvInput} onChange={(e) => { setAnonKeyCsvInput(e.target.value); }} placeholder={'Code,Original File\nANON-001,ahmed.pdf'} /></label>
+              <label className="field"><span>{isAr ? 'جدول الدرجات بالرموز (Code,Score)' : 'Coded Marks CSV (Code,Score)'}</span><textarea className="text-input" rows={4} value={anonMarksCsvInput} onChange={(e) => { setAnonMarksCsvInput(e.target.value); }} placeholder={'Code,Score\nANON-001,18/20'} /></label>
+            </div>
+            <button type="button" className="btn btn--sm btn--primary" disabled={anonKeyCsvInput.trim() === '' || anonMarksCsvInput.trim() === ''} onClick={() => { setRestoredMarksPreview(restoreNamesToAnonymousMarksCsv(anonKeyCsvInput, anonMarksCsvInput)); }}>
+              {isAr ? 'دمج الأسماء الحقيقية' : 'Restore Real Names'}
+            </button>
+            {restoredMarksPreview !== null && <textarea readOnly className="text-input" rows={4} value={restoredMarksPreview} />}
+          </div>
+        </details>
+      </div>
+    );
+  }
+
+  if (activeTool === 'practice-paper') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'نوع ورق التدريب' : 'Practice Paper Type'}
+            value={stage6.practiceKind}
+            onChange={(val) => { onChange('practiceKind', val); }}
+            options={[
+              { value: 'arabic-handwriting' as PracticePaperKind, label: isAr ? 'خط عربي مسطّر ومنقط' : 'Arabic Handwriting' },
+              { value: 'squared-math' as PracticePaperKind, label: isAr ? 'رياضيات مربّع (5 مم)' : 'Squared Maths (5 mm)' },
+              { value: 'millimeter-graph' as PracticePaperKind, label: isAr ? 'ورق بياني مليمتري' : 'Millimeter Graph' },
+            ]}
+          />
+          <SegmentedControl
+            label={isAr ? 'مقاس الورق' : 'Paper Size'}
+            value={stage6.practicePaperSize}
+            onChange={(val) => { onChange('practicePaperSize', val); }}
+            options={[
+              { value: 'A4' as const, label: 'A4' },
+              { value: 'A3' as const, label: 'A3' },
+            ]}
+          />
+          <label className="field"><span>{isAr ? 'عدد الصفحات (1–20)' : 'Pages (1–20)'}</span><input type="number" min={1} max={20} className="text-input" value={stage6.practicePageCount} onChange={(e) => { onChange('practicePageCount', Math.min(20, Math.max(1, Number(e.target.value) || 1))); }} /></label>
+          <label className="field"><span>{isAr ? 'عنوان الورقة (اختياري)' : 'Header Title (Optional)'}</span><input type="text" className="text-input" value={stage6.practiceTitle} onChange={(e) => { onChange('practiceTitle', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'خط عربي لأحرف التدريب المنقّطة (اختياري)' : 'Arabic Font for Traceable Letters (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTool === 'exam-room-labels') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'اسم/رقم القاعة' : 'Room Name / Number'}</span><input type="text" className="text-input" value={stage6.roomName} onChange={(e) => { onChange('roomName', e.target.value); }} placeholder="Hall B-204" /></label>
+          <label className="field"><span>{isAr ? 'عنوان الاختبار' : 'Exam Title'}</span><input type="text" className="text-input" value={stage6.roomExamTitle} onChange={(e) => { onChange('roomExamTitle', e.target.value); }} placeholder="Final Exam" /></label>
+          <SegmentedControl
+            label={isAr ? 'الاتجاه واللغة' : 'Direction'}
+            value={stage6.roomDirection}
+            onChange={(val) => { onChange('roomDirection', val); }}
+            options={[
+              { value: 'ltr' as const, label: 'English (LTR)' },
+              { value: 'rtl' as const, label: 'العربية (RTL)' },
+            ]}
+          />
+          <label className="field"><span>{isAr ? 'عدد المقاعد في كل صف بالمخطط' : 'Seats per Row in Plan'}</span><input type="number" min={2} max={8} className="text-input" value={stage6.roomSeatsPerRow} onChange={(e) => { onChange('roomSeatsPerRow', Math.min(8, Math.max(2, Number(e.target.value) || 4))); }} /></label>
+          <label className="field"><span>{isAr ? 'خط عربي (اختياري)' : 'Arabic Font (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={stage6.roomIncludePlan} onChange={(e) => { onChange('roomIncludePlan', e.target.checked); }} />
+          <span>{isAr ? 'إضافة صفحة مخطط جلوس القاعة في البداية قبل بطاقات الطاولات' : 'Include visual Room Seating Plan page before cuttable desk labels'}</span>
+        </label>
+        <label className="field">
+          <span>{isAr ? 'قائمة الطلاب (الاسم، الرقم — سطر لكل طالب)' : 'Student Roster (Name, ID — one per line)'}</span>
+          <textarea className="text-input" rows={6} value={stage6.roomRosterCsv} onChange={(e) => { onChange('roomRosterCsv', e.target.value); }} placeholder={'Name,ID\nSalim Al-Kindi,10201\nMaryam Al-Lawati,10202'} />
         </label>
       </div>
     );

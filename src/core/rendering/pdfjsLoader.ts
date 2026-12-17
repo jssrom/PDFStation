@@ -1,6 +1,9 @@
 export interface PdfJsViewport {
   readonly width: number;
   readonly height: number;
+  convertToViewportRectangle(
+    rect: readonly [number, number, number, number],
+  ): readonly [number, number, number, number];
 }
 
 export interface PdfJsTextItem {

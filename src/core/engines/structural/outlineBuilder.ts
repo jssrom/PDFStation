@@ -168,3 +168,53 @@ export function attachPageLabels(doc: PDFDocument, ranges: readonly PageLabelRan
   const pageLabelsDict = doc.context.obj({ Nums: nums });
   doc.catalog.set(PDFName.of('PageLabels'), pageLabelsDict);
 }
+
+export function remapOutlinePageRef(
+  doc: PDFDocument,
+  oldPageRef: PDFRef,
+  newPageRef: PDFRef,
+): void {
+  const outlines = doc.catalog.lookupMaybe(PDFName.of('Outlines'), PDFDict);
+  if (outlines === undefined) return;
+
+  const oldTag = oldPageRef.toString();
+  const stack: PDFDict[] = [];
+  const visited = new Set<string>();
+
+  const pushChain = (firstObj: unknown): void => {
+    let curr = firstObj;
+    let safety = 0;
+    while (curr !== undefined && safety < 500) {
+      safety += 1;
+      if (curr instanceof PDFRef) {
+        const key = curr.toString();
+        if (visited.has(key)) break;
+        visited.add(key);
+        const dict = doc.context.lookupMaybe(curr, PDFDict);
+        if (dict === undefined) break;
+        stack.push(dict);
+        curr = dict.get(PDFName.of('Next'));
+      } else {
+        break;
+      }
+    }
+  };
+
+  pushChain(outlines.get(PDFName.of('First')));
+
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (item === undefined) continue;
+    const destArr = item.lookupMaybe(PDFName.of('Dest'), PDFArray);
+    if (destArr !== undefined && destArr.size() > 0 && destArr.get(0)?.toString() === oldTag) {
+      destArr.set(0, newPageRef);
+    }
+    const actionDict = item.lookupMaybe(PDFName.of('A'), PDFDict);
+    const dArr = actionDict?.lookupMaybe(PDFName.of('D'), PDFArray);
+    if (dArr !== undefined && dArr.size() > 0 && dArr.get(0)?.toString() === oldTag) {
+      dArr.set(0, newPageRef);
+    }
+    const childFirst = item.get(PDFName.of('First'));
+    if (childFirst !== undefined) pushChain(childFirst);
+  }
+}

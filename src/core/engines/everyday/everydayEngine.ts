@@ -6,12 +6,14 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { EverydayToolOperation, QuickStampKind } from '../../types.everyday';
-import { openMuPdfRasterSession } from '../wasm/mupdfRasterizer';
+import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
 import { clampCanvasDimensions, getLocalIsoDate, prepareArabicPdfText, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import { escapeCsvCell } from '../campus/extractionEngine';
-import { computeCurrencyTotals } from '../stage5/studentAndBatchEngine';
+import { computeCurrencyTotals, formatCurrencyTotal } from '../student/studentAndBatchEngine';
+import { remapOutlinePageRef } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { generateQrMatrix } from './qrEncoder';
 
@@ -151,7 +153,7 @@ export async function executeTypeAndFill(op: Extract<EverydayToolOperation, { re
       const safeText = hasUnicodeFont ? prepareArabicPdfText(item.text) : sanitizeForWinAnsi(item.text);
       if (safeText.length > 0) {
         const pos = visualToPdfCoords(geom, vx, vy);
-        page.drawText(safeText, { x: pos.x, y: pos.y, rotate: pos.rotate, size: Math.max(8, item.fontSize), font, color });
+        drawBiDiText(page, safeText, { x: pos.x, y: pos.y, rotate: pos.rotate, size: Math.max(8, item.fontSize), font, color });
       }
     }
     onProgress(20 + Math.round(((i + 1) / op.items.length) * 70), 'filling-form');
@@ -179,7 +181,7 @@ export async function executeQuickStamp(op: Extract<EverydayToolOperation, { rea
   const rawLabel = op.customLabel !== undefined && op.customLabel.trim().length > 0 ? op.customLabel.trim() : hasUnicodeFont ? meta.ar : meta.en;
   const label = hasUnicodeFont ? prepareArabicPdfText(rawLabel) : sanitizeForWinAnsi(rawLabel) || meta.en;
   const fontSize = Math.round(18 * Math.min(1.6, Math.max(0.7, op.scale)));
-  const textW = font.widthOfTextAtSize(label, fontSize);
+  const textW = measureBiDiTextWidth(label, font, fontSize);
   const padX = 14; const padY = 8;
   const boxW = textW + padX * 2;
   const boxH = fontSize + padY * 2;
@@ -224,9 +226,9 @@ export async function executeQuickStamp(op: Extract<EverydayToolOperation, { rea
       page.drawLine({ start: { x: botL.x, y: botL.y }, end: { x: botR.x, y: botR.y }, thickness: 0.8, color: stampColor, opacity: 0.85 });
 
       const sealFontSize = Math.min(fontSize, Math.max(9, Math.floor((radius * 1.45) / Math.max(1, textW / fontSize))));
-      const sealTextW = font.widthOfTextAtSize(label, sealFontSize);
+      const sealTextW = measureBiDiTextWidth(label, font, sealFontSize);
       const labelPos = visualToPdfCoords(geom, cx - sealTextW / 2, cy - sealFontSize * 0.35);
-      page.drawText(label, { x: labelPos.x, y: labelPos.y, size: sealFontSize, font, color: stampColor, opacity: 0.95, rotate: labelPos.rotate });
+      drawBiDiText(page, label, { x: labelPos.x, y: labelPos.y, size: sealFontSize, font, color: stampColor, opacity: 0.95, rotate: labelPos.rotate });
 
       const dateStr = getLocalIsoDate();
       const dateW = font.widthOfTextAtSize(dateStr, 8);
@@ -236,7 +238,7 @@ export async function executeQuickStamp(op: Extract<EverydayToolOperation, { rea
       const rectPos = visualToPdfCoords(geom, vx, vy, angleDeg);
       const textPos = visualToPdfCoords(geom, vx + rotatedDx, vy + rotatedDy, angleDeg);
       page.drawRectangle({ x: rectPos.x, y: rectPos.y, width: boxW, height: boxH, borderColor: stampColor, borderWidth: 2.2, opacity: 0.88, rotate: rectPos.rotate });
-      page.drawText(label, { x: textPos.x, y: textPos.y, size: fontSize, font, color: stampColor, opacity: 0.9, rotate: textPos.rotate });
+      drawBiDiText(page, label, { x: textPos.x, y: textPos.y, size: fontSize, font, color: stampColor, opacity: 0.9, rotate: textPos.rotate });
     }
   }
 
@@ -261,9 +263,9 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
     let y = height - 140;
     op.receipts.forEach((r, idx) => {
       if (y < 60) { cover = doc.addPage(PageSizes.A4); y = height - 64; }
-      cover.drawText(`${String(idx + 1)}. ${fmt(r.storeName || r.fileName).slice(0, 42)}`, { x: 48, y, size: 11, font });
+      drawBiDiText(cover, `${String(idx + 1)}. ${fmt(r.storeName || r.fileName).slice(0, 42)}`, { x: 48, y, size: 11, font });
       cover.drawText(fmt(r.purchaseDate || '-').slice(0, 14), { x: width - 210, y, size: 11, font, color: rgb(0.3, 0.35, 0.42) });
-      cover.drawText(fmt(r.amountText || '-').slice(0, 16), { x: width - 110, y, size: 11, font: bold });
+      drawBiDiText(cover, fmt(r.amountText || '-').slice(0, 16), { x: width - 110, y, size: 11, font: bold });
       y -= 22;
     });
 
@@ -275,7 +277,7 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
       y -= 10;
       cover.drawLine({ start: { x: 48, y }, end: { x: width - 48, y }, thickness: 0.75, color: rgb(0.7, 0.76, 0.84) });
       y -= 22;
-      const summaryLine = totalEntries.map(([cur, sum]) => `${sum.toFixed(2)} ${cur}`).join('   |   ');
+      const summaryLine = totalEntries.map(([cur, sum]) => `${formatCurrencyTotal(sum, cur)} ${cur}`).join('   |   ');
       cover.drawText(`Totals by Currency: ${summaryLine}`, { x: 48, y, size: 12, font: bold, color: rgb(0.05, 0.36, 0.24) });
     }
   }
@@ -296,7 +298,7 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
     page.drawImage(img, { x: (width - drawW) / 2, y: margin + footerH + (availH - drawH) / 2, width: drawW, height: drawH });
     page.drawRectangle({ x: margin, y: margin, width: availW, height: footerH - 8, color: rgb(0.95, 0.96, 0.98), borderColor: rgb(0.8, 0.84, 0.9), borderWidth: 0.75 });
     const caption = fmt(`#${String(i + 1)}  ${r.storeName || r.fileName}   |   ${r.purchaseDate || '-'}   |   ${r.amountText || '-'}`);
-    page.drawText(caption.slice(0, 95), { x: margin + 12, y: margin + 18, size: 10, font: bold, color: rgb(0.12, 0.16, 0.24) });
+    drawBiDiText(page, caption.slice(0, 95), { x: margin + 12, y: margin + 18, size: 10, font: bold, color: rgb(0.12, 0.16, 0.24) });
     onProgress(15 + Math.round(((i + 1) / op.receipts.length) * 80), 'binding-receipts');
   }
 
@@ -314,7 +316,7 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
     });
     const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
     for (const [cur, sum] of Object.entries(totals)) {
-      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
+      csvRows.push(`,Total (${cur}),,${formatCurrencyTotal(sum, cur, false)}`);
     }
     const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
     artifacts.push({
@@ -403,6 +405,8 @@ export async function executeReplacePage(op: Extract<EverydayToolOperation, { re
   if (replPage === undefined) {
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Failed to copy replacement page.');
   }
+  const oldPage = baseDoc.getPage(targetIdx);
+  remapOutlinePageRef(baseDoc, oldPage.ref, replPage.ref);
   baseDoc.insertPage(targetIdx, replPage);
   baseDoc.removePage(targetIdx + 1);
   onProgress(85, 'saving-pdf');

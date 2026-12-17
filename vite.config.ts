@@ -37,15 +37,15 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        globIgnores: ['**/pdf.worker*', '**/engine-ocr*'],
-        maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,mjs}'],
+        globIgnores: ['**/engine-ocr*'],
+        maximumFileSizeToCacheInBytes: 35 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
       },
       manifest: {
-        name: 'PDFToolbox — معالجة PDF المحلية',
-        short_name: 'PDFToolbox',
+        name: 'PDF Studio — استوديو PDF المحلي',
+        short_name: 'PDF Studio',
         description: 'Zero-backend local-first PDF suite powered by WebAssembly.',
         lang: 'ar',
         dir: 'rtl',
@@ -69,6 +69,21 @@ export default defineConfig({
             },
           },
         ],
+        share_target: {
+          action: './?share-target=1',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            title: 'title',
+            text: 'text',
+            files: [
+              {
+                name: 'shared_files',
+                accept: ['application/pdf', '.pdf', 'image/jpeg', 'image/png', 'image/webp'],
+              },
+            ],
+          },
+        },
       },
     }),
   ],

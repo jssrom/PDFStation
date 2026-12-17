@@ -6,7 +6,7 @@ import {
   DEFAULT_ARABIC_REPAIR_OPTIONS,
   runArabicRepairPipeline,
   type ArabicRepairOptions,
-} from '../bayan/arabicRepairPipeline';
+} from '../arabic/arabicRepairPipeline';
 import { parseRangeExpression } from '../structural/pageRangeParser';
 import type { ProgressCallback } from '../structural/structuralEngine';
 

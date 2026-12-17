@@ -3,6 +3,7 @@ import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-li
 import { PdfToolboxDomainError } from '../../errors';
 import type { CompressionProfile, CompressionReport, DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, FrontMatterStyle } from '../../types.campus';
+import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { getVisualPageGeometry, resolveHorizontalVisualX, visualToPdfCoords } from '../../utils/pageGeometry';
 import { getLocalIsoDate, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import { attachPageLabels, attachRootOutlines, type PageLabelRangeSpec } from '../structural/outlineBuilder';
@@ -242,8 +243,8 @@ export async function executeAcademicCover(
     const f = useBold ? boldFont : font;
     const wrapped = wrapCenteredLines(rendered, f, size, maxTextW);
     for (const line of wrapped) {
-      const tw = f.widthOfTextAtSize(line, size);
-      page.drawText(line, { x: Math.max(54, (width - tw) / 2), y: cursorY, size, font: f, color });
+      const tw = measureBiDiTextWidth(line, f, size, op.direction);
+      drawBiDiText(page, line, { x: Math.max(54, (width - tw) / 2), y: cursorY, size, font: f, color, baseDir: op.direction });
       cursorY -= size * 1.55;
     }
     cursorY -= size * 0.2;
@@ -325,9 +326,9 @@ export async function executeMixedNumbering(
 
     const label = encodeDrawText(rawLabel, hasUnicodeFont);
     const geom = getVisualPageGeometry(page);
-    const textW = font.widthOfTextAtSize(label, 11);
+    const textW = measureBiDiTextWidth(label, font, 11);
     const pos = visualToPdfCoords(geom, (geom.visualWidth - textW) / 2, 22);
-    page.drawText(label, { x: pos.x, y: pos.y, rotate: pos.rotate, size: 11, font, color: rgb(0.2, 0.22, 0.28) });
+    drawBiDiText(page, label, { x: pos.x, y: pos.y, rotate: pos.rotate, size: 11, font, color: rgb(0.2, 0.22, 0.28) });
     onProgress(15 + Math.round(((i + 1) / Math.max(1, pages.length)) * 75), 'numbering-pages');
   }
 

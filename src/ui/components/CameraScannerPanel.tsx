@@ -29,12 +29,18 @@ export function CameraScannerPanel({
   const streamRef = useRef<MediaStream | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [burstActive, setBurstActive] = useState(false);
+  const [burstSteadyTicks, setBurstSteadyTicks] = useState(0);
+  const prevSampleRef = useRef<Uint8ClampedArray | null>(null);
+  const lastCaptureAtRef = useRef(0);
 
   const stopCamera = (): void => {
     if (streamRef.current !== null) {
       for (const track of streamRef.current.getTracks()) track.stop();
       streamRef.current = null;
     }
+    setBurstActive(false);
+    setBurstSteadyTicks(0);
     setCameraActive(false);
   };
 
@@ -96,6 +102,73 @@ export function CameraScannerPanel({
     }
     e.target.value = '';
   };
+
+
+  // Student 5: Notebook Burst Mode — monitors 32×24 luma stability and auto-captures once held steady!
+  useEffect(() => {
+    if (!cameraActive || !burstActive) {
+      prevSampleRef.current = null;
+      setBurstSteadyTicks(0);
+      return;
+    }
+    const probeCanvas = document.createElement('canvas');
+    probeCanvas.width = 32;
+    probeCanvas.height = 24;
+    const probeCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
+
+    const interval = window.setInterval(() => {
+      const video = videoRef.current;
+      if (video === null || video.videoWidth === 0 || probeCtx === null) return;
+      probeCtx.drawImage(video, 0, 0, 32, 24);
+      const curr = probeCtx.getImageData(0, 0, 32, 24).data;
+      const prev = prevSampleRef.current;
+      let meanDiff = 99;
+      if (prev !== null && prev.length === curr.length) {
+        let sum = 0;
+        for (let i = 0; i < curr.length; i += 4) {
+          sum += Math.abs((curr[i] ?? 0) - (prev[i] ?? 0));
+        }
+        meanDiff = sum / (32 * 24);
+      }
+      prevSampleRef.current = new Uint8ClampedArray(curr);
+
+      const now = Date.now();
+      if (meanDiff < 7.5 && now - lastCaptureAtRef.current > 2400) {
+        setBurstSteadyTicks((ticks) => {
+          if (ticks + 1 >= 2) {
+            lastCaptureAtRef.current = now;
+            // Capture current steady frame
+            const cap = document.createElement('canvas');
+            cap.width = video.videoWidth;
+            cap.height = video.videoHeight;
+            const cCtx = cap.getContext('2d');
+            if (cCtx !== null) {
+              cCtx.drawImage(video, 0, 0);
+              cap.toBlob((blob) => {
+                if (blob === null) return;
+                void blob.arrayBuffer().then((buffer) => {
+                  onAddFrame({
+                    id: `burst-${String(Date.now())}`,
+                    fileName: `notebook_page_${String(Date.now()).slice(-4)}.jpg`,
+                    mimeType: 'image/jpeg',
+                    buffer,
+                    filter: defaultFilter,
+                    cropInsetRatio,
+                  });
+                });
+              }, 'image/jpeg', 0.88);
+            }
+            return 0;
+          }
+          return ticks + 1;
+        });
+      } else if (meanDiff >= 12) {
+        setBurstSteadyTicks(0);
+      }
+    }, 600);
+
+    return () => { window.clearInterval(interval); };
+  }, [burstActive, cameraActive, cropInsetRatio, defaultFilter, onAddFrame]);
 
   return (
     <div className="tool-panel">

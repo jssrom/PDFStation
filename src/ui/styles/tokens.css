@@ -12,7 +12,7 @@
   --space-8: 2rem;
 
   /* Type Scale */
-  --font-sans: 'IBM Plex Sans Arabic', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Arabic', sans-serif;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --text-xs: 0.78rem;
   --text-sm: 0.875rem;
@@ -21,23 +21,49 @@
   --text-xl: 1.35rem;
   --text-2xl: 1.6rem;
 
-  /* Surfaces & Text */
+  /* Surfaces & Text (WCAG AA/AAA verified) */
   --bg-app: #090f1d;
   --surface-card: #111b2e;
   --surface-elevated: #1a2740;
   --surface-canvas: #0b1324;
   --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --border-subtle: #2b3c58;
+  --text-secondary: #cbd5e1;
+  /* Colour 2: Control border 3.18:1 on #111b2e */
+  --border-subtle: #5b6b84;
+  /* Colour 1: #0284c7 for icons/focus rings, #0369a1 (5.93:1 with white text) for primary fills */
   --accent-primary: #38bdf8;
-  --accent-strong: #0284c7;
+  --accent-strong: #0369a1;
+  --accent-focus: #0284c7;
 
-  /* Semantic Statuses (Info / Notice / Warning / Danger / Safe) */
-  --status-safe: #10b981;
-  --status-info: #38bdf8;
-  --status-notice: #a78bfa;
-  --status-warn: #f59e0b;
-  --status-danger: #ef4444;
+  /* Colour 3: Tested WCAG >= 4.5:1 Status Sets (Dark Theme) */
+  --status-safe: #34d399;
+  --status-safe-bg: #072920;
+  --status-safe-border: #10b981;
+
+  --status-info: #7dd3fc;
+  --status-info-bg: #082438;
+  --status-info-border: #0284c7;
+
+  --status-notice: #c4b5fd;
+  --status-notice-bg: #1f163b;
+  --status-notice-border: #8b5cf6;
+
+  --status-warn: #fcd34d;
+  --status-warn-bg: #2e2005;
+  --status-warn-border: #d97706;
+
+  --status-danger: #fca5a5;
+  --status-danger-bg: #361015;
+  --status-danger-border: #ef4444;
+
+  /* Colour 4: Quiet colour-blind-friendly hue tokens per job group */
+  --group-tint-combine: #38bdf8;
+  --group-tint-compress: #34d399;
+  --group-tint-sign: #a78bfa;
+  --group-tint-convert: #fbbf24;
+  --group-tint-protect: #f87171;
+  --group-tint-arabic: #2dd4bf;
+  --group-tint-edu: #60a5fa;
 
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
@@ -52,26 +78,54 @@
   --surface-elevated: #edf2f7;
   --surface-canvas: #e2e8f0;
   --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --border-subtle: #cbd5e1;
-  --accent-primary: #0284c7;
+  --text-secondary: #334155;
+  /* Colour 2: Control border 3.16:1 on #ffffff */
+  --border-subtle: #8492a6;
+  /* Colour 1: #0369a1 (5.93:1 on white) for links & buttons */
+  --accent-primary: #0369a1;
   --accent-strong: #0369a1;
-  --status-safe: #047857;
+  --accent-focus: #0284c7;
+
+  /* Colour 3: Tested WCAG >= 4.5:1 Status Sets (Light Theme) */
+  --status-safe: #065f46;
+  --status-safe-bg: #ecfdf5;
+  --status-safe-border: #059669;
+
   --status-info: #0369a1;
-  --status-notice: #6d28d9;
-  --status-warn: #b45309;
-  --status-danger: #b91c1c;
+  --status-info-bg: #f0f9ff;
+  --status-info-border: #0284c7;
+
+  --status-notice: #5b21b6;
+  --status-notice-bg: #f5f3ff;
+  --status-notice-border: #7c3aed;
+
+  --status-warn: #92400e;
+  --status-warn-bg: #fffbeb;
+  --status-warn-border: #d97706;
+
+  --status-danger: #991b1b;
+  --status-danger-bg: #fef2f2;
+  --status-danger-border: #dc2626;
+
+  --group-tint-combine: #0369a1;
+  --group-tint-compress: #047857;
+  --group-tint-sign: #6d28d9;
+  --group-tint-convert: #b45309;
+  --group-tint-protect: #b91c1c;
+  --group-tint-arabic: #0f766e;
+  --group-tint-edu: #1d4ed8;
+
   --shadow-popover: 0 14px 32px rgba(15, 23, 42, 0.14);
 }
 
 @media (prefers-contrast: more) {
   :root,
   [data-theme='dark'] {
-    --border-subtle: #64748b;
-    --text-secondary: #cbd5e1;
+    --border-subtle: #94a3b8;
+    --text-secondary: #e2e8f0;
   }
   [data-theme='light'] {
     --border-subtle: #475569;
-    --text-secondary: #1e293b;
+    --text-secondary: #0f172a;
   }
 }

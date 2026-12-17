@@ -160,7 +160,9 @@ export interface OutputArtifact {
     | 'image/jpeg'
     | 'text/plain'
     | 'text/markdown'
-    | 'text/csv';
+    | 'text/csv'
+    | 'image/svg+xml'
+    | 'text/css';
   readonly byteLength: number;
   readonly buffer: ArrayBuffer;
 }
@@ -220,6 +222,7 @@ export type PdfToolboxErrorCode =
   | 'MEMORY_LIMIT_EXCEEDED'
   | 'OPFS_NOT_AVAILABLE'
   | 'WASM_MODULE_LOAD_FAILED'
+  | 'OCR_MODELS_NOT_INSTALLED'
   | 'JOB_CANCELLED'
   | 'UNKNOWN_PROCESSING_ERROR';
 

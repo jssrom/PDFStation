@@ -134,3 +134,18 @@ export async function deleteRecoverableSessionFiles(
   }
   clearRecoverableSessionMeta();
 }
+
+const LEGACY_MIGRATION_FLAG = 'pdftoolbox.recovery.optin.migrated.v2';
+
+export async function migrateLegacySessionBackupOnce(optInEnabled: boolean): Promise<void> {
+  try {
+    if (window.localStorage.getItem(LEGACY_MIGRATION_FLAG) === '1') return;
+    window.localStorage.setItem(LEGACY_MIGRATION_FLAG, '1');
+    if (!optInEnabled) {
+      const stale = loadRecoverableSession();
+      if (stale.length > 0) await deleteRecoverableSessionFiles(stale);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}

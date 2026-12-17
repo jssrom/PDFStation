@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { openLocalPdfJsDocument, type PdfJsDocument } from '@core/rendering/pdfjsLoader';
-import { clampCanvasDimensions } from '@core/utils/securityUtils';
+import { clampCanvasDimensions, containsArabicScript } from '@core/utils/securityUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
 
@@ -25,6 +25,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
   const [searchQuery, setSearchQuery] = useState('');
   const [matchedPages, setMatchedPages] = useState<readonly number[]>([]);
   const [searching, setSearching] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
   useEffect(() => {
     if (buffer === null) {
@@ -64,6 +65,8 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
 
     return () => {
       controller.abort();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+      setSpeaking(false);
       if (currentDoc !== null) void currentDoc.destroy();
     };
   }, [buffer, isAr]);
@@ -156,6 +159,35 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
     }
   };
 
+
+  // Student 6: Read selected PDF page aloud using built-in browser speech voices (offline, zero network)
+  const handleToggleReadAloud = async (): Promise<void> => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || loadedDoc === null) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    const safePage = Math.min(loadedDoc.numPages, Math.max(1, pageNum));
+    const page = await loadedDoc.getPage(safePage);
+    let pageText = '';
+    try {
+      const tc = await page.getTextContent();
+      pageText = tc.items.map((it) => it.str ?? '').join(' ').replace(/\s+/g, ' ').trim();
+    } finally {
+      page.cleanup();
+    }
+    if (pageText.length === 0) return;
+
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(pageText.slice(0, 4000));
+    utter.lang = containsArabicScript(pageText) ? 'ar-SA' : 'en-US';
+    utter.onend = () => { setSpeaking(false); };
+    utter.onerror = () => { setSpeaking(false); };
+    setSpeaking(true);
+    window.speechSynthesis.speak(utter);
+  };
+
   if (buffer === null) return null;
   const numPages = loadedDoc?.numPages ?? 0;
 
@@ -190,6 +222,14 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
               win.document.body.appendChild(img);
             }
           }}>🖨 {isAr ? 'طباعة الصفحة' : 'Print Page'}</button>
+          <button
+            type="button"
+            className={speaking ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+            disabled={loadedDoc === null}
+            onClick={() => { void handleToggleReadAloud(); }}
+          >
+            {speaking ? (isAr ? '⏹ إيقاف القراءة' : '⏹ Stop Reading') : (isAr ? '🔊 اقرأ الصفحة' : '🔊 Read Aloud')}
+          </button>
 
           <input
             type="search"

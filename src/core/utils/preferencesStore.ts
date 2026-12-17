@@ -3,18 +3,26 @@ import { TOOL_MICRO_GUIDES } from './toolMicroGuides';
 
 const PREFS_KEY = 'pdftoolbox.user.prefs.v1';
 
+export type PreferredDigitStyle = 'western' | 'arabic-indic';
+
 export interface UserPreferences {
   readonly uiMode: 'simple' | 'advanced';
   readonly pinnedTools: readonly ActiveWorkspaceTool[];
   readonly recentTools: readonly ActiveWorkspaceTool[];
   readonly enableSessionBackup: boolean;
+  readonly defaultDigits: PreferredDigitStyle;
+  readonly dismissedWhatsNewVersion: string;
 }
+
+export const CURRENT_WHATS_NEW_VERSION = '3.0.0';
 
 export const DEFAULT_PREFS: UserPreferences = {
   uiMode: 'simple',
-  pinnedTools: ['compress-target-size', 'merge', 'id-card-merge', 'sign-handwritten'],
+  pinnedTools: ['compress', 'merge', 'id-card-merge', 'sign-handwritten'],
   recentTools: [],
   enableSessionBackup: false,
+  defaultDigits: 'western',
+  dismissedWhatsNewVersion: '',
 };
 
 function isValidTool(value: unknown): value is ActiveWorkspaceTool {
@@ -41,6 +49,9 @@ export function loadUserPreferences(): UserPreferences {
       pinnedTools: pinned,
       recentTools: recent,
       enableSessionBackup: obj['enableSessionBackup'] === true,
+      defaultDigits: obj['defaultDigits'] === 'arabic-indic' ? 'arabic-indic' : 'western',
+      dismissedWhatsNewVersion:
+        typeof obj['dismissedWhatsNewVersion'] === 'string' ? obj['dismissedWhatsNewVersion'] : '',
     };
   } catch {
     return DEFAULT_PREFS;

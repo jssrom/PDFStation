@@ -14,6 +14,20 @@ export interface FormFillOverlayItem {
   readonly fontSize: number;
 }
 
+export type TypoFontFamily = 'sans' | 'serif' | 'mono';
+
+export interface TypoPatchItem {
+  readonly id: string;
+  readonly pageNumber: number; // 1-based
+  readonly xRatio: number; // 0..1 from left
+  readonly yRatio: number; // 0..1 from top
+  readonly widthRatio: number; // 0..1
+  readonly heightRatio: number; // 0..1
+  readonly replacementText: string;
+  readonly fontSize: number;
+  readonly fontFamily: TypoFontFamily;
+}
+
 export interface ReceiptEntryInput {
   readonly id: string;
   readonly fileName: string;
@@ -117,5 +131,32 @@ export type EverydayToolOperation =
   | {
       readonly tool: 'strip-hyperlinks';
       readonly documentId: DocumentId;
+      readonly outputFileName: string;
+    }
+  // Normal User 2: Split PDF into size-bounded parts under N MB (with page ranges in filenames)
+  | {
+      readonly tool: 'split-by-size';
+      readonly documentId: DocumentId;
+      readonly maxPartSizeMb: number;
+      readonly outputBaseName: string;
+    }
+  // Normal User 3: Repair Damaged PDF via MuPDF xref rebuild
+  | {
+      readonly tool: 'repair-pdf';
+      readonly documentId: DocumentId;
+      readonly outputFileName: string;
+    }
+  // Normal User 4: Auto-Straighten Sideways Pages by detecting text baseline orientation
+  | {
+      readonly tool: 'auto-straighten';
+      readonly documentId: DocumentId;
+      readonly outputFileName: string;
+    }
+  // Normal User 7: Fix a Typo in Place (white mask + closely matching font)
+  | {
+      readonly tool: 'fix-typo';
+      readonly documentId: DocumentId;
+      readonly patches: readonly TypoPatchItem[];
+      readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     };

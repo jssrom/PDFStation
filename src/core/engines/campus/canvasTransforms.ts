@@ -4,7 +4,7 @@ import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, ScannerFilter } from '../../types.campus';
 import { clampCanvasDimensions } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
-import { encodeRgbaBuffer, openMuPdfRasterSession } from '../wasm/mupdfRasterizer';
+import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);

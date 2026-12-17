@@ -3,7 +3,8 @@ import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, StandardFonts, 
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, PreflightIssue, PreflightReport, VisualDiffPageSummary, VisualDiffReport } from '../../types.campus';
-import { encodeRgbaBuffer, openMuPdfRasterSession } from '../wasm/mupdfRasterizer';
+import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
@@ -113,7 +114,6 @@ export async function executeVisualDiff(
   const sessionB = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentBId));
   const outDoc = await PDFDocument.create();
   const pageSummaries: VisualDiffPageSummary[] = [];
-  let changedPageCount = 0;
 
   try {
     const fpsA: Uint8Array[] = [];
@@ -137,7 +137,6 @@ export async function executeVisualDiff(
       if (item.kind === 'added' || item.kind === 'removed') {
         const isAdded = item.kind === 'added';
         pageSummaries.push({ pageNumber: displayNum, diffPercent: 100, status: item.kind });
-        changedPageCount += 1;
 
         const solo = isAdded ? sessionB.renderPageRgba(item.idxB, 1) : sessionA.renderPageRgba(item.idxA, 1);
         const tinted = new Uint8ClampedArray(solo.rgba);
@@ -196,7 +195,6 @@ export async function executeVisualDiff(
       const jpgBytes = await encodeRgbaBuffer(out, w, h, 'image/jpeg', 0.84);
       const diffPercent = Number(((changedPixels / Math.max(1, w * h)) * 100).toFixed(2));
       const isChanged = diffPercent >= 0.05;
-      if (isChanged) changedPageCount += 1;
       pageSummaries.push({ pageNumber: displayNum, diffPercent, status: isChanged ? 'changed' : 'identical' });
 
       const outW = Math.max(rA.pageWidthPt, rB.pageWidthPt);
@@ -214,7 +212,7 @@ export async function executeVisualDiff(
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return {
-    diffReport: { docAPages: sessionA.numPages, docBPages: sessionB.numPages, changedPageCount, pages: pageSummaries },
+    diffReport: { docAPages: sessionA.numPages, docBPages: sessionB.numPages, changedPageCount: pageSummaries.filter((p) => p.status !== 'identical').length, pages: pageSummaries },
     artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }],
   };
 }
@@ -294,6 +292,89 @@ export async function executeTrueRedaction(
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
+function decodeContentStreamText(stream: PDFRawStream): string {
+  const filter = stream.dict.get(PDFName.of('Filter'));
+  try {
+    const raw = filter === PDFName.of('FlateDecode') ? unzlibSync(stream.contents) : stream.contents;
+    return new TextDecoder('latin1').decode(raw);
+  } catch {
+    return '';
+  }
+}
+
+function extractPlacedImageSizesPt(
+  doc: PDFDocument,
+): ReadonlyMap<string, { readonly maxPlacedW: number; readonly maxPlacedH: number }> {
+  const result = new Map<string, { maxPlacedW: number; maxPlacedH: number }>();
+  for (const page of doc.getPages()) {
+    const resources = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
+    const xObjects = resources?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+    if (xObjects === undefined) continue;
+
+    const contentsObj = page.node.get(PDFName.of('Contents'));
+    const streams: PDFRawStream[] = [];
+    if (contentsObj instanceof PDFRef) {
+      const resolved = doc.context.lookup(contentsObj);
+      if (resolved instanceof PDFRawStream) streams.push(resolved);
+      else if (resolved instanceof PDFArray) {
+        for (let i = 0; i < resolved.size(); i += 1) {
+          const item = doc.context.lookup(resolved.get(i));
+          if (item instanceof PDFRawStream) streams.push(item);
+        }
+      }
+    } else if (contentsObj instanceof PDFArray) {
+      for (let i = 0; i < contentsObj.size(); i += 1) {
+        const item = doc.context.lookup(contentsObj.get(i));
+        if (item instanceof PDFRawStream) streams.push(item);
+      }
+    }
+    const contentStr = streams.map(decodeContentStreamText).join(' ');
+    if (contentStr.length === 0) continue;
+
+    type Mat = readonly [number, number, number, number, number, number];
+    const mul = (m1: Mat, m2: Mat): Mat => [
+      m1[0] * m2[0] + m1[2] * m2[1],
+      m1[1] * m2[0] + m1[3] * m2[1],
+      m1[0] * m2[2] + m1[2] * m2[3],
+      m1[1] * m2[2] + m1[3] * m2[3],
+      m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+      m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+    ];
+    const stack: Mat[] = [];
+    let ctm: Mat = [1, 0, 0, 1, 0, 0];
+    const tokens = contentStr.match(/\/[^\s/<>[\]()]+|[-+]?(?:\d+\.?\d*|\.\d+)|\b(?:q|Q|cm|Do)\b/g);
+    if (tokens === null) continue;
+    const numBuf: number[] = [];
+    let lastName: string | null = null;
+    for (const tok of tokens) {
+      if (tok === 'q') { stack.push(ctm); numBuf.length = 0; }
+      else if (tok === 'Q') { ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0]; numBuf.length = 0; }
+      else if (tok === 'cm' && numBuf.length >= 6) {
+        const vals = numBuf.slice(-6);
+        ctm = mul(ctm, [vals[0] ?? 1, vals[1] ?? 0, vals[2] ?? 0, vals[3] ?? 1, vals[4] ?? 0, vals[5] ?? 0]);
+        numBuf.length = 0;
+      } else if (tok === 'Do' && lastName !== null) {
+        const refObj = xObjects.get(PDFName.of(lastName.slice(1)));
+        if (refObj instanceof PDFRef) {
+          const placedW = Math.hypot(ctm[0], ctm[1]);
+          const placedH = Math.hypot(ctm[2], ctm[3]);
+          const tag = refObj.toString();
+          const prev = result.get(tag);
+          if (prev === undefined) result.set(tag, { maxPlacedW: placedW, maxPlacedH: placedH });
+          else { prev.maxPlacedW = Math.max(prev.maxPlacedW, placedW); prev.maxPlacedH = Math.max(prev.maxPlacedH, placedH); }
+        }
+        lastName = null;
+        numBuf.length = 0;
+      } else if (tok.startsWith('/')) { lastName = tok; }
+      else {
+        const n = Number.parseFloat(tok);
+        if (Number.isFinite(n)) { numBuf.push(n); if (numBuf.length > 12) numBuf.shift(); }
+      }
+    }
+  }
+  return result;
+}
+
 export async function executePrintPreflight(
   op: Extract<CampusToolOperation, { readonly tool: 'print-preflight' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
@@ -305,19 +386,24 @@ export async function executePrintPreflight(
   const sizeSet = new Set<string>();
   for (const p of pages) sizeSet.add(`${String(Math.round((p.getWidth() / 72) * 25.4))}×${String(Math.round((p.getHeight() / 72) * 25.4))} mm`);
   const uniquePageSizes = Array.from(sizeSet);
+  const placedSizes = extractPlacedImageSizesPt(doc);
   let lowDpiImageCount = 0;
   let unembeddedFontCount = 0;
 
-  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
     if (obj instanceof PDFRawStream && obj.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) {
       const wObj = obj.dict.get(PDFName.of('Width'));
       const hObj = obj.dict.get(PDFName.of('Height'));
       const wPx = wObj instanceof PDFNumber ? wObj.asNumber() : 0;
       const hPx = hObj instanceof PDFNumber ? hObj.asNumber() : 0;
-      const avgPageIn = pages.length > 0 ? Math.max(...pages.map((p) => p.getWidth())) / 72 : 8.27;
-      const estimatedFullWidthDpi = Math.max(wPx, hPx) / Math.max(1, avgPageIn);
-      // Skip small icons/logos (<= 160 px); flag full-width photos whose effective print DPI < 130
-      if (wPx > 160 && hPx > 160 && estimatedFullWidthDpi < 130) lowDpiImageCount += 1;
+      if (wPx <= 0 || hPx <= 0) continue;
+      const placed = placedSizes.get(ref.toString());
+      if (placed !== undefined && placed.maxPlacedW > 4 && placed.maxPlacedH > 4) {
+        if (Math.min(wPx / (placed.maxPlacedW / 72), hPx / (placed.maxPlacedH / 72)) < 140) lowDpiImageCount += 1;
+      } else {
+        const avgPageIn = pages.length > 0 ? Math.max(...pages.map((p) => p.getWidth())) / 72 : 8.27;
+        if (wPx > 160 && hPx > 160 && Math.max(wPx, hPx) / Math.max(1, avgPageIn) < 140) lowDpiImageCount += 1;
+      }
     } else if (obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('FontDescriptor')) {
       if (!obj.has(PDFName.of('FontFile')) && !obj.has(PDFName.of('FontFile2')) && !obj.has(PDFName.of('FontFile3'))) unembeddedFontCount += 1;
     }
@@ -328,16 +414,16 @@ export async function executePrintPreflight(
       ? { severity: 'pass', code: 'PAGE_SIZES_UNIFORM', message: `All ${String(pages.length)} pages share uniform dimensions (${uniquePageSizes[0] ?? 'N/A'}).` }
       : { severity: 'warn', code: 'MIXED_PAGE_SIZES', message: `Detected ${String(uniquePageSizes.length)} mixed page sizes: ${uniquePageSizes.join(', ')}.` },
     lowDpiImageCount === 0
-      ? { severity: 'pass', code: 'IMAGES_PRINT_READY', message: 'No low-resolution raster images detected.' }
-      : { severity: 'warn', code: 'LOW_DPI_IMAGES', message: `Found ${String(lowDpiImageCount)} low-resolution image(s) for A4 print.` },
+      ? { severity: 'pass', code: 'IMAGES_PRINT_READY', message: 'All placed raster images meet print resolution (>= 140 DPI).' }
+      : { severity: 'warn', code: 'LOW_DPI_IMAGES', message: `Found ${String(lowDpiImageCount)} low-resolution placed image(s) (< 140 DPI at print size).` },
     unembeddedFontCount === 0
-      ? { severity: 'pass', code: 'FONTS_OK', message: 'All detected font descriptors include embedded font data.' }
-      : { severity: 'fail', code: 'UNEMBEDDED_FONTS', message: `Detected ${String(unembeddedFontCount)} unembedded font descriptor(s).` },
+      ? { severity: 'pass', code: 'FONTS_OK', message: 'All detected font descriptors include embedded font programs.' }
+      : { severity: 'warn', code: 'UNEMBEDDED_FONTS', message: `Found ${String(unembeddedFontCount)} unembedded font descriptor(s).` },
   ];
-  if (doc.isEncrypted) issues.push({ severity: 'fail', code: 'ENCRYPTED_OR_SIGNED', message: 'Document is encrypted; unlock before printing.' });
+  if (doc.isEncrypted) issues.push({ severity: 'fail', code: 'ENCRYPTED_OR_SIGNED', message: 'Document is encrypted; unlock it before sending to a print shop.' });
 
   onProgress(100, 'done');
-  return { pageCount: pages.length, uniquePageSizes, lowDpiImageCount, unembeddedFontCount, issues, readyForPrint: issues.every((issue) => issue.severity !== 'fail') };
+  return { pageCount: pages.length, uniquePageSizes, lowDpiImageCount, unembeddedFontCount, issues, readyForPrint: issues.every((i) => i.severity !== 'fail') };
 }
 
 export async function executeStripHeaderFooter(
@@ -414,7 +500,12 @@ export async function executeShareSafePreset(
     if (safeText.length > 0) {
       for (const page of doc.getPages()) {
         const { width, height } = page.getSize();
-        page.drawText(safeText, { x: width * 0.2, y: height * 0.35, size: 32, font, color: rgb(0.45, 0.5, 0.6), opacity: 0.18, rotate: degrees(45) });
+        const wmW = measureBiDiTextWidth(safeText, font, 32);
+      const wmH = font.heightAtSize(32);
+      const rad = (45 * Math.PI) / 180;
+      const cx = width / 2 - (wmW / 2) * Math.cos(rad) + (wmH / 2) * Math.sin(rad);
+      const cy = height / 2 - (wmW / 2) * Math.sin(rad) - (wmH / 2) * Math.cos(rad);
+      drawBiDiText(page, safeText, { x: cx, y: cy, size: 32, font, color: rgb(0.45, 0.5, 0.6), opacity: 0.18, rotate: degrees(45) });
       }
     }
   }

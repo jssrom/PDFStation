@@ -8,8 +8,9 @@ import type {
 } from './types';
 import type { CampusToolOperation } from './types.campus';
 import type { EverydayToolOperation } from './types.everyday';
-import type { Stage5ToolOperation } from './types.stage5';
-import type { Stage6ToolOperation } from './types.stage6';
+import type { Stage5ToolOperation } from './types.student';
+import type { DesignerToolOperation } from './types.designer';
+import type { Stage6ToolOperation } from './types.teacher';
 import type { SecurityOperation, WatermarkAndNumberingOperation } from './types.v2';
 
 export type UnifiedToolOperation =
@@ -19,7 +20,8 @@ export type UnifiedToolOperation =
   | CampusToolOperation
   | EverydayToolOperation
   | Stage5ToolOperation
-  | Stage6ToolOperation;
+  | Stage6ToolOperation
+  | DesignerToolOperation;
 
 export type ActiveWorkspaceTool = UnifiedToolOperation['tool'] | 'desktop-batch' | 'bayan-arabic-studio';
 
@@ -93,7 +95,14 @@ export function extractUnifiedTransferables(request: UnifiedWorkerRequest): Tran
       op.tool === 'exam-builder' ||
       op.tool === 'class-list-personalize' ||
       op.tool === 'tap-to-grade' ||
-      op.tool === 'signin-sheet-generator'
+      op.tool === 'signin-sheet-generator' ||
+      op.tool === 'offline-ocr' ||
+      op.tool === 'bubble-answer-sheet' ||
+      op.tool === 'fix-typo' ||
+      op.tool === 'bibtex-references' ||
+      op.tool === 'highlights-to-quiz' ||
+      op.tool === 'practice-paper' ||
+      op.tool === 'exam-room-labels'
     ) {
       if (op.arabicFontBytes !== undefined) seen.add(op.arabicFontBytes);
     } else if (op.tool === 'sign-handwritten') {

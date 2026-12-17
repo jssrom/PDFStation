@@ -7,7 +7,7 @@ import {
   type ArabicDirectionMode,
   type ArabicRepairOptions,
   type NumeralUnificationMode,
-} from '@core/engines/bayan/arabicRepairPipeline';
+} from '@core/engines/arabic/arabicRepairPipeline';
 import { extractArabicTextFromPdfBuffer } from '@core/engines/campus/arabicTextFixer';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
@@ -184,9 +184,38 @@ function renderInlineSegments(text: string): readonly (string | { readonly kind:
   return parts;
 }
 
-function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: string): void {
+
+const SUPERSCRIPT_MAP: Readonly<Record<string, string>> = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  '+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ', x: 'ˣ',
+};
+const SUBSCRIPT_MAP: Readonly<Record<string, string>> = {
+  '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉',
+  '+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎', i: 'ᵢ', n: 'ₙ', x: 'ₓ',
+};
+const LATEX_SYMBOLS: readonly (readonly [string, string])[] = [
+  ['\\alpha', 'α'], ['\\beta', 'β'], ['\\gamma', 'γ'], ['\\delta', 'δ'], ['\\Delta', 'Δ'],
+  ['\\theta', 'θ'], ['\\lambda', 'λ'], ['\\mu', 'μ'], ['\\pi', 'π'], ['\\sigma', 'σ'],
+  ['\\Sigma', 'Σ'], ['\\omega', 'ω'], ['\\sum', '∑'], ['\\int', '∫'], ['\\infty', '∞'],
+  ['\\pm', '±'], ['\\times', '×'], ['\\div', '÷'], ['\\le', '≤'], ['\\ge', '≥'],
+  ['\\neq', '≠'], ['\\approx', '≈'],
+];
+
+function formatMathUnicode(expr: string): string {
+  let out = expr
+    .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1) / ($2)')
+    .replace(/\\sqrt\{([^{}]+)\}/g, '√($1)');
+  for (const [cmd, sym] of LATEX_SYMBOLS) out = out.split(cmd).join(sym);
+  return out
+    .replace(/\^\{([^{}]+)\}/g, (_, g: string) => Array.from(g).map((c) => SUPERSCRIPT_MAP[c] ?? c).join(''))
+    .replace(/\^([0-9n+-])/g, (_, c: string) => SUPERSCRIPT_MAP[c] ?? c)
+    .replace(/_\{([^{}]+)\}/g, (_, g: string) => Array.from(g).map((c) => SUBSCRIPT_MAP[c] ?? c).join(''))
+    .replace(/_([0-9inx+-])/g, (_, c: string) => SUBSCRIPT_MAP[c] ?? c);
+}
+
+function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: string): boolean {
   const win = window.open('', '_blank', 'width=960,height=1100');
-  if (win === null) return;
+  if (win === null) return false;
 
   const doc = win.document;
   doc.documentElement.lang = 'ar';
@@ -267,7 +296,7 @@ function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: stri
     } else if (block.kind === 'math') {
       const div = doc.createElement('div');
       div.className = 'math-block';
-      div.textContent = block.expr;
+      div.textContent = formatMathUnicode(block.expr);
       doc.body.appendChild(div);
     } else if (block.kind === 'list') {
       const listEl = doc.createElement(block.ordered ? 'ol' : 'ul');
@@ -307,11 +336,11 @@ function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: stri
       title.textContent = 'فهرس المحتويات';
       box.appendChild(title);
       const ul = doc.createElement('ul');
-      for (const h of headings) {
+      headings.forEach((h, hIdx) => {
         const li = doc.createElement('li');
-        li.textContent = h.text;
+        li.textContent = `${String(hIdx + 1)}. ${h.text}`;
         ul.appendChild(li);
-      }
+      });
       box.appendChild(ul);
       doc.body.appendChild(box);
     } else if (block.kind === 'image') {
@@ -326,10 +355,11 @@ function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: stri
     }
   }
 
-  win.setTimeout(() => {
-    win.focus();
-    win.print();
-  }, 200);
+  const triggerPrint = (): void => { win.focus(); win.print(); };
+  const docFonts = (doc as Document & { readonly fonts?: { readonly ready: Promise<unknown> } }).fonts;
+  if (docFonts !== undefined) { void docFonts.ready.then(() => { win.setTimeout(triggerPrint, 80); }); }
+  else { win.setTimeout(triggerPrint, 200); }
+  return true;
 }
 
 export function BayanArabicStudio({
@@ -345,6 +375,7 @@ export function BayanArabicStudio({
   const [pageRangeExpr, setPageRangeExpr] = useState('');
   const [extractingPdf, setExtractingPdf] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [printBlockedError, setPrintBlockedError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const [repairOpts, setRepairOpts] = useState<ArabicRepairOptions>(DEFAULT_ARABIC_REPAIR_OPTIONS);
@@ -635,12 +666,13 @@ export function BayanArabicStudio({
               type="button"
               className="btn btn--primary"
               disabled={markdownSource.trim().length === 0}
-              onClick={() => { openVectorRtlPrintWindow(parsedBlocks, 'BayanPDF-Document'); }}
+              onClick={() => { setPrintBlockedError(null); if (!openVectorRtlPrintWindow(parsedBlocks, 'BayanPDF-Document')) setPrintBlockedError(isAr ? 'حظر المتصفح نافذة الطباعة المنبثقة. اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد الضغط على تصدير PDF.' : 'Your browser blocked the print popup window. Allow popups for this site and click Export PDF again.'); }}
             >
               🖨 {isAr ? 'تصدير PDF متجه عالي الدقة (A4 Vector)' : 'Export Crisp Vector Arabic PDF (A4)'}
             </button>
           </div>
 
+          {printBlockedError !== null && (<div className="alert-banner alert-banner--warn" role="alert">{printBlockedError}</div>)}
           <div className="bayan-split-grid">
             <label className="field">
               <span>{isAr ? 'محرر Markdown العربي (يدعم لصق الصور، [TOC]، تنبيه، ---pagebreak---)' : 'Native RTL Markdown Editor (paste images, [TOC], callouts, ---pagebreak---)'}</span>
@@ -680,7 +712,7 @@ export function BayanArabicStudio({
                   return <pre key={idx} className="bayan-code-block" dir="ltr"><code>{block.code}</code></pre>;
                 }
                 if (block.kind === 'math') {
-                  return <div key={idx} className="bayan-math-block" dir="ltr">{block.expr}</div>;
+                  return <div key={idx} className="bayan-math-block" dir="ltr">{formatMathUnicode(block.expr)}</div>;
                 }
                 if (block.kind === 'list') {
                   const ListTag = block.ordered ? 'ol' : 'ul';

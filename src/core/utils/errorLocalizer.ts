@@ -34,6 +34,11 @@ export function localizeToolboxError(
       ? 'حجم الملف يتجاوز مساحة الذاكرة المتاحة على جهازك. جرّب تقسيم الملف أولاً أو إغلاق التبويبات الأخرى.'
       : 'File size exceeds available device memory. Try splitting the PDF first or closing other tabs.';
   }
+  if (code === 'OCR_MODELS_NOT_INSTALLED') {
+    return isAr
+      ? 'حزمة التعرّف الضوئي (OCR) غير محمّلة على جهازك بعد. فعّل خيار «تنزيل حزمة OCR لمرة واحدة (~12 MB)» أعلاه ليتم حفظها محلياً والعمل بدون إنترنت لاحقاً.'
+      : 'Offline OCR language pack is not cached on this device yet. Enable the one-time "Download & cache OCR pack (~12 MB)" option above to save it locally for offline use.';
+  }
   if (code === 'WASM_MODULE_LOAD_FAILED') {
     return isAr
       ? `تعذر تشغيل محرك المعالجة المحلي (${rawMsg}). تأكد من تحديث المتصفح أو إعادة تحميل الصفحة.`

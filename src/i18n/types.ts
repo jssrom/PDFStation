@@ -1,18 +1,54 @@
 export type Locale = 'ar' | 'en';
-export type TextDirection = 'rtl' | 'ltr';
+export type Direction = 'rtl' | 'ltr';
 
-export interface TranslationDictionary {
+export interface I18nDictionary {
   readonly app: {
     readonly title: string;
     readonly subtitle: string;
     readonly privacyBadge: string;
-    readonly offlineReady: string;
     readonly offlineActive: string;
+    readonly dropHint: string;
+    readonly selectFiles: string;
+    readonly processButton: string;
+    readonly cancelButton: string;
+    readonly downloadButton: string;
+    readonly clearWorkspace: string;
     readonly switchLanguage: string;
     readonly toggleTheme: string;
-    readonly dropHint: string;
     readonly pagesLabel: string;
+    readonly filesLabel: string;
     readonly readyResultTitle: string;
+    readonly simpleMode: string;
+    readonly allToolsMode: string;
+    readonly searchLabel: string;
+    readonly settingsLabel: string;
+    readonly keepDrafts: string;
+    readonly samplePdfButton: string;
+    readonly generatingSample: string;
+  };
+  readonly actions: {
+    readonly process: string;
+    readonly cancel: string;
+    readonly download: string;
+    readonly clearAll: string;
+    readonly wipeMetadataForPrivacy: string;
+  };
+  readonly audiences: {
+    readonly all: string;
+    readonly everyday: string;
+    readonly student: string;
+    readonly teacher: string;
+  };
+  readonly workspace: {
+    readonly workingOn: string;
+    readonly modeSwitchLabel: string;
+    readonly moreToolsLabel: string;
+    readonly filterByRole: string;
+    readonly sessionTrayTitle: string;
+    readonly undoLabel: string;
+    readonly redoLabel: string;
+    readonly recentTools: string;
+    readonly pinnedTools: string;
   };
   readonly tools: {
     readonly merge: string;
@@ -24,9 +60,17 @@ export interface TranslationDictionary {
     readonly imagesToPdf: string;
     readonly pdfToImages: string;
   };
+  readonly compression: {
+    readonly webPreset: string;
+    readonly balancedPreset: string;
+    readonly printPreset: string;
+    readonly keptOriginalNotice: string;
+    readonly noSavingsNotice: string;
+  };
   readonly warnings: {
     readonly digitalSignatureTitle: string;
     readonly digitalSignatureBody: string;
+    readonly digitalSignatureConfirm: string;
     readonly embeddedScriptsTitle: string;
     readonly embeddedScriptsBody: string;
     readonly encryptedTitle: string;
@@ -34,25 +78,8 @@ export interface TranslationDictionary {
     readonly corruptedTitle: string;
     readonly corruptedBody: string;
   };
-  readonly compression: {
-    readonly webPreset: string;
-    readonly balancedPreset: string;
-    readonly printPreset: string;
-    readonly noSavingsNotice: string;
-    readonly savedPrefix: string;
-  };
-  readonly actions: {
-    readonly selectFiles: string;
-    readonly process: string;
-    readonly cancel: string;
-    readonly download: string;
-    readonly clearAll: string;
-    readonly wipeMetadataForPrivacy: string;
-  };
   readonly errors: {
-    readonly invalidPageRange: string;
     readonly memoryLimitExceeded: string;
-    readonly wasmLoadFailed: string;
     readonly unknownError: string;
   };
 }

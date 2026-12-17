@@ -2,7 +2,7 @@ import { zipSync, type Zippable } from 'fflate';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact, ToolOperation } from '../../types';
 import { sanitizeZipEntryName } from '../../utils/securityUtils';
-import { openMuPdfRasterSession } from '../wasm/mupdfRasterizer';
+import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import type { ProgressCallback } from './structuralEngine';
 
 function toIndependentArrayBuffer(bytes: Uint8Array): ArrayBuffer {

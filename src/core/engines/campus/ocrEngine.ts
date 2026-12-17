@@ -1,20 +1,23 @@
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
+import { drawBiDiText } from '../../utils/bidiPdfDraw';
+import { prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
-import { openMuPdfRasterSession } from '../wasm/mupdfRasterizer';
+import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+
+interface TesseractLineLike {
+  readonly text: string;
+  readonly bbox: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+}
 
 interface TesseractWorkerOptions {
   readonly workerPath?: string;
   readonly corePath?: string;
   readonly langPath?: string;
   readonly workerBlobURL?: boolean;
-}
-
-interface TesseractLineLike {
-  readonly text: string;
-  readonly bbox: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
 }
 
 interface TesseractWorkerLike {
@@ -45,8 +48,12 @@ function resolveLocalOcrBaseUrl(): string {
 }
 
 /**
- * Strictly local-only Offline OCR: points Tesseract workerPath, corePath, and langPath
- * exclusively to same-origin `/ocr/` so it NEVER reaches out to public CDNs (jsDelivr).
+ * Critical 6: Privacy-first Offline OCR.
+ * - By default (allowRemoteModelDownload !== true), looks strictly in same-origin `/ocr/` and fails
+ *   with a localized `OCR_MODELS_NOT_INSTALLED` prompt rather than silently contacting a CDN.
+ * - When the user explicitly enables the one-time download toggle, Tesseract downloads and caches
+ *   the language pack in IndexedDB for future offline use.
+ * - Embeds a Unicode font when provided so Arabic recognized text is searchable & copyable!
  */
 export async function executeOfflineOcr(
   op: Extract<CampusToolOperation, { readonly tool: 'offline-ocr' }>,
@@ -58,28 +65,47 @@ export async function executeOfflineOcr(
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   }
 
-  onProgress(5, 'loading-local-ocr-wasm');
+  onProgress(5, 'loading-ocr-engine');
   const ocrBase = resolveLocalOcrBaseUrl();
   let tesseractWorker: TesseractWorkerLike;
+
   try {
     const tesseract = (await import('tesseract.js')) as unknown as TesseractModuleLike;
-    tesseractWorker = await tesseract.createWorker(op.language, 1, {
-      workerPath: `${ocrBase}worker.min.js`,
-      corePath: `${ocrBase}tesseract-core.wasm.js`,
-      langPath: ocrBase,
-      workerBlobURL: false,
-    });
+    if (op.allowRemoteModelDownload === true) {
+      tesseractWorker = await tesseract.createWorker(op.language, 1);
+    } else {
+      tesseractWorker = await tesseract.createWorker(op.language, 1, {
+        workerPath: `${ocrBase}worker.min.js`,
+        corePath: `${ocrBase}tesseract-core.wasm.js`,
+        langPath: ocrBase,
+        workerBlobURL: false,
+      });
+    }
   } catch (err) {
     throw new PdfToolboxDomainError(
-      'WASM_MODULE_LOAD_FAILED',
-      'Offline OCR requires self-hosted language & engine files in public/ocr/ (worker.min.js, tesseract-core.wasm.js, ara.traineddata.gz / eng.traineddata.gz). Public CDN downloads are disabled to preserve Zero-Network privacy.',
-      err instanceof Error ? err.message : 'Local OCR assets not found',
+      'OCR_MODELS_NOT_INSTALLED',
+      'Local OCR language pack is not installed yet.',
+      err instanceof Error ? err.message : 'OCR assets unavailable',
     );
   }
 
   const session = await openMuPdfRasterSession(new Uint8Array(buf));
   const outDoc = await PDFDocument.create();
-  const hiddenFont = await outDoc.embedFont(StandardFonts.Helvetica);
+  const unicodeBytes =
+    op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0
+      ? op.arabicFontBytes
+      : null;
+  let hiddenFont: PDFFont;
+  if (unicodeBytes !== null) {
+    outDoc.registerFontkit(fontkit);
+    hiddenFont = await outDoc.embedFont(new Uint8Array(unicodeBytes), {
+      subset: false,
+      features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
+    });
+  } else {
+    hiddenFont = await outDoc.embedFont(StandardFonts.Helvetica);
+  }
+
   const transcripts: string[] = [];
   const scale = op.dpi / 72;
 
@@ -106,12 +132,15 @@ export async function executeOfflineOcr(
       const lines = recognized.data.lines;
       if (lines !== undefined && lines.length > 0) {
         for (const line of lines) {
-          const safeLine = line.text.replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ').trim();
+          const safeLine =
+            unicodeBytes !== null
+              ? prepareArabicPdfText(line.text.trim())
+              : sanitizeForWinAnsi(line.text);
           if (safeLine.length === 0) continue;
           const lx = Math.max(4, line.bbox.x0 / scale);
           const ly = Math.max(4, pngRendered.pageHeightPt - line.bbox.y1 / scale);
           const lh = Math.max(6, Math.min(28, (line.bbox.y1 - line.bbox.y0) / scale));
-          outPage.drawText(safeLine, {
+          drawBiDiText(outPage, safeLine, {
             x: lx,
             y: ly,
             size: lh * 0.78,
@@ -121,16 +150,18 @@ export async function executeOfflineOcr(
           });
         }
       } else {
-        const safeFallback = pageText.replace(/[^\x20-\x7E\xA0-\xFF\n]/g, ' ').trim();
+        const safeFallback =
+          unicodeBytes !== null
+            ? prepareArabicPdfText(pageText)
+            : sanitizeForWinAnsi(pageText);
         if (safeFallback.length > 0) {
-          outPage.drawText(safeFallback.slice(0, 3500), {
+          drawBiDiText(outPage, safeFallback.slice(0, 1200), {
             x: 12,
             y: pngRendered.pageHeightPt - 24,
             size: 6,
             font: hiddenFont,
             color: rgb(0, 0, 0),
             opacity: 0.001,
-            maxWidth: Math.max(40, pngRendered.pageWidthPt - 24),
           });
         }
       }
