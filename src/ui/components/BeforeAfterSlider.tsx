@@ -16,6 +16,7 @@ async function renderFirstPageDataUrl(buffer: ArrayBuffer): Promise<string> {
       canvas.height = Math.max(1, Math.ceil(vp.height));
       const ctx = canvas.getContext('2d');
       if (ctx === null) return '';
+      ctx.direction = 'ltr';
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;

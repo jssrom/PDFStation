@@ -391,8 +391,9 @@ export function BayanArabicStudio({
     e.preventDefault();
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setMarkdownSource((prev) => `${prev}\n\n![صورة ملصقة](${reader.result})\n`);
+      const dataUrl = reader.result;
+      if (typeof dataUrl === 'string') {
+        setMarkdownSource((prev) => `${prev}\n\n![صورة ملصقة](${dataUrl})\n`);
       }
     };
     reader.readAsDataURL(file);

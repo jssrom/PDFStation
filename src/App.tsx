@@ -1229,7 +1229,7 @@ export function App() {
         setEtaSeconds(null);
       }
     },
-    [activeTool, arabicFontBuffer, campus, clearSensitivePasswords, coverLogo, dict.errors.unknownError, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, locale, options, receipts, scannerFrames, signaturePng, stage5, stage6, targetDoc, unacknowledgedSignedDocs, workspacePages],
+    [activeTool, arabicFontBuffer, campus, clearSensitivePasswords, coverLogo, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, locale, options, receipts, scannerFrames, signaturePng, stage5, stage6, targetDoc, unacknowledgedSignedDocs, workspacePages],
   );
 
   const handleRunDesktopBatch = useCallback(async () => {

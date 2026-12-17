@@ -740,3 +740,8 @@ html[lang='ar'] body {
 .bayan-list { margin: 0.4rem 0 0.7rem; padding-inline-start: 1.35rem; }
 .bayan-img { max-width: 100%; height: auto; border-radius: 0.35rem; margin: 0.6rem 0; }
 .bayan-pagebreak { border: 0; border-top: 2px dashed #94a3b8; margin: 1rem 0; }
+
+/* Prevent <html dir="rtl"> from flipping Canvas 2D ctx.direction during pdf.js text rendering */
+canvas {
+  direction: ltr;
+}

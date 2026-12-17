@@ -71,7 +71,7 @@ export function InteractivePageCanvas({
         canvas.width = clamped.width; canvas.height = clamped.height;
         const ctx = canvas.getContext('2d');
         if (ctx === null) return;
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.direction = 'ltr'; ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport: vp }).promise;
       } finally {
         page.cleanup();

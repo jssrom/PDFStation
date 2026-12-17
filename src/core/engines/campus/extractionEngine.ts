@@ -74,13 +74,11 @@ function resolveColorChannels(doc: PDFDocument, dict: PDFDict): 1 | 3 | 4 | null
   const csArr = dict.lookupMaybe(PDFName.of('ColorSpace'), PDFArray);
   if (csArr !== undefined && csArr.size() >= 2 && csArr.get(0) === PDFName.of('ICCBased')) {
     const iccRef = csArr.get(1);
-    if (iccRef !== undefined) {
-      const iccObj = doc.context.lookup(iccRef);
-      if (iccObj instanceof PDFRawStream) {
-        const nObj = iccObj.dict.get(PDFName.of('N'));
-        const n = nObj instanceof PDFNumber ? nObj.asNumber() : 0;
-        if (n === 1 || n === 3 || n === 4) return n;
-      }
+    const iccObj = doc.context.lookup(iccRef);
+    if (iccObj instanceof PDFRawStream) {
+      const nObj = iccObj.dict.get(PDFName.of('N'));
+      const n = nObj instanceof PDFNumber ? nObj.asNumber() : 0;
+      if (n === 1 || n === 3 || n === 4) return n;
     }
   }
   return null;

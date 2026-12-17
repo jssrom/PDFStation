@@ -42,6 +42,7 @@ export class PdfThumbnailRenderer {
         throw new Error('Failed to create 2D context for thumbnail rendering.');
       }
 
+      ctx.direction = 'ltr';
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 

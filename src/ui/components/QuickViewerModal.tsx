@@ -117,6 +117,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
 
           const ctx = canvas.getContext('2d');
           if (ctx === null) return;
+          ctx.direction = 'ltr';
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
           await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
@@ -219,7 +220,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
 
         <div className="lightbox-body">
           {loading && <div className="thumb-skeleton" style={{ blockSize: '360px', inlineSize: '260px' }} aria-busy="true" />}
-          <canvas ref={canvasRef} className="lightbox-canvas" />
+          <canvas ref={canvasRef} dir="ltr" className="lightbox-canvas" />
         </div>
       </div>
     </div>
