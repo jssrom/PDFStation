@@ -2,7 +2,7 @@ const TOOL_SETTINGS_KEY = 'pdftoolbox.tool.settings.v1';
 
 export interface PersistedToolSettings {
   readonly compressionPreset?: 'web' | 'balanced' | 'print';
-  readonly imageDpi?: 100 | 150 | 200;
+  readonly imageDpi?: 72 | 150 | 300;
   readonly grayscaleDpi?: 110 | 150 | 200;
   readonly ocrDpi?: 150 | 200;
   readonly targetSizeMb?: number;
@@ -22,7 +22,7 @@ export function loadPersistedToolSettings(): PersistedToolSettings {
       ...(o['compressionPreset'] === 'web' || o['compressionPreset'] === 'balanced' || o['compressionPreset'] === 'print'
         ? { compressionPreset: o['compressionPreset'] }
         : {}),
-      ...(o['imageDpi'] === 100 || o['imageDpi'] === 150 || o['imageDpi'] === 200
+      ...(o['imageDpi'] === 72 || o['imageDpi'] === 150 || o['imageDpi'] === 300
         ? { imageDpi: o['imageDpi'] }
         : {}),
       ...(o['grayscaleDpi'] === 110 || o['grayscaleDpi'] === 150 || o['grayscaleDpi'] === 200
