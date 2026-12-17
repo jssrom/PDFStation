@@ -174,7 +174,7 @@ function reverseArabicLineBiDiSafe(line: string): { readonly text: string; reado
   if (!ARABIC_LETTER_REGEX.test(line)) return { text: line, ltrPreserved: 0 };
 
   const tokenRegex =
-    /https?:\/\/\S+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[A-Za-z0-9]+(?:[\s._:/%+-]+[A-Za-z0-9]+)*|[\u0660-\u0669]+(?:[.,٪%][\u0660-\u0669]+)*|[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+|[()\[\]{}«»<>]|\s+|[^\s]/g;
+    /https?:\/\/\S+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[A-Za-z0-9]+(?:[\s._:/%+-]+[A-Za-z0-9]+)*%?|[\u0660-\u0669]+(?:[.,٪%][\u0660-\u0669]+)*[٪%]?|[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+|[()\[\]{}«»<>]|\s+|[^\s]/g;
 
   const tokens = line.match(tokenRegex);
   if (tokens === null) return { text: line, ltrPreserved: 0 };

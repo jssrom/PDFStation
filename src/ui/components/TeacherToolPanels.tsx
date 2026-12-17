@@ -99,9 +99,7 @@ export function TeacherToolPanels({
       <div className="tool-panel">
         <label className="field">
           <span>{isAr ? 'قائمة الطلاب (الاسم، الرقم — سطر لكل طالب)' : 'Class Roster CSV (Name, ID — one per line)'}</span>
-          <textarea className="text-input" rows={6} value={stage6.classRosterCsv} onChange={(e) => { onChange('classRosterCsv', e.target.value); }} placeholder={'Name,ID
-Ahmed Al-Balushi,104201
-Fatima Al-Harthi,104202'} />
+          <textarea className="text-input" rows={6} value={stage6.classRosterCsv} onChange={(e) => { onChange('classRosterCsv', e.target.value); }} placeholder={'Name,ID\nAhmed Al-Balushi,104201\nFatima Al-Harthi,104202'} />
         </label>
         <div className="form-grid">
           <label className="checkbox-label">
@@ -241,9 +239,7 @@ Fatima Al-Harthi,104202'} />
       <div className="tool-panel">
         <label className="field">
           <span>{isAr ? 'الكلمات أو الأنماط المراد طمسها (كلمة أو /regex/ في كل سطر)' : 'Words or /regex/ Patterns to Redact (one per line)'}</span>
-          <textarea className="text-input" rows={5} value={stage6.redactSearchPatterns} onChange={(e) => { onChange('redactSearchPatterns', e.target.value); }} placeholder={'Student Name
-/\b\d{6,10}\b/
-secret@example.com'} />
+          <textarea className="text-input" rows={5} value={stage6.redactSearchPatterns} onChange={(e) => { onChange('redactSearchPatterns', e.target.value); }} placeholder={'Student Name\n/\\b\\d{6,10}\\b/\nsecret@example.com'} />
         </label>
         <div className="form-grid">
           <label className="checkbox-label">
@@ -267,8 +263,7 @@ secret@example.com'} />
       <div className="tool-panel">
         <label className="field">
           <span>{isAr ? 'روابط QR (السطر 1 للصفحة 1، السطر 2 للصفحة 2...)' : 'QR Payloads (Line 1 -> Page 1, Line 2 -> Page 2...)'}</span>
-          <textarea className="text-input" rows={5} dir="ltr" value={stage6.perPageQrLinks} onChange={(e) => { onChange('perPageQrLinks', e.target.value); }} placeholder={'https://example.com/lesson-1
-https://example.com/lesson-2'} />
+          <textarea className="text-input" rows={5} dir="ltr" value={stage6.perPageQrLinks} onChange={(e) => { onChange('perPageQrLinks', e.target.value); }} placeholder={'https://example.com/lesson-1\nhttps://example.com/lesson-2'} />
         </label>
         <div className="form-grid">
           <label className="field">
@@ -303,9 +298,7 @@ https://example.com/lesson-2'} />
         </div>
         <label className="field">
           <span>{isAr ? 'قائمة الأسماء والأرقام (الاسم، الرقم — سطر لكل طالب)' : 'Student List (Name, ID — one per line)'}</span>
-          <textarea className="text-input" rows={6} value={stage6.signInRoster} onChange={(e) => { onChange('signInRoster', e.target.value); }} placeholder={'Name,ID
-Salim Al-Kindi,10201
-Maryam Al-Lawati,10202'} />
+          <textarea className="text-input" rows={6} value={stage6.signInRoster} onChange={(e) => { onChange('signInRoster', e.target.value); }} placeholder={'Name,ID\nSalim Al-Kindi,10201\nMaryam Al-Lawati,10202'} />
         </label>
       </div>
     );

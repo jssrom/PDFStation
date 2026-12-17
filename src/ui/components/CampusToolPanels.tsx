@@ -363,7 +363,6 @@ export function CampusToolPanels({
         <label className="field"><span>{isAr ? 'نمط التمهيد' : 'Front Style'}</span><select className="select-input" value={campus.mixedFrontStyle} onChange={(e) => { onChange('mixedFrontStyle', e.target.value as FrontMatterStyle); }}><option value="roman">i, ii, iii</option><option value="arabic-abjad">أ، ب، ج</option></select></label>
         <label className="field"><span>{isAr ? 'أرقام المتن' : 'Main Digits'}</span><select className="select-input" value={campus.mixedMainDigits} onChange={(e) => { onChange('mixedMainDigits', e.target.value as 'arabic-indic' | 'western'); }}><option value="western">1, 2, 3</option><option value="arabic-indic">١، ٢، ٣</option></select></label>
         <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
-        </div>
       </div>
     );
   }
