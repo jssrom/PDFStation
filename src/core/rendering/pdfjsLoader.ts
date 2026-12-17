@@ -44,9 +44,31 @@ interface PdfJsRawModule {
 
 let configuredPdfJsPromise: Promise<PdfJsRawModule> | null = null;
 
+function ensurePromiseWithResolvers(): void {
+  const promiseCtor = Promise as unknown as {
+    withResolvers?: <T>() => {
+      readonly promise: Promise<T>;
+      readonly resolve: (value: T | PromiseLike<T>) => void;
+      readonly reject: (reason?: unknown) => void;
+    };
+  };
+  if (typeof promiseCtor.withResolvers !== 'function') {
+    promiseCtor.withResolvers = <T>() => {
+      let resolveFn: (value: T | PromiseLike<T>) => void = () => {};
+      let rejectFn: (reason?: unknown) => void = () => {};
+      const promise = new Promise<T>((res, rej) => {
+        resolveFn = res;
+        rejectFn = rej;
+      });
+      return { promise, resolve: resolveFn, reject: rejectFn };
+    };
+  }
+}
+
 async function getConfiguredPdfJs(): Promise<PdfJsRawModule> {
   if (configuredPdfJsPromise === null) {
     configuredPdfJsPromise = (async () => {
+      ensurePromiseWithResolvers();
       const pdfjs = (await import('pdfjs-dist')) as unknown as PdfJsRawModule;
       const isInsideWebWorker = typeof document === 'undefined';
 

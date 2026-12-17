@@ -29,7 +29,7 @@ async function buildFormAndBookmarkedPdf(title: string, fieldName: string): Prom
 
 describe('Bugs & Logic Regression Suite', () => {
   it('parses RFC-4180 quoted CSV roster names containing commas cleanly', () => {
-    expect(parseClassRosterText('Name,ID\n"Al-Harthi, Fatima", 104202\n"O'Connor, Liam",104203')).toEqual([
+    expect(parseClassRosterText(`Name,ID\n"Al-Harthi, Fatima", 104202\n"O'Connor, Liam",104203`)).toEqual([
       { name: 'Al-Harthi, Fatima', id: '104202' },
       { name: "O'Connor, Liam", id: '104203' },
     ]);

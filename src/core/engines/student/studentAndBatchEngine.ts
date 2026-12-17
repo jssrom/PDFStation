@@ -370,7 +370,12 @@ export async function executeHighlightsToNotes(
   const bytes = getBytes(sourceBuffers, op.documentId);
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const pages = doc.getPages();
-  const pdfJsDoc = await openLocalPdfJsDocument(bytes);
+  let pdfJsDoc: Awaited<ReturnType<typeof openLocalPdfJsDocument>> | null = null;
+  try {
+    pdfJsDoc = await openLocalPdfJsDocument(bytes);
+  } catch {
+    pdfJsDoc = null;
+  }
   const notes: { readonly page: number; readonly kind: string; readonly content: string }[] = [];
   const studyTypes = new Set(['Highlight', 'Text', 'FreeText', 'Underline', 'Squiggly']);
 
@@ -384,7 +389,7 @@ export async function executeHighlightsToNotes(
       let cachedItems: readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly str: string }[] | null = null;
       const loadPageItems = async (): Promise<readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly str: string }[]> => {
         if (cachedItems !== null) return cachedItems;
-        if (i + 1 > pdfJsDoc.numPages) { cachedItems = []; return cachedItems; }
+        if (pdfJsDoc === null || i + 1 > pdfJsDoc.numPages) { cachedItems = []; return cachedItems; }
         const jsPage = await pdfJsDoc.getPage(i + 1);
         try {
           const tc = await jsPage.getTextContent();
@@ -432,7 +437,7 @@ export async function executeHighlightsToNotes(
       onProgress(15 + Math.round(((i + 1) / Math.max(1, pages.length)) * 75), 'scanning-notes');
     }
   } finally {
-    await pdfJsDoc.destroy();
+    if (pdfJsDoc !== null) await pdfJsDoc.destroy();
   }
 
   if (notes.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No highlights or study annotations were found in this PDF.');

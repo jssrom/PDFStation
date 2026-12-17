@@ -206,12 +206,12 @@ export function remapOutlinePageRef(
     const item = stack.pop();
     if (item === undefined) continue;
     const destArr = item.lookupMaybe(PDFName.of('Dest'), PDFArray);
-    if (destArr !== undefined && destArr.size() > 0 && destArr.get(0)?.toString() === oldTag) {
+    if (destArr !== undefined && destArr.size() > 0 && destArr.get(0).toString() === oldTag) {
       destArr.set(0, newPageRef);
     }
     const actionDict = item.lookupMaybe(PDFName.of('A'), PDFDict);
     const dArr = actionDict?.lookupMaybe(PDFName.of('D'), PDFArray);
-    if (dArr !== undefined && dArr.size() > 0 && dArr.get(0)?.toString() === oldTag) {
+    if (dArr !== undefined && dArr.size() > 0 && dArr.get(0).toString() === oldTag) {
       dArr.set(0, newPageRef);
     }
     const childFirst = item.get(PDFName.of('First'));
