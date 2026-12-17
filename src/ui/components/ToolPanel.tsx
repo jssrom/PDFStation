@@ -122,6 +122,7 @@ export interface ToolPanelProps {
   readonly totalDocsCount: number;
   readonly loadedDocsMeta: readonly { readonly id: string; readonly fileName: string }[];
   readonly onSwitchToolMode: (tool: ActiveWorkspaceTool) => void;
+  readonly isDesktopRuntime: boolean;
   readonly activeDocSizeBytes: number;
   readonly activeDocPageCount: number;
 }

@@ -8,7 +8,7 @@ import {
   type DragEvent,
 } from 'react';
 import { getDeviceCapabilities } from '@core/device/capabilities';
-import { runDesktopBatchFolder } from '@core/desktop/tauriBatchBridge';
+import { isTauriDesktopRuntime, runDesktopBatchFolder } from '@core/desktop/tauriBatchBridge';
 import { COMPRESSION_PRESETS } from '@core/engines/wasm/compressionProfiles';
 import { documentStore } from '@core/memory/opfsStorage';
 import {
@@ -46,13 +46,22 @@ import { getToolEntry, getVisibleSidebarToolCount, TOOL_JOB_GROUPS, TOOL_REGISTR
 import { loadPersonalProfile, savePersonalProfile, type SavedPersonalProfile } from '@core/utils/personalProfileStore';
 import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
 import { buildCleanOutputName, getLocalIsoDate } from '@core/utils/securityUtils';
+import { buildPrivateProblemReportUrl } from '@core/utils/issueReportUrl';
 import {
+  CURRENT_WHATS_NEW_VERSION,
   loadUserPreferences,
   recordRecentTool,
   saveUserPreferences,
   togglePinnedTool,
+  type PreferredDigitStyle,
   type UserPreferences,
 } from '@core/utils/preferencesStore';
+import { clearAllSessionPasswords, rememberSessionPassword } from '@core/utils/sessionPasswordStore';
+import {
+  clearPersistedToolSettings,
+  loadPersistedToolSettings,
+  savePersistedToolSettings,
+} from '@core/utils/toolSettingsStore';
 import { pdfWorkerPool } from '@core/workers/workerPool';
 import { useI18n } from '@i18n/I18nProvider';
 import { offlineGuard, type OfflineGuardState } from '@pwa/offlineGuard';
@@ -359,6 +368,7 @@ export function App() {
   const isAr = locale === 'ar';
 
   const capabilities = useMemo(() => getDeviceCapabilities(), []);
+  const isDesktop = useMemo(() => isTauriDesktopRuntime(), []);
   const thumbnailCache = useMemo(() => new ThumbnailLruCache(capabilities.thumbnailCacheLimit), [capabilities.thumbnailCacheLimit]);
   const thumbnailRenderer = useMemo(() => new PdfThumbnailRenderer(), []);
 
@@ -393,18 +403,6 @@ export function App() {
     return window.location.hash === '#styleguide' || window.location.search.includes('styleguide=1');
   });
 
-  useEffect(() => {
-    savePersistedToolSettings({
-      compressionPreset: options.compressionPreset,
-      imageDpi: options.imageDpi,
-      grayscaleDpi: everyday.grayscaleDpi,
-      ocrDpi: campus.ocrDpi,
-      targetSizeMb: campus.targetSizeMb,
-      cropPaddingPt: campus.cropPaddingPt,
-      cropUniformAllPages: campus.cropUniformAllPages,
-      stampSealStyle: everyday.stampSealStyle,
-    });
-  }, [campus.cropPaddingPt, campus.cropUniformAllPages, campus.ocrDpi, campus.targetSizeMb, everyday.grayscaleDpi, everyday.stampSealStyle, options.compressionPreset, options.imageDpi]);
 
   useEffect(() => {
     if (!hasUndownloadedOutput) return;
@@ -430,7 +428,7 @@ export function App() {
     return {
       ...INITIAL_OPTIONS,
       ...(saved.compressionPreset !== undefined ? { compressionPreset: saved.compressionPreset } : {}),
-      ...(saved.imageDpi !== undefined ? { imageDpi: saved.imageDpi } : {}),
+      ...(saved.imageDpi !== undefined ? { exportImageDpi: saved.imageDpi } : {}),
     };
   });
   const [campus, setCampus] = useState<CampusOptionsState>(() => {
@@ -456,6 +454,19 @@ export function App() {
   const [stage5, setStage5] = useState<Stage5OptionsState>(INITIAL_STAGE5);
   const [stage6, setStage6] = useState<Stage6OptionsState>(INITIAL_STAGE6);
   const [designer, setDesigner] = useState<DesignerOptionsState>(INITIAL_DESIGNER);
+
+  useEffect(() => {
+    savePersistedToolSettings({
+      compressionPreset: options.compressionPreset,
+      imageDpi: options.exportImageDpi,
+      grayscaleDpi: everyday.grayscaleDpi,
+      ocrDpi: campus.ocrDpi,
+      targetSizeMb: campus.targetSizeMb,
+      cropPaddingPt: campus.cropPaddingPt,
+      cropUniformAllPages: campus.cropUniformAllPages,
+      stampSealStyle: everyday.stampSealStyle,
+    });
+  }, [campus.cropPaddingPt, campus.cropUniformAllPages, campus.ocrDpi, campus.targetSizeMb, everyday.grayscaleDpi, everyday.stampSealStyle, options.compressionPreset, options.exportImageDpi]);
   const [personalProfile, setPersonalProfile] = useState<SavedPersonalProfile>(loadPersonalProfile);
   const [savedPipelines, setSavedPipelines] = useState<readonly SavedPipeline[]>(loadSavedPipelines);
 
@@ -679,60 +690,6 @@ export function App() {
     else clearRecoverableSessionMeta();
   }, [ingestFiles, recoverableSession]);
 
-  // UX 1: Chain any output PDF back into workspace — replacing current files or keeping both
-  const handleContinueWithArtifact = useCallback(
-    async (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both' = 'replace') => {
-      if (mode === 'replace') {
-        await clearWorkspace();
-      }
-      const chainedFile = new File([buffer.slice(0)], fileName, { type: 'application/pdf' });
-      await ingestFiles([chainedFile]);
-      setResult(null);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    },
-    [clearWorkspace, ingestFiles],
-  );
-
-  // Normal User 5: Unlock an encrypted PDF once for the current tab session (in-memory only!)
-  const handleSessionUnlock = useCallback(
-    async (docId: DocumentId, password: string) => {
-      const docEntry = docs.find((d) => d.id === docId);
-      if (docEntry === undefined) return;
-      setErrorMsg(null);
-      try {
-        const rawBuf = await loadDocumentBuffer(docId);
-        const res = await pdfWorkerPool.execute(
-          {
-            tool: 'unlock',
-            documentId: docId,
-            password,
-            outputFileName: docEntry.report.fileName,
-          },
-          { [docId]: rawBuf },
-          () => {},
-        );
-        const unlockedArtifact = res.artifacts[0];
-        if (unlockedArtifact !== undefined) {
-          rememberSessionPassword(docEntry.report.fileName, password);
-          setDocs((prev) => prev.filter((d) => d.id !== docId));
-          pagesHistory.mapAll((list) => list.filter((p) => p.documentId !== docId));
-          const unlockedFile = new File([unlockedArtifact.buffer.slice(0)], docEntry.report.fileName, { type: 'application/pdf' });
-          await ingestFiles([unlockedFile]);
-        }
-      } catch (err) {
-        setErrorMsg(localizeToolboxError(err, locale));
-      }
-    },
-    [docs, ingestFiles, loadDocumentBuffer, locale, pagesHistory],
-  );
-
-  // Normal User 6: "Do the same to another file" — keeps current tool & settings, clears old files, opens picker!
-  const handleRepeatOnAnotherFile = useCallback(async () => {
-    await clearWorkspace();
-    window.setTimeout(() => {
-      fileInputRef.current?.click();
-    }, 60);
-  }, [clearWorkspace]);
 
   const handleFileInputChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files;
@@ -868,6 +825,59 @@ export function App() {
     setErrorMsg(null);
     setAcknowledgedSignedDocIds(new Set());
   }, [clearSensitivePasswords, pagesHistory, thumbnailCache, thumbnailRenderer]);
+
+  const handleContinueWithArtifact = useCallback(
+    async (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both' = 'replace') => {
+      if (mode === 'replace') {
+        await clearWorkspace();
+      }
+      const chainedFile = new File([buffer.slice(0)], fileName, { type: 'application/pdf' });
+      await ingestFiles([chainedFile]);
+      setResult(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [clearWorkspace, ingestFiles],
+  );
+
+  const handleSessionUnlock = useCallback(
+    async (docId: DocumentId, password: string) => {
+      const docEntry = docs.find((d) => d.id === docId);
+      if (docEntry === undefined) return;
+      setErrorMsg(null);
+      try {
+        const rawBuf = await loadDocumentBuffer(docId);
+        const res = await pdfWorkerPool.execute({
+          type: 'EXECUTE_OPERATION',
+          jobId: asJobId(`unlock-${String(Date.now())}`),
+          operation: {
+            tool: 'unlock',
+            documentId: docId,
+            password,
+            outputFileName: docEntry.report.fileName,
+          },
+          sourceBuffers: { [docId]: rawBuf },
+        });
+        const unlockedArtifact = res.artifacts[0];
+        if (unlockedArtifact !== undefined) {
+          rememberSessionPassword(docEntry.report.fileName, password);
+          setDocs((prev) => prev.filter((d) => d.id !== docId));
+          pagesHistory.mapAll((list) => list.filter((p) => p.documentId !== docId));
+          const unlockedFile = new File([unlockedArtifact.buffer.slice(0)], docEntry.report.fileName, { type: 'application/pdf' });
+          await ingestFiles([unlockedFile]);
+        }
+      } catch (err) {
+        setErrorMsg(localizeToolboxError(err, locale));
+      }
+    },
+    [docs, ingestFiles, loadDocumentBuffer, locale, pagesHistory],
+  );
+
+  const handleRepeatOnAnotherFile = useCallback(async () => {
+    await clearWorkspace();
+    window.setTimeout(() => {
+      fileInputRef.current?.click();
+    }, 60);
+  }, [clearWorkspace]);
 
   const unacknowledgedSignedDocs = useMemo(() => {
     if (GENERATOR_TOOLS.has(activeTool) || READ_ONLY_TOOLS.has(activeTool) || activeTool === 'desktop-batch') {
@@ -1883,7 +1893,7 @@ export function App() {
             onAudienceFilterChange={setAudienceFilter}
             pinnedTools={prefs.pinnedTools}
             onSelectTool={selectTool}
-            onTogglePin={togglePinTool}
+            onTogglePin={(toolId) => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, toolId) })); }}
             isDesktopRuntime={isDesktop}
           />
         )}
@@ -2109,6 +2119,7 @@ export function App() {
               totalDocsCount={docs.length}
               loadedDocsMeta={docs.map((d) => ({ id: d.id, fileName: d.report.fileName }))}
               onSwitchToolMode={selectTool}
+              isDesktopRuntime={isDesktop}
               activeDocSizeBytes={targetDoc?.report.fileSizeBytes ?? 0}
               activeDocPageCount={targetDoc?.report.pageCount ?? 0}
             />

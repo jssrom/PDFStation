@@ -29,6 +29,8 @@ function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
     case 'text/plain': return '.txt';
     case 'text/markdown': return '.md';
     case 'text/csv': return '.csv';
+    case 'image/svg+xml': return '.svg';
+    case 'text/css': return '.css';
   }
 }
 

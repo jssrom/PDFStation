@@ -194,6 +194,19 @@ export function CameraScannerPanel({
         ) : (
           <>
             <button type="button" className="btn btn--primary" onClick={capturePhoto}>📸 {isAr ? 'التقاط' : 'Capture'}</button>
+            <button
+              type="button"
+              className={burstActive ? 'btn btn--primary' : 'btn'}
+              onClick={() => { setBurstActive((b) => !b); }}
+            >
+              {burstActive
+                ? isAr
+                  ? `⏹ إيقاف الالتقاط التلقائي (${String(burstSteadyTicks)}/2)`
+                  : `⏹ Stop Auto-Burst (${String(burstSteadyTicks)}/2)`
+                : isAr
+                  ? '⚡ وضع مسح الدفتر التلقائي'
+                  : '⚡ Auto-Capture Burst'}
+            </button>
             <button type="button" className="btn" onClick={stopCamera}>{isAr ? 'إغلاق' : 'Stop'}</button>
           </>
         )}

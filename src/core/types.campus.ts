@@ -203,6 +203,8 @@ export type CampusToolOperation =
       readonly documentId: DocumentId;
       readonly language: OcrLanguage;
       readonly dpi: 150 | 200;
+      readonly allowRemoteModelDownload?: boolean;
+      readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     }
   | {

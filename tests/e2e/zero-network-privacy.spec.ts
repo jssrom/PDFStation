@@ -130,7 +130,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     // Switch to full Airplane Mode before running local PDF processing
     await context.setOffline(true);
 
-    await page.getByRole('button', { name: /بدء المعالجة|Process Locally/ }).click();
+    await page.getByRole('button', { name: /بدء المعالجة|Process Locally|دمج ملفات|Merge PDFs/i }).click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 15_000 });
 
     expect(externalOrUploadRequests).toEqual([]);
@@ -141,7 +141,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     await expect(page.getByTestId('privacy-badge')).toBeVisible();
 
     await context.setOffline(true);
-    const samplePdf = await createMinimalPdfBytes(2);
+    const samplePdf = await buildRealPdfBuffer();
     const fileInput = page.locator('input[type="file"]').first();
     await fileInput.setInputFiles({
       name: 'offline-test.pdf',
@@ -150,7 +150,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     });
 
     await expect(page.getByText('offline-test.pdf')).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('button', { name: /بدء المعالجة|Start Processing/i }).click();
+    await page.getByRole('button', { name: /بدء المعالجة|Start Processing|دمج ملفات|Merge PDFs/i }).click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 20_000 });
     await context.setOffline(false);
   });

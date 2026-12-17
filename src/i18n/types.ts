@@ -1,5 +1,6 @@
 export type Locale = 'ar' | 'en';
 export type Direction = 'rtl' | 'ltr';
+export type TextDirection = Direction;
 
 export interface I18nDictionary {
   readonly app: {
@@ -83,3 +84,5 @@ export interface I18nDictionary {
     readonly unknownError: string;
   };
 }
+
+export type TranslationDictionary = I18nDictionary;

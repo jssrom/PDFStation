@@ -629,7 +629,7 @@ export function EverydayToolPanels({
         </div>
 
         <InteractivePageCanvas
-          mode="rect"
+          mode="box"
           docKey={activeDocKey}
           loadPdfBuffer={loadActivePdfBuffer}
           boxes={everyday.typoPatches.map((p) => ({
@@ -639,7 +639,7 @@ export function EverydayToolPanels({
             widthRatio: p.widthRatio,
             heightRatio: p.heightRatio,
           }))}
-          onAddRect={(box) => {
+          onAddBox={(box) => {
             const nextPatch: TypoPatchItem = {
               id: `typo-${String(Date.now())}`,
               pageNumber: box.pageIndex + 1,
