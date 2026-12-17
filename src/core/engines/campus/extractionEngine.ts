@@ -75,10 +75,12 @@ function resolveColorChannels(doc: PDFDocument, dict: PDFDict): 1 | 3 | 4 | null
   if (csArr !== undefined && csArr.size() >= 2 && csArr.get(0) === PDFName.of('ICCBased')) {
     const iccRef = csArr.get(1);
     if (iccRef !== undefined) {
-      const iccStream = doc.context.lookupMaybe(iccRef, PDFRawStream);
-      const nObj = iccStream?.dict.get(PDFName.of('N'));
-      const n = nObj instanceof PDFNumber ? nObj.asNumber() : 0;
-      if (n === 1 || n === 3 || n === 4) return n;
+      const iccObj = doc.context.lookup(iccRef);
+      if (iccObj instanceof PDFRawStream) {
+        const nObj = iccObj.dict.get(PDFName.of('N'));
+        const n = nObj instanceof PDFNumber ? nObj.asNumber() : 0;
+        if (n === 1 || n === 3 || n === 4) return n;
+      }
     }
   }
   return null;
@@ -95,7 +97,7 @@ async function decodeFlateImageToPng(
   if (width <= 0 || height <= 0 || width * height > 16_777_216) return null;
 
   try {
-    let raw = unzlibSync(rawCompressed);
+    let raw: Uint8Array = unzlibSync(rawCompressed);
     if (predictor >= 10) {
       const unfiltered = unfilterPngPredictor(raw, width, height, channels);
       if (unfiltered === null) return null;

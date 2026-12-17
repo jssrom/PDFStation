@@ -116,32 +116,8 @@ export async function executeIdCardMerge(op: Extract<EverydayToolOperation, { re
   drawCard(backImg, height / 2 - cardH / 2 - gap / 2);
   onProgress(90, 'saving-pdf');
   const saved = await doc.save({ useObjectStreams: true });
-  const artifacts: OutputArtifact[] = [
-    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
-  ];
-
-  if (op.exportSummaryCsv === true) {
-    const csvRows = ['#,Store,Date,Amount'];
-    op.receipts.forEach((r, idx) => {
-      csvRows.push(
-        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
-      );
-    });
-    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
-    for (const [cur, sum] of Object.entries(totals)) {
-      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
-    }
-    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
-    artifacts.push({
-      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
-      mimeType: 'text/csv',
-      byteLength: csvBytes.byteLength,
-      buffer: toIndependentBuffer(csvBytes),
-    });
-  }
-
   onProgress(100, 'done');
-  return artifacts;
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeTypeAndFill(op: Extract<EverydayToolOperation, { readonly tool: 'type-and-fill' }>, sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
@@ -182,32 +158,8 @@ export async function executeTypeAndFill(op: Extract<EverydayToolOperation, { re
   }
 
   const saved = await doc.save({ useObjectStreams: true });
-  const artifacts: OutputArtifact[] = [
-    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
-  ];
-
-  if (op.exportSummaryCsv === true) {
-    const csvRows = ['#,Store,Date,Amount'];
-    op.receipts.forEach((r, idx) => {
-      csvRows.push(
-        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
-      );
-    });
-    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
-    for (const [cur, sum] of Object.entries(totals)) {
-      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
-    }
-    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
-    artifacts.push({
-      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
-      mimeType: 'text/csv',
-      byteLength: csvBytes.byteLength,
-      buffer: toIndependentBuffer(csvBytes),
-    });
-  }
-
   onProgress(100, 'done');
-  return artifacts;
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 const STAMP_META: Readonly<Record<QuickStampKind, { readonly en: string; readonly ar: string; readonly color: readonly [number, number, number] }>> = {
@@ -289,32 +241,8 @@ export async function executeQuickStamp(op: Extract<EverydayToolOperation, { rea
   }
 
   const saved = await doc.save({ useObjectStreams: true });
-  const artifacts: OutputArtifact[] = [
-    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
-  ];
-
-  if (op.exportSummaryCsv === true) {
-    const csvRows = ['#,Store,Date,Amount'];
-    op.receipts.forEach((r, idx) => {
-      csvRows.push(
-        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
-      );
-    });
-    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
-    for (const [cur, sum] of Object.entries(totals)) {
-      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
-    }
-    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
-    artifacts.push({
-      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
-      mimeType: 'text/csv',
-      byteLength: csvBytes.byteLength,
-      buffer: toIndependentBuffer(csvBytes),
-    });
-  }
-
   onProgress(100, 'done');
-  return artifacts;
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, { readonly tool: 'receipts-binder' }>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
@@ -455,32 +383,8 @@ export async function executeQrStamper(op: Extract<EverydayToolOperation, { read
   }
 
   const saved = await doc.save({ useObjectStreams: true });
-  const artifacts: OutputArtifact[] = [
-    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
-  ];
-
-  if (op.exportSummaryCsv === true) {
-    const csvRows = ['#,Store,Date,Amount'];
-    op.receipts.forEach((r, idx) => {
-      csvRows.push(
-        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
-      );
-    });
-    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
-    for (const [cur, sum] of Object.entries(totals)) {
-      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
-    }
-    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
-    artifacts.push({
-      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
-      mimeType: 'text/csv',
-      byteLength: csvBytes.byteLength,
-      buffer: toIndependentBuffer(csvBytes),
-    });
-  }
-
   onProgress(100, 'done');
-  return artifacts;
+  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeReplacePage(op: Extract<EverydayToolOperation, { readonly tool: 'replace-page' }>, sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {

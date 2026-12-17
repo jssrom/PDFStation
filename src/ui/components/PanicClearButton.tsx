@@ -12,10 +12,10 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const modalCardRef = useRef<HTMLDivElement | null>(null);
-  useModalA11y(confirmOpen, () => { if (!clearing) setConfirmOpen(false); }, modalCardRef);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [alsoClearAppCache, setAlsoClearAppCache] = useState(false);
   const [clearing, setClearing] = useState(false);
+  useModalA11y(confirmOpen, () => { if (!clearing) setConfirmOpen(false); }, modalCardRef);
 
   const handlePanicClear = async (): Promise<void> => {
     setClearing(true);

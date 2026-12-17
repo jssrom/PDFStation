@@ -109,7 +109,7 @@ export async function executeBrowserBatch(
     }
     usedNames.add(outName);
 
-    const singleMap: Record<DocumentId, ArrayBuffer> = { [docId]: getBytes(sourceBuffers, docId).buffer };
+    const singleMap: Record<DocumentId, ArrayBuffer> = { [docId]: toIndependentBuffer(getBytes(sourceBuffers, docId)) };
     let outBytes: Uint8Array;
 
     if (op.action === 'rename-only') {
