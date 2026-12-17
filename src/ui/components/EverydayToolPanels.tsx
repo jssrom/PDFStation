@@ -25,8 +25,12 @@ export interface EverydayOptionsState {
   readonly stampAllPages: boolean;
   readonly stampTargetPage: number;
   readonly stampScale: number;
+  readonly stampSealStyle: 'classic-box' | 'gulf-round-seal';
+  readonly stampCustomXRatio: number | null;
+  readonly stampCustomYRatio: number | null;
   // 9. Receipts Binder
   readonly receiptsSummaryCover: boolean;
+  readonly receiptsExportCsv: boolean;
   // 10. Offline QR
   readonly qrPayload: string;
   readonly qrCaption: string;
@@ -173,7 +177,7 @@ export function EverydayToolPanels({
         <ul className="doc-list">
           {everyday.fillItems.map((item, idx) => (
             <li key={item.id} className="doc-item">
-              <span className="badge-pill">{item.kind}</span>
+              <span className="badge-pill">{item.kind === 'text' ? (isAr ? 'نص' : 'Text') : item.kind === 'checkmark' ? (isAr ? 'صح ✓' : 'Check ✓') : (isAr ? 'دائرة ○' : 'Circle ○')}</span>
               {item.kind === 'text' && (
                 <input
                   type="text"
@@ -218,28 +222,52 @@ export function EverydayToolPanels({
       { id: 'draft', ar: 'مسودة', en: 'DRAFT' },
       { id: 'urgent', ar: 'عاجل', en: 'URGENT' },
     ];
+    const stampPreviewPin: readonly FormFillOverlayItem[] =
+      everyday.stampCustomXRatio !== null && everyday.stampCustomYRatio !== null
+        ? [
+            {
+              id: 'stamp-pin',
+              pageNumber: everyday.stampTargetPage,
+              kind: 'text',
+              text: everyday.stampCustomLabel.trim() || everyday.stampKind.toUpperCase(),
+              xRatio: everyday.stampCustomXRatio,
+              yRatio: everyday.stampCustomYRatio,
+              fontSize: 12,
+            },
+          ]
+        : [];
     return (
       <div className="tool-panel">
         <InteractivePageCanvas
           mode="point"
           docKey={activeDocKey}
           loadPdfBuffer={loadActivePdfBuffer}
-          fillItems={everyday.fillItems}
+          fillItems={stampPreviewPin}
           onPickPoint={(pageNumber, xRatio, yRatio) => {
-            onChange('fillItems', [
-              ...everyday.fillItems,
-              {
-                id: `fill-${String(Date.now())}`,
-                pageNumber,
-                kind: 'text',
-                text: isAr ? 'النص هنا' : 'Text here',
-                xRatio: Number(xRatio.toFixed(3)),
-                yRatio: Number(yRatio.toFixed(3)),
-                fontSize: 13,
-              },
-            ]);
+            onChange('stampTargetPage', pageNumber);
+            onChange('stampCustomXRatio', Number(xRatio.toFixed(3)));
+            onChange('stampCustomYRatio', Number(yRatio.toFixed(3)));
           }}
         />
+        {everyday.stampCustomXRatio !== null && everyday.stampCustomYRatio !== null && (
+          <div className="actions-row" style={{ marginBlockStart: 0 }}>
+            <span className="field-hint">
+              {isAr
+                ? `موضع مخصص للختم: (${String(Math.round(everyday.stampCustomXRatio * 100))}%, ${String(Math.round(everyday.stampCustomYRatio * 100))}%)`
+                : `Custom stamp position: (${String(Math.round(everyday.stampCustomXRatio * 100))}%, ${String(Math.round(everyday.stampCustomYRatio * 100))}%)`}
+            </span>
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => {
+                onChange('stampCustomXRatio', null);
+                onChange('stampCustomYRatio', null);
+              }}
+            >
+              {isAr ? 'إعادة للزاوية الافتراضية' : 'Reset to Corner Preset'}
+            </button>
+          </div>
+        )}
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           {stamps.map((s) => (
             <button
@@ -257,6 +285,13 @@ export function EverydayToolPanels({
           <label className="field">
             <span>{isAr ? 'نص مخصص للختم (اختياري)' : 'Custom Label (Optional)'}</span>
             <input type="text" className="text-input" value={everyday.stampCustomLabel} onChange={(e) => { onChange('stampCustomLabel', e.target.value); }} />
+          </label>
+          <label className="field">
+            <span>{isAr ? 'شكل الختم' : 'Seal Style'}</span>
+            <select className="select-input" value={everyday.stampSealStyle} onChange={(e) => { onChange('stampSealStyle', e.target.value as 'classic-box' | 'gulf-round-seal'); }}>
+              <option value="gulf-round-seal">{isAr ? 'ختم دائري رسمي بالتاريخ' : 'Official Round Seal + Date'}</option>
+              <option value="classic-box">{isAr ? 'ختم مستطيل مائل' : 'Classic Tilted Box'}</option>
+            </select>
           </label>
           <label className="field">
             <span>{isAr ? 'موضع الختم' : 'Position'}</span>
@@ -306,7 +341,11 @@ export function EverydayToolPanels({
 
         <label className="checkbox-label">
           <input type="checkbox" checked={everyday.receiptsSummaryCover} onChange={(e) => { onChange('receiptsSummaryCover', e.target.checked); }} />
-          <span>{isAr ? 'إضافة صفحة فهرس وملخص للمصاريف في البداية' : 'Add an Expenses Summary cover page'}</span>
+          <span>{isAr ? 'إضافة صفحة فهرس وملخص للمصاريف وحساب المجموع لكل عملة' : 'Add Expenses Summary cover with totals per currency'}</span>
+        </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={everyday.receiptsExportCsv} onChange={(e) => { onChange('receiptsExportCsv', e.target.checked); }} />
+          <span>{isAr ? 'تصدير جدول المصاريف إلى Excel (CSV) بجانب ملف PDF' : 'Also export expenses spreadsheet (CSV) alongside the PDF'}</span>
         </label>
         <label className="field" style={{ maxInlineSize: '280px' }}>
           <span>{isAr ? 'خط عربي لأسماء المتاجر العربية (اختياري)' : 'Local Arabic Font for Arabic Stores (Optional)'}</span>
@@ -402,9 +441,9 @@ export function EverydayToolPanels({
         <label className="field">
           <span>{isAr ? 'دقة التحويل للأبيض والأسود (DPI)' : 'Grayscale Resolution (DPI)'}</span>
           <select className="select-input" value={everyday.grayscaleDpi} onChange={(e) => { onChange('grayscaleDpi', Number(e.target.value) as 110 | 150 | 200); }}>
-            <option value={110}>110 DPI (Smallest)</option>
-            <option value={150}>150 DPI (Recommended)</option>
-            <option value={200}>200 DPI (High Quality)</option>
+            <option value={110}>{isAr ? '110 DPI (أصغر حجم)' : '110 DPI (Smallest)'}</option>
+            <option value={150}>{isAr ? '150 DPI (موصى به)' : '150 DPI (Recommended)'}</option>
+            <option value={200}>{isAr ? '200 DPI (دقة عالية)' : '200 DPI (High Quality)'}</option>
           </select>
         </label>
       </div>
@@ -414,6 +453,13 @@ export function EverydayToolPanels({
   if (activeTool === 'booklet-maker') {
     return (
       <div className="tool-panel">
+        <div className="alert-banner alert-banner--info" role="note">
+          <span>
+            🖨 {isAr
+              ? 'إعدادات الطباعة الصحيحة للكتيّب: اختر طباعة على الوجهين (Two-Sided) مع قلب الورقة على الحافة القصيرة (Flip on Short Edge) ثم اطوِ الأوراق من المنتصف.'
+              : 'Exact Print Settings: Select Two-Sided printing + Flip on Short Edge, then fold the stack down the center guide.'}
+          </span>
+        </div>
         <label className="checkbox-label">
           <input type="checkbox" checked={everyday.bookletRtlBinding} onChange={(e) => { onChange('bookletRtlBinding', e.target.checked); }} />
           <span>{isAr ? 'تجليد عربي من اليمين إلى اليسار (RTL Booklet)' : 'Arabic Right-to-Left Fold Binding (RTL)'}</span>

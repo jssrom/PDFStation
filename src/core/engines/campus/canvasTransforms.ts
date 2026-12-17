@@ -2,9 +2,9 @@ import { PDFDocument, PageSizes } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, ScannerFilter } from '../../types.campus';
-import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { clampCanvasDimensions } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { encodeRgbaBuffer, openMuPdfRasterSession } from '../wasm/mupdfRasterizer';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -18,70 +18,67 @@ function getBytes(sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, docI
   return new Uint8Array(buf);
 }
 
-const openPdfJs = openLocalPdfJsDocument;
-
 export async function executeInvertDarkSlides(
   op: Extract<CampusToolOperation, { readonly tool: 'invert-dark-slides' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
-  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-
-  onProgress(5, 'loading-renderer');
-  const pdfJsDoc = await openPdfJs(getBytes(sourceBuffers, op.documentId));
+  onProgress(5, 'loading-mupdf-renderer');
+  const bytes = getBytes(sourceBuffers, op.documentId);
+  const srcDoc = await PDFDocument.load(bytes, { updateMetadata: false });
+  const session = await openMuPdfRasterSession(bytes);
   const outDoc = await PDFDocument.create();
   const baseScale = op.dpi / 72;
 
   try {
-    const total = pdfJsDoc.numPages;
+    const total = session.numPages;
+    const isDarkFlags: boolean[] = [];
+
     for (let i = 0; i < total; i += 1) {
-      const page = await pdfJsDoc.getPage(i + 1);
-      try {
-        const baseVp = page.getViewport({ scale: 1 });
-        const rawVp = page.getViewport({ scale: baseScale });
-        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
-        const vp = clamped.scaleFactor < 1 ? page.getViewport({ scale: baseScale * clamped.scaleFactor }) : rawVp;
-        const canvas = new OffscreenCanvas(clamped.width, clamped.height);
-        const ctx = canvas.getContext('2d');
-        if (ctx === null) continue;
-
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const data = imgData.data;
-
+      if (!op.autoDetectOnlyDark) {
+        isDarkFlags.push(true);
+      } else {
+        const probe = session.renderPageRgba(i, 0.5);
         let lumSum = 0;
         let samples = 0;
-        for (let p = 0; p < data.length; p += 16) {
-          lumSum += 0.299 * (data[p] ?? 255) + 0.587 * (data[p + 1] ?? 255) + 0.114 * (data[p + 2] ?? 255);
+        for (let p = 0; p < probe.rgba.length; p += 16) {
+          lumSum += 0.299 * (probe.rgba[p] ?? 255) + 0.587 * (probe.rgba[p + 1] ?? 255) + 0.114 * (probe.rgba[p + 2] ?? 255);
           samples += 1;
         }
-        const shouldInvert = !op.autoDetectOnlyDark || (samples > 0 ? lumSum / samples : 255) < 125;
-
-        if (shouldInvert) {
-          for (let p = 0; p < data.length; p += 4) {
-            data[p] = 255 - (data[p] ?? 0);
-            data[p + 1] = 255 - (data[p + 1] ?? 0);
-            data[p + 2] = 255 - (data[p + 2] ?? 0);
-          }
-          ctx.putImageData(imgData, 0, 0);
-        }
-
-        const jpgBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.86 });
-        const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
-        canvas.width = 0; canvas.height = 0;
-
-        const embedded = await outDoc.embedJpg(jpgBytes);
-        const outPage = outDoc.addPage([baseVp.width, baseVp.height]);
-        outPage.drawImage(embedded, { x: 0, y: 0, width: baseVp.width, height: baseVp.height });
-      } finally {
-        page.cleanup();
+        isDarkFlags.push((samples > 0 ? lumSum / samples : 255) < 125);
       }
-      onProgress(10 + Math.round(((i + 1) / Math.max(1, total)) * 85), 'inverting-slides');
+    }
+
+    // Batch-copy untouched light pages as crisp vector PDF pages!
+    const keptVectorIndices = isDarkFlags
+      .map((dark, idx) => (dark ? -1 : idx))
+      .filter((idx) => idx >= 0);
+    const copiedVectorPages =
+      keptVectorIndices.length > 0 ? await outDoc.copyPages(srcDoc, keptVectorIndices) : [];
+    let vectorCursor = 0;
+
+    for (let i = 0; i < total; i += 1) {
+      if (isDarkFlags[i] !== true) {
+        const vecPage = copiedVectorPages[vectorCursor];
+        vectorCursor += 1;
+        if (vecPage !== undefined) outDoc.addPage(vecPage);
+      } else {
+        const rendered = session.renderPageRgba(i, baseScale);
+        const data = rendered.rgba;
+        for (let p = 0; p < data.length; p += 4) {
+          data[p] = 255 - (data[p] ?? 0);
+          data[p + 1] = 255 - (data[p + 1] ?? 0);
+          data[p + 2] = 255 - (data[p + 2] ?? 0);
+        }
+        const jpgBytes = await encodeRgbaBuffer(data, rendered.width, rendered.height, 'image/jpeg', 0.86);
+        const embedded = await outDoc.embedJpg(jpgBytes);
+        const outPage = outDoc.addPage([rendered.pageWidthPt, rendered.pageHeightPt]);
+        outPage.drawImage(embedded, { x: 0, y: 0, width: rendered.pageWidthPt, height: rendered.pageHeightPt });
+      }
+      onProgress(15 + Math.round(((i + 1) / Math.max(1, total)) * 80), 'inverting-slides');
     }
   } finally {
-    await pdfJsDoc.destroy();
+    session.destroy();
   }
 
   const saved = await outDoc.save({ useObjectStreams: true });
@@ -94,75 +91,84 @@ export async function executeAutoCrop(
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
-  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-
   const bytes = getBytes(sourceBuffers, op.documentId);
   const pdfLibDoc = await PDFDocument.load(bytes, { updateMetadata: false });
-  const pdfJsDoc = await openPdfJs(bytes);
+  const session = await openMuPdfRasterSession(bytes);
 
   try {
     const pages = pdfLibDoc.getPages();
     const threshold = Math.min(254, Math.max(180, op.whiteThreshold));
+    const pad = Math.max(0, op.paddingPt);
+    const detectedBoxes: ({ readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null)[] = [];
 
     for (let i = 0; i < pages.length; i += 1) {
       const libPage = pages[i];
-      if (libPage === undefined) continue;
-      const jsPage = await pdfJsDoc.getPage(i + 1);
-      try {
-        const rawVp = jsPage.getViewport({ scale: 1, rotation: 0 });
-        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
-        const vp = clamped.scaleFactor < 1 ? jsPage.getViewport({ scale: clamped.scaleFactor, rotation: 0 }) : rawVp;
-        const w = clamped.width;
-        const h = clamped.height;
+      if (libPage === undefined) { detectedBoxes.push(null); continue; }
+      const rendered = session.renderPageRgba(i, 1);
+      const { width: w, height: h, rgba: data } = rendered;
 
-        const canvas = new OffscreenCanvas(w, h);
-        const ctx = canvas.getContext('2d');
-        if (ctx === null) continue;
-
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
-        await jsPage.render({ canvasContext: ctx, viewport: vp }).promise;
-
-        const data = ctx.getImageData(0, 0, w, h).data;
-        canvas.width = 0; canvas.height = 0;
-
-        let minX = w; let minY = h; let maxX = 0; let maxY = 0;
-        for (let y = 0; y < h; y += 2) {
-          for (let x = 0; x < w; x += 2) {
-            const idx = (y * w + x) * 4;
-            if ((data[idx] ?? 255) < threshold || (data[idx + 1] ?? 255) < threshold || (data[idx + 2] ?? 255) < threshold) {
-              if (x < minX) minX = x;
-              if (x > maxX) maxX = x;
-              if (y < minY) minY = y;
-              if (y > maxY) maxY = y;
-            }
+      let minX = w; let minY = h; let maxX = 0; let maxY = 0;
+      for (let y = 0; y < h; y += 2) {
+        for (let x = 0; x < w; x += 2) {
+          const idx = (y * w + x) * 4;
+          if ((data[idx] ?? 255) < threshold || (data[idx + 1] ?? 255) < threshold || (data[idx + 2] ?? 255) < threshold) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
           }
         }
-
-        if (maxX > minX && maxY > minY) {
-          const mediaBox = libPage.getMediaBox();
-          const scaleX = mediaBox.width / Math.max(1, w);
-          const scaleY = mediaBox.height / Math.max(1, h);
-          const pad = Math.max(0, op.paddingPt);
-
-          const leftRel = Math.max(0, minX * scaleX - pad);
-          const rightRel = Math.min(mediaBox.width, maxX * scaleX + pad);
-          const topRel = Math.max(0, minY * scaleY - pad);
-          const bottomRel = Math.min(mediaBox.height, maxY * scaleY + pad);
-
-          const cropX = mediaBox.x + leftRel;
-          const cropY = mediaBox.y + Math.max(0, mediaBox.height - bottomRel);
-          const cropW = Math.max(36, rightRel - leftRel);
-          const cropH = Math.max(36, bottomRel - topRel);
-          libPage.setCropBox(cropX, cropY, cropW, cropH);
-          libPage.setMediaBox(cropX, cropY, cropW, cropH);
-        }
-      } finally {
-        jsPage.cleanup();
       }
-      onProgress(10 + Math.round(((i + 1) / Math.max(1, pages.length)) * 85), 'auto-cropping');
+
+      if (maxX > minX && maxY > minY) {
+        const baseBox = libPage.getCropBox();
+        const scaleX = baseBox.width / Math.max(1, w);
+        const scaleY = baseBox.height / Math.max(1, h);
+
+        const leftRel = Math.max(0, minX * scaleX - pad);
+        const rightRel = Math.min(baseBox.width, maxX * scaleX + pad);
+        const topRel = Math.max(0, minY * scaleY - pad);
+        const bottomRel = Math.min(baseBox.height, maxY * scaleY + pad);
+
+        detectedBoxes.push({
+          x: baseBox.x + leftRel,
+          y: baseBox.y + Math.max(0, baseBox.height - bottomRel),
+          w: Math.max(36, rightRel - leftRel),
+          h: Math.max(36, bottomRel - topRel),
+        });
+      } else {
+        detectedBoxes.push(null);
+      }
+      onProgress(10 + Math.round(((i + 1) / Math.max(1, pages.length)) * 75), 'auto-cropping');
+    }
+
+    // L9: Optional uniform union crop across all pages so lecture packs never jump sizes on tablets
+    if (op.uniformCropAllPages === true) {
+      const valid = detectedBoxes.filter((b): b is { readonly x: number; readonly y: number; readonly w: number; readonly h: number } => b !== null);
+      if (valid.length > 0) {
+        const unionX = Math.min(...valid.map((b) => b.x));
+        const unionY = Math.min(...valid.map((b) => b.y));
+        const unionRight = Math.max(...valid.map((b) => b.x + b.w));
+        const unionTop = Math.max(...valid.map((b) => b.y + b.h));
+        const unionW = Math.max(36, unionRight - unionX);
+        const unionH = Math.max(36, unionTop - unionY);
+        for (const libPage of pages) {
+          libPage.setCropBox(unionX, unionY, unionW, unionH);
+          libPage.setMediaBox(unionX, unionY, unionW, unionH);
+        }
+      }
+    } else {
+      for (let i = 0; i < pages.length; i += 1) {
+        const libPage = pages[i];
+        const box = detectedBoxes[i];
+        if (libPage !== undefined && box !== null && box !== undefined) {
+          libPage.setCropBox(box.x, box.y, box.w, box.h);
+          libPage.setMediaBox(box.x, box.y, box.w, box.h);
+        }
+      }
     }
   } finally {
-    await pdfJsDoc.destroy();
+    session.destroy();
   }
 
   const saved = await pdfLibDoc.save({ useObjectStreams: true });
@@ -263,53 +269,66 @@ export async function executeRemoveBlankPages(
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly removedPages: readonly number[] }> {
-  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-
   const bytes = getBytes(sourceBuffers, op.documentId);
   const srcDoc = await PDFDocument.load(bytes, { updateMetadata: false });
-  const pdfJsDoc = await openPdfJs(bytes);
+  const session = await openMuPdfRasterSession(bytes);
   const keptIndices: number[] = [];
   const removedPages: number[] = [];
 
   try {
-    const total = pdfJsDoc.numPages;
+    const total = session.numPages;
     for (let i = 0; i < total; i += 1) {
-      const jsPage = await pdfJsDoc.getPage(i + 1);
-      try {
-        const rawVp = jsPage.getViewport({ scale: 0.4 });
-        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
-        const vp = clamped.scaleFactor < 1 ? jsPage.getViewport({ scale: 0.4 * clamped.scaleFactor }) : rawVp;
-        const canvas = new OffscreenCanvas(clamped.width, clamped.height);
-        const ctx = canvas.getContext('2d');
-        if (ctx === null) { keptIndices.push(i); continue; }
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, clamped.width, clamped.height);
-        await jsPage.render({ canvasContext: ctx, viewport: vp }).promise;
+      const rendered = session.renderPageRgba(i, 0.5);
+      const data = rendered.rgba;
+      const totalPixels = rendered.width * rendered.height;
 
-        const data = ctx.getImageData(0, 0, clamped.width, clamped.height).data;
-        canvas.width = 0; canvas.height = 0;
-
-        let whitePixels = 0;
-        const totalPixels = clamped.width * clamped.height;
-        for (let p = 0; p < data.length; p += 4) {
-          if ((data[p] ?? 255) >= 242 && (data[p + 1] ?? 255) >= 242 && (data[p + 2] ?? 255) >= 242) whitePixels += 1;
+      // Measure each page's own background luminance (median/mode bin) so grey scanned blanks are detected
+      // while sparse title pages ("Chapter 2") with high-contrast dark ink are preserved!
+      const hist = new Uint32Array(256);
+      for (let p = 0; p < data.length; p += 4) {
+        const lum = Math.round(0.299 * (data[p] ?? 255) + 0.587 * (data[p + 1] ?? 255) + 0.114 * (data[p + 2] ?? 255));
+        hist[lum] = (hist[lum] ?? 0) + 1;
+      }
+      let bgLum = 255;
+      let maxCount = 0;
+      for (let l = 180; l <= 255; l += 1) {
+        const c = hist[l] ?? 0;
+        if (c > maxCount) {
+          maxCount = c;
+          bgLum = l;
         }
-        if ((totalPixels > 0 ? whitePixels / totalPixels : 1) >= op.whiteRatioThreshold) removedPages.push(i + 1);
-        else keptIndices.push(i);
-      } finally {
-        jsPage.cleanup();
+      }
+
+      // Count pixels significantly darker than the page's own background (ink threshold = 32 levels below bg)
+      let inkPixels = 0;
+      const inkCutoff = Math.max(0, bgLum - 32);
+      for (let p = 0; p < data.length; p += 4) {
+        const lum = 0.299 * (data[p] ?? 255) + 0.587 * (data[p + 1] ?? 255) + 0.114 * (data[p + 2] ?? 255);
+        if (lum < inkCutoff) inkPixels += 1;
+      }
+
+      const blankRatio = totalPixels > 0 ? 1 - inkPixels / totalPixels : 1;
+      if (blankRatio >= op.whiteRatioThreshold && inkPixels < 25) {
+        removedPages.push(i + 1);
+      } else {
+        keptIndices.push(i);
       }
       onProgress(10 + Math.round(((i + 1) / Math.max(1, total)) * 75), 'detecting-blank-pages');
     }
   } finally {
-    await pdfJsDoc.destroy();
+    session.destroy();
   }
 
-  if (keptIndices.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'All pages appeared blank at this threshold.');
+  if (keptIndices.length === 0) {
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'All pages appeared blank at this threshold.');
+  }
 
-  const outDoc = await PDFDocument.create();
-  const copied = await outDoc.copyPages(srcDoc, keptIndices);
-  for (const p of copied) outDoc.addPage(p);
-  const saved = await outDoc.save({ useObjectStreams: true });
+  // B2: Remove blank pages IN PLACE on srcDoc so bookmarks, metadata, forms & page labels are preserved!
+  for (let i = removedPages.length - 1; i >= 0; i -= 1) {
+    const p1 = removedPages[i];
+    if (p1 !== undefined) srcDoc.removePage(p1 - 1);
+  }
+  const saved = await srcDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return {
     artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }],

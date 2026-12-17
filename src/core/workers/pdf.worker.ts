@@ -62,9 +62,17 @@ async function dispatchOperation(
   if (op.tool === 'encrypt' || op.tool === 'unlock') {
     onProgress(20, 'loading-security-wasm');
     const { executeSecurityOperation } = await import('../engines/wasm/securityEngine');
-    const artifacts = await executeSecurityOperation(op, sourceBuffers);
+    const out = await executeSecurityOperation(op, sourceBuffers);
     onProgress(100, 'done');
-    return { jobId, tool: op.tool, artifacts, durationMs: duration() };
+    return {
+      jobId,
+      tool: op.tool,
+      artifacts: out.artifacts,
+      durationMs: duration(),
+      ...(out.generatedOwnerPassword !== undefined
+        ? { generatedOwnerPassword: out.generatedOwnerPassword }
+        : {}),
+    };
   }
 
   if (op.tool === 'watermark-and-number') {
@@ -219,6 +227,73 @@ async function dispatchOperation(
   if (op.tool === 'share-safe-preset') {
     const { executeShareSafePreset } = await import('../engines/campus/reviewPrivacyEngine');
     return { jobId, tool: op.tool, artifacts: await executeShareSafePreset(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+
+  // Stage 5 Everyday Power & Student Academic Tools
+  if (op.tool === 'browser-batch') {
+    const { executeBrowserBatch } = await import('../engines/stage5/studentAndBatchEngine');
+    return { jobId, tool: op.tool, artifacts: await executeBrowserBatch(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'collate-duplex') {
+    const { executeCollateDuplex } = await import('../engines/stage5/studentAndBatchEngine');
+    return { jobId, tool: op.tool, artifacts: await executeCollateDuplex(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'group-project-merge') {
+    const { executeGroupProjectMerge } = await import('../engines/stage5/studentAndBatchEngine');
+    return { jobId, tool: op.tool, artifacts: await executeGroupProjectMerge(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'highlights-to-notes') {
+    const { executeHighlightsToNotes } = await import('../engines/stage5/studentAndBatchEngine');
+    const res = await executeHighlightsToNotes(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'lms-submission-check') {
+    const { executeLmsSubmissionCheck } = await import('../engines/stage5/studentAndBatchEngine');
+    const report = await executeLmsSubmissionCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: [], preflightSummary: report, durationMs: duration() };
+  }
+  if (op.tool === 'thesis-wizard') {
+    const { executeThesisWizard } = await import('../engines/stage5/studentAndBatchEngine');
+    return { jobId, tool: op.tool, artifacts: await executeThesisWizard(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+
+  // Stage 6 Teacher Classroom Batch Suite
+  if (op.tool === 'exam-builder') {
+    const { executeExamBuilder } = await import('../engines/stage6/teacherEngine');
+    return { jobId, tool: op.tool, artifacts: await executeExamBuilder(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'class-list-personalize') {
+    const { executeClassListPersonalize } = await import('../engines/stage6/teacherEngine');
+    return { jobId, tool: op.tool, artifacts: await executeClassListPersonalize(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'tap-to-grade') {
+    const { executeTapToGrade } = await import('../engines/stage6/teacherEngine');
+    return { jobId, tool: op.tool, artifacts: await executeTapToGrade(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'bubble-answer-sheet') {
+    const { executeBubbleAnswerSheet } = await import('../engines/stage6/teacherEngine');
+    return { jobId, tool: op.tool, artifacts: await executeBubbleAnswerSheet(op, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'accessible-handout') {
+    const { executeAccessibleHandout } = await import('../engines/stage6/teacherEngine');
+    return { jobId, tool: op.tool, artifacts: await executeAccessibleHandout(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'redact-by-search') {
+    const { executeRedactBySearch } = await import('../engines/stage6/teacherEngine');
+    const res = await executeRedactBySearch(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, durationMs: duration() };
+  }
+  if (op.tool === 'per-page-qr') {
+    const { executePerPageQr } = await import('../engines/stage6/teacherEngine');
+    return { jobId, tool: op.tool, artifacts: await executePerPageQr(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'signin-sheet-generator') {
+    const { executeSignInSheetGenerator } = await import('../engines/stage6/teacherEngine');
+    return { jobId, tool: op.tool, artifacts: await executeSignInSheetGenerator(op, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'split-submissions') {
+    const { executeSplitSubmissions } = await import('../engines/stage6/teacherEngine');
+    return { jobId, tool: op.tool, artifacts: await executeSplitSubmissions(op, sourceBuffers, onProgress), durationMs: duration() };
   }
 
   const { executeCustomPipeline } = await import('../engines/campus/pipelineEngine');

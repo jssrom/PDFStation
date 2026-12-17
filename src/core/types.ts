@@ -52,6 +52,7 @@ export interface PdfInspectionReport {
   readonly hasFormFields: boolean;
   readonly metadata: PdfMetadata;
   readonly warnings: readonly InspectionWarningCode[];
+  readonly existingBookmarks?: readonly { readonly title: string; readonly pageNumber: number }[];
 }
 
 export type PageRotation = 0 | 90 | 180 | 270;
@@ -81,6 +82,7 @@ export interface ImageInputItem {
   readonly fileName: string;
   readonly mimeType: SupportedImageMime;
   readonly buffer: ArrayBuffer;
+  readonly rotation?: PageRotation;
 }
 
 export type SplitMode =
@@ -170,6 +172,8 @@ export interface CompressionReport {
   readonly savedPercent: number;
   readonly keptOriginal: boolean;
   readonly reason: 'SAVED_SPACE' | 'NO_SIGNIFICANT_GAIN' | 'COMPRESSED_WAS_LARGER';
+  readonly targetBytes?: number;
+  readonly targetMet?: boolean;
 }
 
 export interface OperationResult {
@@ -181,6 +185,7 @@ export interface OperationResult {
   readonly extractedText?: string;
   readonly removedPages?: readonly number[];
   readonly strippedLinksCount?: number;
+  readonly generatedOwnerPassword?: string;
   readonly preflightSummary?: {
     readonly pageCount: number;
     readonly uniquePageSizes: readonly string[];

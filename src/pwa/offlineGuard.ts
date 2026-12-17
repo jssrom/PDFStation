@@ -2,6 +2,8 @@ export interface OfflineGuardState {
   readonly isOnline: boolean;
   readonly isServiceWorkerReady: boolean;
   readonly cspEnforced: boolean;
+  readonly externalRequestCount: number;
+  readonly sameOriginRequestCount: number;
 }
 
 type StateListener = (state: OfflineGuardState) => void;
@@ -12,14 +14,27 @@ function detectStrictCsp(): boolean {
   return content.includes("connect-src 'none'") || content.includes("connect-src 'self'");
 }
 
+function classifyUrl(rawUrl: string): 'ignore' | 'same-origin' | 'external' {
+  if (rawUrl.startsWith('blob:') || rawUrl.startsWith('data:')) return 'ignore';
+  try {
+    const parsed = new URL(rawUrl, window.location.href);
+    return parsed.origin === window.location.origin ? 'same-origin' : 'external';
+  } catch {
+    return 'ignore';
+  }
+}
+
 export class OfflineGuard {
   private state: OfflineGuardState = {
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
     isServiceWorkerReady: false,
     cspEnforced: typeof document !== 'undefined' ? detectStrictCsp() : false,
+    externalRequestCount: 0,
+    sameOriginRequestCount: 0,
   };
 
   private readonly listeners = new Set<StateListener>();
+  private observer: PerformanceObserver | null = null;
   private initialized = false;
 
   public init(): void {
@@ -34,12 +49,49 @@ export class OfflineGuard {
         this.updateState({ isServiceWorkerReady: true });
       });
     }
+
+    // Measure actual resource requests on the page instead of showing a hard-coded string
+    if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+      let extCount = 0;
+      let sameCount = 0;
+      for (const entry of performance.getEntriesByType('resource')) {
+        const kind = classifyUrl(entry.name);
+        if (kind === 'external') extCount += 1;
+        else if (kind === 'same-origin') sameCount += 1;
+      }
+      this.updateState({ externalRequestCount: extCount, sameOriginRequestCount: sameCount });
+    }
+
+    if (typeof PerformanceObserver !== 'undefined') {
+      try {
+        this.observer = new PerformanceObserver((list) => {
+          let extDelta = 0;
+          let sameDelta = 0;
+          for (const entry of list.getEntries()) {
+            const kind = classifyUrl(entry.name);
+            if (kind === 'external') extDelta += 1;
+            else if (kind === 'same-origin') sameDelta += 1;
+          }
+          if (extDelta > 0 || sameDelta > 0) {
+            this.updateState({
+              externalRequestCount: this.state.externalRequestCount + extDelta,
+              sameOriginRequestCount: this.state.sameOriginRequestCount + sameDelta,
+            });
+          }
+        });
+        this.observer.observe({ type: 'resource', buffered: false });
+      } catch {
+        // Fallback silently if browser lacks resource PerformanceObserver
+      }
+    }
   }
 
   public destroy(): void {
     if (!this.initialized || typeof window === 'undefined') return;
     window.removeEventListener('online', this.handleNetworkChange);
     window.removeEventListener('offline', this.handleNetworkChange);
+    this.observer?.disconnect();
+    this.observer = null;
     this.listeners.clear();
     this.initialized = false;
   }

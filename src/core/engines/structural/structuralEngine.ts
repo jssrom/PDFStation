@@ -12,6 +12,7 @@ import type {
   ToolOperation,
 } from '../../types';
 import { attachRootOutlines, type OutlineEntrySpec } from './outlineBuilder';
+import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
 import { sanitizeZipEntryName } from '../../utils/securityUtils';
 import { resolveSplitGroups } from './pageRangeParser';
 
@@ -69,6 +70,28 @@ async function buildDocumentFromPageRefs(
   const outputDoc = await PDFDocument.create();
   outputDoc.registerFontkit(fontkit);
 
+  // Batch copyPages() ONCE per source document so shared fonts & images are never duplicated (fixes 19x bloat)
+  const indicesByDoc = new Map<DocumentId, number[]>();
+  for (const ref of pages) {
+    const list = indicesByDoc.get(ref.documentId) ?? [];
+    list.push(ref.sourcePageIndex);
+    indicesByDoc.set(ref.documentId, list);
+  }
+
+  const copiedQueues = new Map<DocumentId, ReturnType<PDFDocument['getPages']>>();
+  let copiedDocsCount = 0;
+  for (const [docId, indices] of indicesByDoc.entries()) {
+    const srcDoc = loadedDocs.get(docId);
+    if (srcDoc === undefined) {
+      throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Document not loaded: ${docId}`);
+    }
+    const batch = await outputDoc.copyPages(srcDoc, indices);
+    copiedQueues.set(docId, batch);
+    copiedDocsCount += 1;
+    onProgress(10 + Math.round((copiedDocsCount / Math.max(1, indicesByDoc.size)) * 60), 'copying-pages');
+  }
+
+  const cursorByDoc = new Map<DocumentId, number>();
   const outlineEntries: OutlineEntrySpec[] = [];
   const seenDocsForOutline = new Set<DocumentId>();
 
@@ -76,10 +99,15 @@ async function buildDocumentFromPageRefs(
     const ref = pages[i];
     if (ref === undefined) continue;
     const srcDoc = loadedDocs.get(ref.documentId);
-    if (srcDoc === undefined) {
+    const batch = copiedQueues.get(ref.documentId);
+    const cursor = cursorByDoc.get(ref.documentId) ?? 0;
+    const copiedPage = batch?.[cursor];
+    cursorByDoc.set(ref.documentId, cursor + 1);
+
+    if (srcDoc === undefined || copiedPage === undefined) {
       throw new PdfToolboxDomainError(
         'UNKNOWN_PROCESSING_ERROR',
-        `Document not loaded: ${ref.documentId}`,
+        `Failed to copy page index ${String(ref.sourcePageIndex)}`,
       );
     }
 
@@ -90,21 +118,13 @@ async function buildDocumentFromPageRefs(
       outlineEntries.push({ title, targetPageIndex: outputDoc.getPageCount() });
     }
 
-    const [copiedPage] = await outputDoc.copyPages(srcDoc, [ref.sourcePageIndex]);
-    if (copiedPage === undefined) {
-      throw new PdfToolboxDomainError(
-        'UNKNOWN_PROCESSING_ERROR',
-        `Failed to copy page index ${String(ref.sourcePageIndex)}`,
-      );
-    }
-
     if (ref.rotation !== 0) {
       const currentAngle = copiedPage.getRotation().angle;
       copiedPage.setRotation(degrees((currentAngle + ref.rotation) % 360));
     }
 
     outputDoc.addPage(copiedPage);
-    onProgress(10 + Math.round(((i + 1) / pages.length) * 80), 'copying-pages');
+    onProgress(70 + Math.round(((i + 1) / pages.length) * 20), 'assembling-pages');
   }
 
   if (preserveOutline && outlineEntries.length > 0) {
@@ -285,6 +305,12 @@ async function executeImagesToPdf(
     if (item === undefined) continue;
 
     const embedded = await embedImageItem(doc, item);
+    const exifDeg =
+      item.mimeType === 'image/jpeg'
+        ? exifOrientationToDegrees(readJpegExifOrientation(new Uint8Array(item.buffer)))
+        : 0;
+    const totalRot = ((exifDeg + (item.rotation ?? 0)) % 360) as 0 | 90 | 180 | 270;
+
     const [pageW, pageH] = resolvePageDimensions(
       op.paperSize,
       op.orientation,
@@ -303,6 +329,9 @@ async function executeImagesToPdf(
     const y = (pageH - drawH) / 2;
 
     page.drawImage(embedded, { x, y, width: drawW, height: drawH });
+    if (totalRot !== 0) {
+      page.setRotation(degrees(totalRot));
+    }
     onProgress(Math.round(((i + 1) / op.images.length) * 90), 'embedding-images');
   }
 

@@ -47,9 +47,12 @@ export interface ResultCardProps {
   readonly canCompareBeforeAfter: boolean;
   readonly onOpenBeforeAfter: (afterBuffer: ArrayBuffer) => void;
   readonly onOpenQuickViewer: (fileName: string, buffer: ArrayBuffer) => void;
+  readonly onContinueWithArtifact: (fileName: string, buffer: ArrayBuffer) => void;
+  readonly onStartOver: () => void;
 }
 
-export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer }: ResultCardProps) {
+export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onContinueWithArtifact, onStartOver }: ResultCardProps) {
+  const [downloadedName, setDownloadedName] = useState<string | null>(null);
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
   const [copied, setCopied] = useState(false);
@@ -93,6 +96,13 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
 
       {report !== undefined && (
         <div className="compression-summary">
+          {report.targetMet === false && report.targetBytes !== undefined && (
+            <p className="alert-body text-warn">
+              ⚠ {isAr
+                ? `لم يتمكن الضغط من الوصول للحد المطلوب (${formatBytes(report.targetBytes)}) دون تشويه النص؛ تم حفظ أصغر نسخة ممكنة.`
+                : `Could not reach the target size (${formatBytes(report.targetBytes)}) without destroying readability; saved the smallest achievable copy.`}
+            </p>
+          )}
           {report.keptOriginal ? (
             <p className="alert-body">{dict.compression.noSavingsNotice}</p>
           ) : (
@@ -125,6 +135,26 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         </p>
       )}
 
+      {result.generatedOwnerPassword !== undefined && (
+        <div className="alert-banner alert-banner--info" style={{ marginBlock: '0.65rem' }} role="status">
+          <span>
+            🔑 {isAr ? 'كلمة مرور المالك المولّدة تلقائياً (احفظها لتعديل الصلاحيات لاحقاً):' : 'Auto-generated Owner Password (save this to change permissions later):'}{' '}
+            <code dir="ltr">{result.generatedOwnerPassword}</code>
+          </span>
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={() => {
+              if (result.generatedOwnerPassword !== undefined) {
+                void navigator.clipboard.writeText(result.generatedOwnerPassword);
+              }
+            }}
+          >
+            {isAr ? 'نسخ' : 'Copy'}
+          </button>
+        </div>
+      )}
+
       {preflight !== undefined && (
         <div className="preflight-box">
           <p className={preflight.readyForPrint ? 'text-safe' : 'text-warn'}>
@@ -146,7 +176,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
           <ul className="doc-list">
             {diff.pages.map((p) => (
               <li key={p.pageNumber} className="doc-item">
-                <span>{isAr ? `صفحة ${String(p.pageNumber)}` : `Page ${String(p.pageNumber)}`} — <strong>{p.status}</strong> ({p.diffPercent}%)</span>
+                <span>{isAr ? `صفحة ${String(p.pageNumber)}` : `Page ${String(p.pageNumber)}`} — <strong>{isAr ? (p.status === 'identical' ? 'مطابقة' : p.status === 'changed' ? 'مختلفة' : p.status === 'added' ? 'مضافة' : 'محذوفة') : p.status}</strong> ({p.diffPercent}%)</span>
               </li>
             ))}
           </ul>
@@ -187,12 +217,17 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             </div>
 
             <div className="actions-row">
-              <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); }}>
+              <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedName(safeFinalName); }}>
                 ⬇ {dict.actions.download} ({formatBytes(artifact.byteLength)})
               </button>
               {shareSupportByIdx[idx] === true && (
                 <button type="button" className="btn" onClick={() => { void handleShare(artifact, safeFinalName); }}>
                   📤 {isAr ? 'مشاركة فورية' : 'Share'}
+                </button>
+              )}
+              {isPdf && (
+                <button type="button" className="btn" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer); }}>
+                  ➜ {isAr ? 'تابع التعديل على هذا الملف' : 'Continue with this file'}
                 </button>
               )}
               {isPdf && (
@@ -209,6 +244,19 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
           </div>
         );
       })}
+
+      {downloadedName !== null && (
+        <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem' }} role="status">
+          <span>
+            ✓ {isAr
+              ? `تم تنزيل "${downloadedName}" في مجلد التنزيلات (Downloads) على جهازك.`
+              : `Saved "${downloadedName}" to your device’s Downloads folder.`}
+          </span>
+          <button type="button" className="btn btn--sm" onClick={onStartOver}>
+            {isAr ? 'البدء بملف جديد' : 'Start Over'}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

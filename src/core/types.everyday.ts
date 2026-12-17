@@ -55,9 +55,12 @@ export type EverydayToolOperation =
       readonly stampKind: QuickStampKind;
       readonly customLabel?: string;
       readonly placement: CornerPlacement;
+      readonly customXRatio?: number;
+      readonly customYRatio?: number;
       readonly applyToAllPages: boolean;
       readonly targetPageNumber: number; // 1-based
       readonly scale: number; // 0.7..1.6
+      readonly sealStyle?: 'classic-box' | 'gulf-round-seal';
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     }
@@ -66,6 +69,7 @@ export type EverydayToolOperation =
       readonly tool: 'receipts-binder';
       readonly receipts: readonly ReceiptEntryInput[];
       readonly includeSummaryCover: boolean;
+      readonly exportSummaryCsv?: boolean;
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     }

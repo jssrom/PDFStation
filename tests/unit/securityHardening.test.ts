@@ -127,7 +127,7 @@ describe('Security & Hardening Regression Suite (v1.4)', () => {
       () => {},
     );
     expect(numbered[0]?.byteLength).toBeGreaterThan(0);
-    expect(prepareArabicPdfText('جامعة 2026')).toContain('2026');
+    expect(prepareArabicPdfText('مرحبا بالعالم 2026')).toBe('مرحبا بالعالم 2026');
   });
 
   it('strips /URI actions attached to non-Link annotations as well', async () => {

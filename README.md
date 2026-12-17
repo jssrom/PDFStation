@@ -1,19 +1,27 @@
-# PDFToolbox-WASM (v1.3 — Everyday + Campus + Pro Edition)
+# PDFToolbox-WASM v2.0.0 — Zero-Backend Everyday, Student & Teacher PDF Suite
 
-**Zero-Backend, Local-First PDF Platform for Everyday Users, University Students, and Power Users.**
-منصة مفتوحة المصدر لمعالجة ملفات PDF محلياً بنسبة 100% داخل المتصفح عبر WebAssembly وWeb Workers دون رفع أي ملف إلى أي خادم.
+100% client-side, local-first, bilingual (Arabic RTL + English LTR) PDF processing suite built with React, TypeScript, WebAssembly (**MuPDF WASM**), `pdf-lib`, `pdfjs-dist`, PWA offline caching, and **Tauri 2 Desktop Pro**.
 
-## Complete Feature Matrix (50+ Local-First Features)
-- **Everyday Simplicity (20 Features):** Intent-Based Home (Simple/Advanced toggle), Before/After Quality Slider, Inline File Renaming, Pinned & Recent Tools bar, One-Line `?` Micro-Guides, ID Card Front & Back on A4 (ISO ID-1), Type & Fill Anywhere (text, ✓, ○), Quick Stamps (`True Copy / Paid / Approved / Draft / Urgent`), Receipts Binder with Expense Summary, Pure-TS Offline QR Code Stamper, Built-in Quick PDF Viewer + In-Document Search, Replace Single Page, Reverse Page Order, Grayscale Ink-Saver, Saddle-Stitch Booklet Maker (RTL & LTR), Strip Hyperlinks, Native Mobile Share (`navigator.share`), Send-Ready Size Badges (`Gov ≤2MB / Moodle ≤5MB / Email / WhatsApp`), Auto-Recovery Draft via OPFS, Live Processing ETA & Mobile Heavy-File Guard.
-- **Campus & Academic Suite (30 Features):** N-up Handouts with notes lines, Dark-Slide Ink Inverter, Smart Auto-Crop, Insert Ruled/Grid/Dot Note Pages, Extract Highlighted Pages, Uniform A4 Normalization, Target-Size LMS Compression, Academic Cover Generator, Interactive Bookmarks Editor, Mixed Academic Page Numbering (`i, ii` / `أ، ب` + `1, 2`), Handwritten Signature Pad, Arabic PDF Text Fixer, Lazy Offline OCR (`tesseract.js`), Camera/Whiteboard Scanner, Auto-Remove Blank Pages, Extract Embedded Images (`ZIP`), Tables to Excel CSV (`UTF-8 BOM`), Markdown to PDF, Visual PDF Diff, True Permanent Redaction, Print Preflight Check, Header/Footer Stripper, Share-Safe Preset, Campus PC Panic Clear, Custom One-Click Pipelines, Lightbox Zoom + `Ctrl+Z/Y`, Smart Multi-Select, Command Palette (`Ctrl+K`), PWA Web Share Target, Built-in 4-Page Sample PDF.
-- **Core v1.0 & Pro v1.1/v2.0:** Merge (with Outlines), Split/ZIP, Organize/Rotate, 3-Tier Compression, Flatten & Script Sanitization, Metadata Wipe, Images ↔ PDF, `AES-256` Encrypt/Unlock, Arabic Shaped Watermarks (`fontkit`), and `Tauri 2 Desktop Pro`.
+## Live App
+- **GitHub Pages:** https://jssrom.github.io/PDFToolbox-WASM/
 
-## Quick Start & Quality Gates
+## Privacy & Security Guarantees
+- **Zero Server Uploads:** Every PDF, image, signature, and CSV stays strictly inside your browser or local Tauri 2 app.
+- **Strict CSP + Live Network Telemetry:** Production CSP enforces `connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'` + `no-referrer`, paired with a live `PerformanceObserver` external-request counter in the header badge.
+- **Hardened Sanitization & Privacy:** True pixel-level redaction (manual drag or search/regex), XML XMP `/Metadata` + `/Info` wiping, deep script/action stripping (`/JS`, `/Launch`, `/SubmitForm`, `/GoToR`, `/XFA`, `/EmbeddedFiles`), CSV formula-injection defense, Zip-Slip & BiDi RLO filename sanitization, and opt-in session backup with 2-step Panic Clear.
+
+## Complete Feature Suite (61 Tools)
+- **Everyday Tasks:** ID Card Front & Back (real ISO ID-1 size), Type & Fill Anywhere (click-to-place), Quick Stamps (Official Gulf Round Seal + Tilted Box), Receipts Binder (multi-currency totals + Excel CSV + EXIF auto-upright), Offline QR Stamper, Replace Single Page, Reverse Pages, Grayscale Converter, Booklet Maker (with duplex short-edge print guidance), Strip Hyperlinks, Browser Batch to ZIP, and Tool Chaining (**Continue with this file** + Session Output Tray).
+- **Core Essentials:** Merge, Split (forgiving Arabic/English ranges with live preview), Organize, Compress (Web / Balanced / Print with size estimates), Lock Edits & Remove Hidden Code, Edit/Wipe File Details, Images to PDF (reorder, rotate, EXIF), PDF to Images (MuPDF WASM), AES-256 Encrypt/Unlock, Arabic Watermark & Numbering, and Tauri 2 Desktop Batch.
+- **Student & Academic Suite:** Thesis-Ready Wizard (Cover + Declaration + Auto-TOC + Mixed Numbering + real PDF `/PageLabels` + JSON university templates), Moodle/Blackboard Submission Checker, Arabic RTL N-up Slide Handouts, Invert Dark Slides, Smart Auto-Crop (with uniform-crop mode), Insert Note Pages, Extract Highlighted Pages, Highlights to Markdown & Anki CSV, Collate One-Sided Scans, Group Project Merge, Target-Size Compress, Bookmarks Editor (loads existing TOC), Handwritten Sign + Local Date, Arabic Text Fixer, Offline OCR (local-only `/ocr/`), Camera Scanner, Remove Blank Pages, Extract Images (JPEG/JP2/PNG predictors/ICCBased), Tables to CSV, Markdown Lab Reports, Visual PDF Diff (LCS content alignment), and Print Preflight.
+- **Teacher Classroom Suite:** Exam Builder (Version A & B + Name/ID header box), Class-List Personalizer (CSV -> personalized QR PDFs ZIP), Tap-to-Grade Marks (✓/✗/scores/comments + summary page), Bubble Answer Sheet Generator (OMR + QR), Accessible Large-Print Handouts (A3 / 150%), Redact by Search (text & regex), Per-Page QR Codes, Sign-In Sheet Generator (Arabic/English), and Split Scanned Submissions Stack.
+
+## Development & Verification
 ```bash
 npm install
-npm run verify      # Strict TypeScript + ESLint + Vitest + Production Build
-npm run test:e2e    # Playwright (Chromium + WebKit + iPhone 15 + Zero-Network Test)
+npm run typecheck
+npm run lint
+npm run test:unit
+npm run build
+npm run test:e2e
 ```
-
-## License
-MIT © PDFToolbox-WASM Contributors

@@ -31,6 +31,25 @@ function getTauriCore(): TauriCoreApi {
   return core;
 }
 
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunks: string[] = [];
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(chunks.join(''));
+}
+
 export async function runDesktopBatchFolder(
   request: DesktopBatchRequest,
   processSinglePdf: (fileName: string, buffer: ArrayBuffer) => Promise<ArrayBuffer>,
@@ -57,14 +76,13 @@ export async function runDesktopBatchFolder(
       if (current === undefined) return;
 
       try {
-        const rawNumbers = await core.invoke<number[]>('read_local_file_bytes', {
+        const inputB64 = await core.invoke<string>('read_local_file_bytes', {
           filePath: current.path,
         });
-        const inputBytes = new Uint8Array(rawNumbers);
-        const outputBuffer = await processSinglePdf(current.fileName, inputBytes.buffer);
+        const outputBuffer = await processSinglePdf(current.fileName, base64ToArrayBuffer(inputB64));
         await core.invoke<unknown>('write_local_file_bytes', {
           relativeOutputPath: current.relativePath || current.fileName,
-          bytes: Array.from(new Uint8Array(outputBuffer)),
+          base64Bytes: arrayBufferToBase64(outputBuffer),
         });
       } catch (error) {
         failedFiles.push({

@@ -8,6 +8,8 @@ import type {
 } from './types';
 import type { CampusToolOperation } from './types.campus';
 import type { EverydayToolOperation } from './types.everyday';
+import type { Stage5ToolOperation } from './types.stage5';
+import type { Stage6ToolOperation } from './types.stage6';
 import type { SecurityOperation, WatermarkAndNumberingOperation } from './types.v2';
 
 export type UnifiedToolOperation =
@@ -15,7 +17,9 @@ export type UnifiedToolOperation =
   | SecurityOperation
   | WatermarkAndNumberingOperation
   | CampusToolOperation
-  | EverydayToolOperation;
+  | EverydayToolOperation
+  | Stage5ToolOperation
+  | Stage6ToolOperation;
 
 export type ActiveWorkspaceTool = UnifiedToolOperation['tool'] | 'desktop-batch';
 
@@ -83,7 +87,13 @@ export function extractUnifiedTransferables(request: UnifiedWorkerRequest): Tran
       op.tool === 'markdown-to-pdf' ||
       op.tool === 'share-safe-preset' ||
       op.tool === 'type-and-fill' ||
-      op.tool === 'quick-stamp'
+      op.tool === 'quick-stamp' ||
+      op.tool === 'group-project-merge' ||
+      op.tool === 'thesis-wizard' ||
+      op.tool === 'exam-builder' ||
+      op.tool === 'class-list-personalize' ||
+      op.tool === 'tap-to-grade' ||
+      op.tool === 'signin-sheet-generator'
     ) {
       if (op.arabicFontBytes !== undefined) seen.add(op.arabicFontBytes);
     } else if (op.tool === 'sign-handwritten') {

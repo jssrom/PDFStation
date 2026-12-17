@@ -103,12 +103,13 @@ export class HybridDocumentStore {
     this.backendByDoc.delete(documentId);
     this.fallbackBlobs.delete(documentId);
 
-    if (backend === 'opfs') {
+    // Always try deleting from OPFS unless explicitly known to be blob-fallback (fixes post-reload Dismiss leak)
+    if (backend !== 'blob-fallback') {
       try {
         const dir = await this.getWorkspaceDir();
         await dir.removeEntry(this.toSafeFileName(documentId));
       } catch {
-        // Already removed
+        // Already removed or OPFS unavailable
       }
     }
   }

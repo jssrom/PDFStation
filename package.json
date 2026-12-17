@@ -1,6 +1,6 @@
 {
   "name": "pdftoolbox-wasm",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "private": false,
   "type": "module",
   "description": "Zero-backend, local-first PDF & Campus Study platform powered by WebAssembly and Web Workers.",

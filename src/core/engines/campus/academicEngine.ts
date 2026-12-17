@@ -3,8 +3,9 @@ import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-li
 import { PdfToolboxDomainError } from '../../errors';
 import type { CompressionProfile, CompressionReport, DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, FrontMatterStyle } from '../../types.campus';
-import { prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
-import { attachRootOutlines } from '../structural/outlineBuilder';
+import { getVisualPageGeometry, resolveHorizontalVisualX, visualToPdfCoords } from '../../utils/pageGeometry';
+import { getLocalIsoDate, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { attachPageLabels, attachRootOutlines, type PageLabelRangeSpec } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { buildCompressionReport } from '../wasm/compressionProfiles';
 import { downsampleEmbeddedImages } from '../wasm/imageDownsampler';
@@ -73,7 +74,7 @@ async function resolveFontPair(
   if (arabicFontBytes !== undefined && arabicFontBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
     const customFont = await doc.embedFont(new Uint8Array(arabicFontBytes), {
-      subset: true,
+      subset: false,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });
     return { regular: customFont, bold: customFont, hasUnicodeFont: true };
@@ -87,6 +88,24 @@ function encodeDrawText(text: string, hasUnicodeFont: boolean): string {
   return hasUnicodeFont ? prepareArabicPdfText(text) : sanitizeForWinAnsi(text);
 }
 
+function wrapCenteredLines(text: string, font: PDFFont, size: number, maxWidth: number): readonly string[] {
+  const words = text.split(/\s+/).filter((w) => w.length > 0);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const candidate = current.length === 0 ? word : `${current} ${word}`;
+    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
+      current = candidate;
+    } else {
+      if (current.length > 0) lines.push(current);
+      current = word;
+    }
+  }
+  if (current.length > 0) lines.push(current);
+  return lines;
+}
+
 export async function executeTargetSizeCompress(
   op: Extract<CampusToolOperation, { readonly tool: 'compress-target-size' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
@@ -97,19 +116,21 @@ export async function executeTargetSizeCompress(
 
   if (originalBytes.byteLength <= targetBytes) {
     onProgress(100, 'already-under-target');
+    const baseReport = buildCompressionReport(originalBytes.byteLength, originalBytes.byteLength, true);
     return {
       artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: originalBytes.byteLength, buffer: toIndependentBuffer(originalBytes) }],
-      compressionReport: buildCompressionReport(originalBytes.byteLength, originalBytes.byteLength, true),
+      compressionReport: { ...baseReport, targetBytes, targetMet: true },
     };
   }
 
+  // B11: Respect op.stripMetadata on EVERY pass (never force stripMetadata: true when user unticked it)
   const ladder: readonly CompressionProfile[] = [
     { preset: 'print', targetDpi: 300, jpegQuality: 0.85, stripMetadata: op.stripMetadata, keepOriginalIfLarger: true },
     { preset: 'balanced', targetDpi: 150, jpegQuality: 0.78, stripMetadata: op.stripMetadata, keepOriginalIfLarger: true },
-    { preset: 'balanced', targetDpi: 150, jpegQuality: 0.62, stripMetadata: true, keepOriginalIfLarger: true },
-    { preset: 'web', targetDpi: 96, jpegQuality: 0.65, stripMetadata: true, keepOriginalIfLarger: true },
-    { preset: 'web', targetDpi: 96, jpegQuality: 0.45, stripMetadata: true, keepOriginalIfLarger: true },
-    { preset: 'web', targetDpi: 96, jpegQuality: 0.3, stripMetadata: true, keepOriginalIfLarger: true },
+    { preset: 'balanced', targetDpi: 150, jpegQuality: 0.62, stripMetadata: op.stripMetadata, keepOriginalIfLarger: true },
+    { preset: 'web', targetDpi: 96, jpegQuality: 0.65, stripMetadata: op.stripMetadata, keepOriginalIfLarger: true },
+    { preset: 'web', targetDpi: 96, jpegQuality: 0.45, stripMetadata: op.stripMetadata, keepOriginalIfLarger: true },
+    { preset: 'web', targetDpi: 96, jpegQuality: 0.3, stripMetadata: op.stripMetadata, keepOriginalIfLarger: true },
   ];
 
   onProgress(10, 'loading-wasm-engine');
@@ -136,12 +157,19 @@ export async function executeTargetSizeCompress(
     }
   }
 
-  const report = buildCompressionReport(originalBytes.byteLength, bestBytes.byteLength, true);
-  const finalBytes = report.keptOriginal ? originalBytes : bestBytes;
+  const baseReport = buildCompressionReport(originalBytes.byteLength, bestBytes.byteLength, true);
+  const finalBytes = baseReport.keptOriginal ? originalBytes : bestBytes;
+  const targetMet = finalBytes.byteLength <= targetBytes;
+
+  // B10: Do not name the file "under-2mb-..." if the target was NOT actually met!
+  const honestFileName = targetMet
+    ? op.outputFileName
+    : op.outputFileName.replace(/^under-[^-]+mb-/i, 'compressed-');
+
   onProgress(100, 'done');
   return {
-    artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) }],
-    compressionReport: report,
+    artifacts: [{ fileName: honestFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) }],
+    compressionReport: { ...baseReport, targetBytes, targetMet },
   };
 }
 
@@ -151,13 +179,50 @@ export async function executeAcademicCover(
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
   onProgress(10, 'creating-cover');
-  const outDoc = await PDFDocument.create();
+
+  // B2: Edit the existing document IN PLACE when provided so bookmarks, metadata, forms & page labels survive!
+  const outDoc =
+    op.documentId !== undefined
+      ? await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false })
+      : await PDFDocument.create();
+
   const { regular: font, bold: boldFont, hasUnicodeFont } = await resolveFontPair(outDoc, op.arabicFontBytes);
 
-  const page = outDoc.addPage(PageSizes.A4);
+  const page =
+    op.documentId !== undefined ? outDoc.insertPage(0, PageSizes.A4) : outDoc.addPage(PageSizes.A4);
   const { width, height } = page.getSize();
-  page.drawRectangle({ x: 32, y: 32, width: width - 64, height: height - 64, borderColor: rgb(0.12, 0.25, 0.45), borderWidth: 1.5 });
-  page.drawRectangle({ x: 38, y: 38, width: width - 76, height: height - 76, borderColor: rgb(0.65, 0.72, 0.82), borderWidth: 0.6 });
+  const maxTextW = width - 116;
+
+  const parseHexRgb = (hex: string | undefined): readonly [number, number, number] => {
+    const clean = (hex ?? '').replace('#', '').trim();
+    if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+      return [
+        Number.parseInt(clean.slice(0, 2), 16) / 255,
+        Number.parseInt(clean.slice(2, 4), 16) / 255,
+        Number.parseInt(clean.slice(4, 6), 16) / 255,
+      ];
+    }
+    return [0.08, 0.24, 0.46];
+  };
+  const [ar, ag, ab] = parseHexRgb(op.accentColorHex);
+  const accent = rgb(ar, ag, ab);
+  const template = op.template ?? 'classic';
+
+  if (template === 'modern') {
+    page.drawRectangle({ x: 0, y: height - 120, width, height: 120, color: accent });
+    page.drawRectangle({ x: 0, y: 0, width: 14, height, color: accent });
+    page.drawRectangle({ x: 0, y: 0, width, height: 22, color: accent, opacity: 0.14 });
+  } else if (template === 'calligraphic') {
+    page.drawRectangle({ x: 28, y: 28, width: width - 56, height: height - 56, borderColor: accent, borderWidth: 2.2 });
+    page.drawRectangle({ x: 36, y: 36, width: width - 72, height: height - 72, borderColor: accent, borderWidth: 0.8, opacity: 0.7 });
+    page.drawRectangle({ x: 36, y: height - 108, width: width - 72, height: 72, color: accent, opacity: 0.1 });
+    for (const [cx, cy] of [[44, 44], [width - 44, 44], [44, height - 44], [width - 44, height - 44]] as const) {
+      page.drawCircle({ x: cx, y: cy, size: 7, borderColor: accent, borderWidth: 1.2 });
+    }
+  } else {
+    page.drawRectangle({ x: 32, y: 32, width: width - 64, height: height - 64, borderColor: accent, borderWidth: 1.5 });
+    page.drawRectangle({ x: 38, y: 38, width: width - 76, height: height - 76, borderColor: rgb(0.65, 0.72, 0.82), borderWidth: 0.6 });
+  }
 
   let cursorY = height - 86;
   if (op.logoBytes !== undefined && op.logoBytes.byteLength > 0) {
@@ -170,25 +235,30 @@ export async function executeAcademicCover(
     cursorY -= lh + 26;
   }
 
+  // B24: Wrap long titles/course names cleanly inside the cover border
   const drawCentered = (text: string, size: number, useBold: boolean, color = rgb(0.1, 0.14, 0.22)): void => {
     const rendered = encodeDrawText(text.trim(), hasUnicodeFont);
     if (rendered.length === 0) return;
     const f = useBold ? boldFont : font;
-    const tw = f.widthOfTextAtSize(rendered, size);
-    page.drawText(rendered, { x: Math.max(54, (width - tw) / 2), y: cursorY, size, font: f, color });
-    cursorY -= size * 1.65;
+    const wrapped = wrapCenteredLines(rendered, f, size, maxTextW);
+    for (const line of wrapped) {
+      const tw = f.widthOfTextAtSize(line, size);
+      page.drawText(line, { x: Math.max(54, (width - tw) / 2), y: cursorY, size, font: f, color });
+      cursorY -= size * 1.55;
+    }
+    cursorY -= size * 0.2;
   };
 
-  drawCentered(op.university, 18, true, rgb(0.08, 0.22, 0.44));
-  drawCentered(op.department, 13, false, rgb(0.28, 0.34, 0.44));
-  cursorY -= 12;
-  page.drawLine({ start: { x: 110, y: cursorY }, end: { x: width - 110, y: cursorY }, thickness: 1, color: rgb(0.2, 0.55, 0.82) });
-  cursorY -= 54;
-  drawCentered(op.course, 14, false, rgb(0.22, 0.3, 0.42));
+  drawCentered(op.university, 18, true, template === 'modern' ? rgb(1, 1, 1) : accent);
+  drawCentered(op.department, 13, false, template === 'modern' ? rgb(0.9, 0.94, 1) : rgb(0.28, 0.34, 0.44));
   cursorY -= 10;
-  drawCentered(op.title, 22, true, rgb(0.06, 0.1, 0.2));
+  page.drawLine({ start: { x: 110, y: cursorY }, end: { x: width - 110, y: cursorY }, thickness: 1, color: accent });
+  cursorY -= 44;
+  drawCentered(op.course, 14, false, rgb(0.22, 0.3, 0.42));
+  cursorY -= 8;
+  drawCentered(op.title, 21, true, rgb(0.06, 0.1, 0.2));
 
-  cursorY = 260;
+  cursorY = Math.min(cursorY - 24, 260);
   const labels =
     op.direction === 'rtl' && hasUnicodeFont
       ? { student: 'إعداد الطالب:', id: 'الرقم الجامعي:', instructor: 'إشراف الدكتور:', date: 'التاريخ:' }
@@ -204,14 +274,7 @@ export async function executeAcademicCover(
     if (value.trim().length > 0) drawCentered(`${label} ${value}`, 13, false, rgb(0.15, 0.2, 0.3));
   }
 
-  if (op.documentId !== undefined) {
-    onProgress(55, 'appending-document');
-    const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
-    const indices = Array.from({ length: srcDoc.getPageCount() }, (_, i) => i);
-    const copied = await outDoc.copyPages(srcDoc, indices);
-    for (const p of copied) outDoc.addPage(p);
-  }
-
+  onProgress(85, 'saving-pdf');
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
@@ -261,10 +324,28 @@ export async function executeMixedNumbering(
     }
 
     const label = encodeDrawText(rawLabel, hasUnicodeFont);
-    const { width } = page.getSize();
+    const geom = getVisualPageGeometry(page);
     const textW = font.widthOfTextAtSize(label, 11);
-    page.drawText(label, { x: (width - textW) / 2, y: 22, size: 11, font, color: rgb(0.2, 0.22, 0.28) });
-    onProgress(15 + Math.round(((i + 1) / Math.max(1, pages.length)) * 80), 'numbering-pages');
+    const pos = visualToPdfCoords(geom, (geom.visualWidth - textW) / 2, 22);
+    page.drawText(label, { x: pos.x, y: pos.y, rotate: pos.rotate, size: 11, font, color: rgb(0.2, 0.22, 0.28) });
+    onProgress(15 + Math.round(((i + 1) / Math.max(1, pages.length)) * 75), 'numbering-pages');
+  }
+
+  // L13: Write standard PDF /PageLabels number tree so PDF viewer page box matches drawn numbers!
+  const labelRanges: PageLabelRangeSpec[] = [];
+  if (op.skipFirstPages > 0) {
+    labelRanges.push({ startPageIndex: 0, style: 'none', prefix: 'Cover' });
+  }
+  const frontStartIdx = Math.max(0, op.skipFirstPages);
+  if (op.frontMatterEndPage > frontStartIdx && frontStartIdx < pages.length) {
+    labelRanges.push({ startPageIndex: frontStartIdx, style: 'r', startNumber: 1 });
+  }
+  const mainStartIdx = Math.max(frontStartIdx, op.frontMatterEndPage);
+  if (mainStartIdx < pages.length) {
+    labelRanges.push({ startPageIndex: mainStartIdx, style: 'D', startNumber: 1 });
+  }
+  if (labelRanges.length > 0) {
+    attachPageLabels(doc, labelRanges);
   }
 
   const saved = await doc.save({ useObjectStreams: true });
@@ -286,15 +367,27 @@ export async function executeSignHandwritten(
   const sigImg = await doc.embedPng(new Uint8Array(op.signaturePngBytes));
   const drawW = Math.max(40, op.widthPt);
   const drawH = (sigImg.height / Math.max(1, sigImg.width)) * drawW;
-  const { width } = page.getSize();
-  const margin = 48;
-  const x = op.placement === 'bottom-start' ? margin : op.placement === 'bottom-center' ? (width - drawW) / 2 : Math.max(margin, width - drawW - margin);
-  const y = 52;
-  page.drawImage(sigImg, { x, y, width: drawW, height: drawH });
+
+  // C8 + L7: Respect /Rotate, CropBox origin, and RTL start/end alignment!
+  const geom = getVisualPageGeometry(page);
+  const align =
+    op.placement === 'bottom-start' ? 'start' : op.placement === 'bottom-center' ? 'center' : 'end';
+  const vx = resolveHorizontalVisualX(geom.visualWidth, drawW, 48, align, op.isRtl === true);
+  const vy = 52;
+  const sigPos = visualToPdfCoords(geom, vx, vy);
+  page.drawImage(sigImg, { x: sigPos.x, y: sigPos.y, width: drawW, height: drawH, rotate: sigPos.rotate });
 
   if (op.includeDateStamp) {
     const font = await doc.embedFont(StandardFonts.Helvetica);
-    page.drawText(new Date().toISOString().slice(0, 10), { x, y: y - 14, size: 9, font, color: rgb(0.3, 0.35, 0.42) });
+    const datePos = visualToPdfCoords(geom, vx, vy - 14);
+    page.drawText(getLocalIsoDate(), {
+      x: datePos.x,
+      y: datePos.y,
+      rotate: datePos.rotate,
+      size: 9,
+      font,
+      color: rgb(0.3, 0.35, 0.42),
+    });
   }
 
   const saved = await doc.save({ useObjectStreams: true });

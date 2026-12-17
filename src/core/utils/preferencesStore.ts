@@ -7,12 +7,14 @@ export interface UserPreferences {
   readonly uiMode: 'simple' | 'advanced';
   readonly pinnedTools: readonly ActiveWorkspaceTool[];
   readonly recentTools: readonly ActiveWorkspaceTool[];
+  readonly enableSessionBackup: boolean;
 }
 
 export const DEFAULT_PREFS: UserPreferences = {
   uiMode: 'simple',
   pinnedTools: ['compress-target-size', 'merge', 'id-card-merge', 'sign-handwritten'],
   recentTools: [],
+  enableSessionBackup: false,
 };
 
 function isValidTool(value: unknown): value is ActiveWorkspaceTool {
@@ -36,8 +38,9 @@ export function loadUserPreferences(): UserPreferences {
 
     return {
       uiMode: obj['uiMode'] === 'advanced' ? 'advanced' : 'simple',
-      pinnedTools: pinned.length > 0 ? pinned : DEFAULT_PREFS.pinnedTools,
+      pinnedTools: pinned,
       recentTools: recent,
+      enableSessionBackup: obj['enableSessionBackup'] === true,
     };
   } catch {
     return DEFAULT_PREFS;

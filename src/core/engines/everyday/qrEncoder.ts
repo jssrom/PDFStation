@@ -2,7 +2,7 @@ import { PdfToolboxDomainError } from '../../errors';
 
 /**
  * Feature 10: Pure TypeScript, zero-dependency, 100% offline ISO/IEC 18004 QR Code encoder
- * (Byte mode, Error Correction Level L, Versions 1–6 supporting up to 134 UTF-8 bytes).
+ * (Byte mode, Error Correction Level L, Versions 1–5 supporting up to 106 UTF-8 bytes).
  */
 
 interface QrVersionSpec {
@@ -13,7 +13,7 @@ interface QrVersionSpec {
   readonly alignmentCenters: readonly number[];
 }
 
-// Single-block ECC-L specs for Versions 1-5 + 2-block Version 6 (up to 134 bytes)
+// Single-block ECC-L specs for Versions 1-5 (up to 106 UTF-8 bytes)
 const QR_SPECS: readonly QrVersionSpec[] = [
   { version: 1, size: 21, dataCodewords: 19, eccCodewords: 7, alignmentCenters: [] },
   { version: 2, size: 25, dataCodewords: 34, eccCodewords: 10, alignmentCenters: [6, 18] },
@@ -140,7 +140,11 @@ export interface QrMatrix {
 }
 
 export function generateQrMatrix(text: string): QrMatrix {
-  const rawBytes = new TextEncoder().encode(text.trim() || 'https://github.com');
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Enter a URL or text to encode as a QR code.');
+  }
+  const rawBytes = new TextEncoder().encode(trimmed);
   const spec = selectSpec(rawBytes.byteLength);
   const dataCodewords = encodeDataBits(rawBytes, spec);
   const eccCodewords = computeReedSolomon(dataCodewords, spec.eccCodewords);

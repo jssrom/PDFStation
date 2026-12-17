@@ -34,10 +34,31 @@ export function sanitizeZipEntryName(rawName: string): string {
   return sanitizeFileName(rawName).replace(/^\/+/, '');
 }
 
+/**
+ * Neutralizes spreadsheet formula injection (CSV/DDE attacks) in Excel & LibreOffice Calc
+ * while preserving normal negative numbers (-12.50), phone numbers (+968 91234567),
+ * and Markdown/bullet lines ("- Item").
+ */
 export function neutralizeCsvFormula(cell: string): string {
-  if (/^[\s\t\r]*[=+\-@]/.test(cell)) {
+  const trimmed = cell.trimStart();
+  if (trimmed.length === 0) return cell;
+
+  // Always neutralize '=' or '@' or leading tab/CR
+  if (/^[\t\r]/.test(cell) || trimmed.startsWith('=') || trimmed.startsWith('@')) {
     return `'${cell}`;
   }
+
+  // For '+' or '-': allow plain numbers (-12.50, +3.14), phone numbers (+968 9123 4567),
+  // and prose bullets ("- Breadth-First"), while neutralizing formula-like expressions (+SUM(, -CMD|, +1+1, -2+3)
+  if (trimmed.startsWith('+') || trimmed.startsWith('-')) {
+    const isPlainNumber = /^[+-]\d+(?:[.,]\d+)?%?$/.test(trimmed);
+    const isPhoneNumber = /^\+\d[\d\s()-]{6,}$/.test(trimmed);
+    const isBulletProse = /^-\s+[A-Za-z\u0600-\u06FF]/.test(trimmed);
+    if (!isPlainNumber && !isPhoneNumber && !isBulletProse) {
+      return `'${cell}`;
+    }
+  }
+
   return cell;
 }
 
@@ -76,16 +97,10 @@ export function clampCanvasDimensions(
 
 const ARABIC_SCRIPT_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
 const COMBINING_MARK_REGEX = /^[\u064B-\u065F\u0670\u06D6-\u06ED]$/;
-const BRACKET_MIRROR: Readonly<Record<string, string>> = {
-  '(': ')',
-  ')': '(',
-  '[': ']',
-  ']': '[',
-  '{': '}',
-  '}': '{',
-  '«': '»',
-  '»': '«',
-};
+
+export function containsArabicScript(text: string): boolean {
+  return ARABIC_SCRIPT_REGEX.test(text);
+}
 
 export function reverseGraphemeClusters(text: string): string {
   const clusters: string[] = [];
@@ -102,20 +117,13 @@ export function reverseGraphemeClusters(text: string): string {
 
 export function prepareArabicPdfText(text: string): string {
   if (!ARABIC_SCRIPT_REGEX.test(text)) return text;
-
-  const tokens = text.match(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\s،؛؟:]+|[^\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\s،؛؟:]+/g);
-  if (tokens === null) return text;
-
-  const visualTokens = tokens.map((tok) => {
-    if (ARABIC_SCRIPT_REGEX.test(tok)) {
-      return reverseGraphemeClusters(tok);
-    }
-    return BRACKET_MIRROR[tok] ?? tok;
-  });
-
-  return visualTokens.reverse().join('');
+  return text.normalize('NFC').replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '');
 }
 
+/**
+ * Preserves full WinAnsi (ISO-8859-1 / Latin-1 0x20-0x7E & 0xA0-0xFF, e.g. José Müller)
+ * while safely mapping common typographic punctuation.
+ */
 export function sanitizeForWinAnsi(text: string): string {
   return text
     .replace(/[\u2013\u2014]/g, '-')
@@ -124,7 +132,37 @@ export function sanitizeForWinAnsi(text: string): string {
     .replace(/\u2022/g, '*')
     .replace(/\u2264/g, '<=')
     .replace(/\u2265/g, '>=')
-    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * Returns local calendar date (YYYY-MM-DD) in the user's timezone instead of UTC.
+ */
+export function getLocalIsoDate(date = new Date()): string {
+  const y = String(date.getFullYear());
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const TOOL_PREFIX_REGEX =
+  /^(?:compressed|sanitized|privacy-clean|metadata|encrypted|unlocked|watermarked|handout-[^-]+|print-light|cropped|notes|highlighted|normalized-[^-]+|under-[^-]+mb|bookmarked|numbered|signed|searchable|no-blanks|visual-diff|redacted|trimmed|share-safe|pipeline|filled|stamped|qr|replaced|reversed|grayscale|booklet|no-links|organized|covered)-/i;
+
+/**
+ * UX 9: Builds a clean output filename without stacking repeated tool prefixes
+ * when chaining multiple tools (e.g. report.pdf -> report-compressed.pdf -> report-signed.pdf).
+ */
+export function buildCleanOutputName(originalFileName: string, suffix: string, ext = '.pdf'): string {
+  const withoutExt = originalFileName.replace(/\.[^.]+$/, '');
+  let stem = withoutExt;
+  for (let i = 0; i < 4; i += 1) {
+    const next = stem.replace(TOOL_PREFIX_REGEX, '');
+    if (next === stem) break;
+    stem = next;
+  }
+  stem = stem.replace(/-(?:compressed|signed|stamped|cropped|grayscale|clean|redacted|watermarked|booklet|reversed|filled|qr)$/i, '');
+  const cleanStem = stem.trim().length > 0 ? stem.trim() : 'document';
+  return sanitizeFileName(`${cleanStem}-${suffix}`, ext);
 }

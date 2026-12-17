@@ -5,7 +5,7 @@ import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { reverseGraphemeClusters } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
-const ARABIC_CHAR_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const ARABIC_LETTER_REGEX = /[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const MIRROR_BRACKETS: Readonly<Record<string, string>> = {
   '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '«': '»', '»': '«',
 };
@@ -24,11 +24,11 @@ export function normalizeArabicExtractedText(raw: string, reverseVisualRtlRuns: 
 }
 
 function fixVisuallyReversedArabicLine(line: string): string {
-  if (!ARABIC_CHAR_REGEX.test(line)) return line;
-  const tokens = line.match(/[\u0600-\u06FF\s،؛؟]+|[^\u0600-\u06FF\s،؛؟]+/g);
+  if (!ARABIC_LETTER_REGEX.test(line)) return line;
+  const tokens = line.match(/[\u0600-\u065F\u066A-\u06FF\s،؛؟]+|[\u0660-\u0669]+|[^\u0600-\u06FF\s،؛؟]+/g);
   if (tokens === null) return line;
   const fixedTokens = tokens.map((token) => {
-    if (!ARABIC_CHAR_REGEX.test(token)) return MIRROR_BRACKETS[token] ?? token;
+    if (!ARABIC_LETTER_REGEX.test(token)) return MIRROR_BRACKETS[token] ?? token;
     return reverseGraphemeClusters(token);
   });
   return fixedTokens.reverse().join('').replace(/\s{2,}/g, ' ').trim();

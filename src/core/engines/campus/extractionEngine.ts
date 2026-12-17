@@ -1,10 +1,15 @@
 import { unzlibSync, zipSync, type Zippable } from 'fflate';
-import { PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
-import { clampCanvasDimensions, neutralizeCsvFormula, sanitizeZipEntryName } from '../../utils/securityUtils';
+import {
+  clampCanvasDimensions,
+  containsArabicScript,
+  neutralizeCsvFormula,
+  sanitizeZipEntryName,
+} from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -13,17 +18,89 @@ function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  return pb <= pc ? b : c;
+}
+
+/**
+ * B21: Reverses PNG row-filter predictors (Predictor 10-15) used inside FlateDecode PDF images.
+ */
+function unfilterPngPredictor(
+  raw: Uint8Array,
+  width: number,
+  height: number,
+  channels: number,
+): Uint8Array | null {
+  const stride = width * channels;
+  const rowWithFilter = stride + 1;
+  if (raw.byteLength < height * rowWithFilter) return null;
+
+  const out = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y += 1) {
+    const filterType = raw[y * rowWithFilter] ?? 0;
+    const srcRowStart = y * rowWithFilter + 1;
+    const dstRowStart = y * stride;
+
+    for (let x = 0; x < stride; x += 1) {
+      const xByte = raw[srcRowStart + x] ?? 0;
+      const a = x >= channels ? (out[dstRowStart + x - channels] ?? 0) : 0;
+      const b = y > 0 ? (out[dstRowStart - stride + x] ?? 0) : 0;
+      const c = y > 0 && x >= channels ? (out[dstRowStart - stride + x - channels] ?? 0) : 0;
+
+      let recon = xByte;
+      if (filterType === 1) recon = (xByte + a) & 0xff;
+      else if (filterType === 2) recon = (xByte + b) & 0xff;
+      else if (filterType === 3) recon = (xByte + ((a + b) >> 1)) & 0xff;
+      else if (filterType === 4) recon = (xByte + paethPredictor(a, b, c)) & 0xff;
+
+      out[dstRowStart + x] = recon;
+    }
+  }
+  return out;
+}
+
+function resolveColorChannels(doc: PDFDocument, dict: PDFDict): 1 | 3 | 4 | null {
+  const cs = dict.get(PDFName.of('ColorSpace'));
+  if (cs === PDFName.of('DeviceGray')) return 1;
+  if (cs === PDFName.of('DeviceRGB')) return 3;
+  if (cs === PDFName.of('DeviceCMYK')) return 4;
+
+  // Handle [/ICCBased streamRef] arrays commonly produced by Word, Acrobat, and macOS Preview
+  const csArr = dict.lookupMaybe(PDFName.of('ColorSpace'), PDFArray);
+  if (csArr !== undefined && csArr.size() >= 2 && csArr.get(0) === PDFName.of('ICCBased')) {
+    const iccRef = csArr.get(1);
+    if (iccRef !== undefined) {
+      const iccStream = doc.context.lookupMaybe(iccRef, PDFRawStream);
+      const nObj = iccStream?.dict.get(PDFName.of('N'));
+      const n = nObj instanceof PDFNumber ? nObj.asNumber() : 0;
+      if (n === 1 || n === 3 || n === 4) return n;
+    }
+  }
+  return null;
+}
+
 async function decodeFlateImageToPng(
   rawCompressed: Uint8Array,
   width: number,
   height: number,
   channels: 1 | 3 | 4,
+  predictor: number,
 ): Promise<Uint8Array | null> {
   if (typeof OffscreenCanvas === 'undefined') return null;
   if (width <= 0 || height <= 0 || width * height > 16_777_216) return null;
 
   try {
-    const raw = unzlibSync(rawCompressed);
+    let raw = unzlibSync(rawCompressed);
+    if (predictor >= 10) {
+      const unfiltered = unfilterPngPredictor(raw, width, height, channels);
+      if (unfiltered === null) return null;
+      raw = unfiltered;
+    }
     if (raw.byteLength < width * height * channels) return null;
 
     const clamped = clampCanvasDimensions(width, height);
@@ -105,15 +182,16 @@ export async function executeExtractImages(
       const wObj = dict.get(PDFName.of('Width'));
       const hObj = dict.get(PDFName.of('Height'));
       const bpcObj = dict.get(PDFName.of('BitsPerComponent'));
-      const cs = dict.get(PDFName.of('ColorSpace'));
       const w = wObj instanceof PDFNumber ? wObj.asNumber() : 0;
       const h = hObj instanceof PDFNumber ? hObj.asNumber() : 0;
       const bpc = bpcObj instanceof PDFNumber ? bpcObj.asNumber() : 8;
-      const channels: 1 | 3 | 4 | null =
-        cs === PDFName.of('DeviceGray') ? 1 : cs === PDFName.of('DeviceRGB') ? 3 : cs === PDFName.of('DeviceCMYK') ? 4 : null;
+      const channels = resolveColorChannels(doc, dict);
+      const decodeParms = dict.lookupMaybe(PDFName.of('DecodeParms'), PDFDict);
+      const predObj = decodeParms?.get(PDFName.of('Predictor'));
+      const predictor = predObj instanceof PDFNumber ? predObj.asNumber() : 1;
 
       if (bpc === 8 && channels !== null && w > 0 && h > 0) {
-        const pngBytes = await decodeFlateImageToPng(obj.contents, w, h, channels);
+        const pngBytes = await decodeFlateImageToPng(obj.contents, w, h, channels, predictor);
         if (pngBytes !== null) {
           foundCount += 1;
           const idxLabel = String(foundCount).padStart(3, '0');
@@ -171,6 +249,12 @@ export function clusterTextItemsToCsvRows(
       prevRightEdge = item.x + itemWidth;
     }
     if (currentCol.trim().length > 0) cols.push(currentCol.trim());
+
+    // B20: For predominantly Arabic RTL table rows, reverse column order so column 1 is on the right
+    const arabicCols = cols.filter((c) => containsArabicScript(c)).length;
+    if (cols.length > 1 && arabicCols >= Math.ceil(cols.length / 2)) {
+      return [...cols].reverse();
+    }
     return cols;
   });
 }

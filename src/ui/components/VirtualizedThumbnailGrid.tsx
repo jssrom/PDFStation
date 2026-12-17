@@ -136,7 +136,7 @@ function ThumbnailTile({
     >
       <div className="thumb-canvas-wrap">
         <canvas ref={canvasRef} style={{ maxWidth: '100%', maxHeight: '100%', display: status === 'ready' ? 'block' : 'none' }} />
-        {status === 'loading' && <span aria-busy="true">...</span>}
+        {status === 'loading' && <div className="thumb-skeleton" aria-busy="true" aria-label="Loading page" />}
         {status === 'error' && <span role="alert">!</span>}
       </div>
       <footer className="thumb-footer">
@@ -216,7 +216,7 @@ export function VirtualizedThumbnailGrid({
 
   return (
     <div ref={containerRef} role="grid" aria-rowcount={totalRows} aria-colcount={columns} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} className="virtual-grid-viewport">
-      <div style={{ position: 'relative', height: `${String(totalHeight)}px`, width: '100%' }}>
+      <div role="rowgroup" style={{ position: 'relative', height: `${String(totalHeight)}px`, width: '100%' }}>
         {visibleIndices.map((index) => {
           const page = pages[index];
           if (page === undefined) return null;
@@ -225,6 +225,7 @@ export function VirtualizedThumbnailGrid({
           return (
             <div
               key={`${page.documentId}-${String(page.sourcePageIndex)}-${String(index)}`}
+              role="row"
               style={{ position: 'absolute', insetBlockStart: `${String(row * rowHeight)}px`, insetInlineStart: `${String(col * (itemWidth + gap))}px`, width: `${String(itemWidth)}px`, height: `${String(itemHeight)}px` }}
             >
               <ThumbnailTile

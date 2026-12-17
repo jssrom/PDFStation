@@ -24,6 +24,14 @@ function wrapTextLines(text: string, font: PDFFont, fontSize: number, maxWidth: 
   return lines.length > 0 ? lines : [''];
 }
 
+function formatInlineMarkdown(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1 ($2)')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/(^|\s)\*([^*]+)\*(?=\s|$|[.,;:!?])/g, '$1$2')
+    .replace(/`(.+?)`/g, '$1');
+}
+
 export async function executeMarkdownToPdf(
   op: Extract<CampusToolOperation, { readonly tool: 'markdown-to-pdf' }>,
   onProgress: ProgressCallback,
@@ -32,6 +40,7 @@ export async function executeMarkdownToPdf(
   const doc = await PDFDocument.create();
   let regularFont: PDFFont;
   let boldFont: PDFFont;
+  let italicFont: PDFFont;
   const monoFont = await doc.embedFont(StandardFonts.Courier);
   const unicodeFontBytes =
     op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0
@@ -42,13 +51,15 @@ export async function executeMarkdownToPdf(
   if (unicodeFontBytes !== null) {
     doc.registerFontkit(fontkit);
     regularFont = await doc.embedFont(new Uint8Array(unicodeFontBytes), {
-      subset: true,
+      subset: false,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });
     boldFont = regularFont;
+    italicFont = regularFont;
   } else {
     regularFont = await doc.embedFont(StandardFonts.Helvetica);
     boldFont = await doc.embedFont(StandardFonts.HelveticaBold);
+    italicFont = await doc.embedFont(StandardFonts.HelveticaOblique);
   }
 
   const pageSize = op.paperSize === 'A4' ? PageSizes.A4 : PageSizes.Letter;
@@ -77,29 +88,80 @@ export async function executeMarkdownToPdf(
     }
   };
 
+  // Preserves exact leading indentation for fenced code blocks!
+  const drawCodeLine = (rawLine: string): void => {
+    const safe = rawLine.replace(/\t/g, '  ').replace(/[^\x20-\x7E]/g, ' ');
+    const size = 9.5;
+    const lineHeight = size * 1.45;
+    ensureSpace(lineHeight);
+    page.drawText(safe.slice(0, 92), { x: margin + 12, y: cursorY, size, font: monoFont, color: rgb(0.12, 0.24, 0.38) });
+    cursorY -= lineHeight;
+  };
+
+  const drawTableRow = (cells: readonly string[], isHeader: boolean): void => {
+    const colCount = Math.max(1, cells.length);
+    const colW = maxWidth / colCount;
+    const rowH = 20;
+    ensureSpace(rowH + 4);
+    if (isHeader) {
+      page.drawRectangle({ x: margin, y: cursorY - 5, width: maxWidth, height: rowH, color: rgb(0.93, 0.95, 0.98) });
+    }
+    const f = isHeader ? boldFont : regularFont;
+    cells.forEach((rawCell, idx) => {
+      const clean = hasUnicodeFont ? prepareArabicPdfText(rawCell.trim()) : sanitizeForWinAnsi(rawCell.trim());
+      const visualIdx = op.direction === 'rtl' ? colCount - 1 - idx : idx;
+      const cellX = margin + visualIdx * colW + 4;
+      page.drawText(clean.slice(0, 32), { x: cellX, y: cursorY, size: 10, font: f, color: rgb(0.1, 0.14, 0.22) });
+    });
+    page.drawLine({ start: { x: margin, y: cursorY - 6 }, end: { x: width - margin, y: cursorY - 6 }, thickness: 0.4, color: rgb(0.8, 0.84, 0.9) });
+    cursorY -= rowH;
+  };
+
   const rawLines = op.markdown.replace(/\r\n/g, '\n').split('\n');
   let inCodeBlock = false;
+  let tableRowIdx = 0;
+
   for (let i = 0; i < rawLines.length; i += 1) {
     const raw = rawLines[i] ?? '';
     const trimmed = raw.trim();
-    if (trimmed.startsWith('```')) { inCodeBlock = !inCodeBlock; cursorY -= 6; continue; }
-    if (inCodeBlock) { drawWrapped(sanitizeForWinAnsi(raw), monoFont, 9.5, rgb(0.15, 0.25, 0.38), 12); continue; }
-    if (trimmed.length === 0) { cursorY -= 8; continue; }
+
+    if (trimmed.startsWith('```')) { inCodeBlock = !inCodeBlock; cursorY -= 6; tableRowIdx = 0; continue; }
+    if (inCodeBlock) { drawCodeLine(raw); continue; }
+    if (trimmed.length === 0) { cursorY -= 8; tableRowIdx = 0; continue; }
+
+    // Markdown pipe table
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      const cells = trimmed.slice(1, -1).split('|');
+      const isSeparator = cells.every((c) => /^\s*:?-{2,}:?\s*$/.test(c));
+      if (!isSeparator) {
+        drawTableRow(cells, tableRowIdx === 0);
+        tableRowIdx += 1;
+      }
+      continue;
+    }
+    tableRowIdx = 0;
+
     if (trimmed === '---' || trimmed === '***') {
       ensureSpace(14);
       page.drawLine({ start: { x: margin, y: cursorY }, end: { x: width - margin, y: cursorY }, thickness: 0.75, color: rgb(0.75, 0.78, 0.84) });
       cursorY -= 14;
       continue;
     }
-    if (trimmed.startsWith('### ')) { cursorY -= 4; drawWrapped(trimmed.slice(4), boldFont, 13, rgb(0.1, 0.22, 0.42)); continue; }
-    if (trimmed.startsWith('## ')) { cursorY -= 6; drawWrapped(trimmed.slice(3), boldFont, 15.5, rgb(0.08, 0.2, 0.4)); continue; }
-    if (trimmed.startsWith('# ')) { cursorY -= 8; drawWrapped(trimmed.slice(2), boldFont, 19, rgb(0.05, 0.14, 0.32)); continue; }
-    if (trimmed.startsWith('> ')) { drawWrapped(trimmed.slice(2), regularFont, 11, rgb(0.32, 0.38, 0.48), 16); continue; }
+    if (trimmed.startsWith('### ')) { cursorY -= 4; drawWrapped(formatInlineMarkdown(trimmed.slice(4)), boldFont, 13, rgb(0.1, 0.22, 0.42)); continue; }
+    if (trimmed.startsWith('## ')) { cursorY -= 6; drawWrapped(formatInlineMarkdown(trimmed.slice(3)), boldFont, 15.5, rgb(0.08, 0.2, 0.4)); continue; }
+    if (trimmed.startsWith('# ')) { cursorY -= 8; drawWrapped(formatInlineMarkdown(trimmed.slice(2)), boldFont, 19, rgb(0.05, 0.14, 0.32)); continue; }
+    if (trimmed.startsWith('> ')) { drawWrapped(formatInlineMarkdown(trimmed.slice(2)), italicFont, 11, rgb(0.32, 0.38, 0.48), 16); continue; }
     if (/^[-*]\s+/.test(trimmed)) {
-      drawWrapped(trimmed.replace(/^[-*]\s+/, hasUnicodeFont ? '• ' : '- '), regularFont, 11.5, rgb(0.12, 0.15, 0.2), 14);
+      drawWrapped(formatInlineMarkdown(trimmed.replace(/^[-*]\s+/, hasUnicodeFont ? '• ' : '- ')), regularFont, 11.5, rgb(0.12, 0.15, 0.2), 14);
       continue;
     }
-    drawWrapped(trimmed.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`(.+?)`/g, '$1'), regularFont, 11.5);
+    if (/^\d+\.\s+/.test(trimmed)) {
+      drawWrapped(formatInlineMarkdown(trimmed), regularFont, 11.5, rgb(0.12, 0.15, 0.2), 14);
+      continue;
+    }
+
+    const isAllItalic = /^\*[^*]+\*$/.test(trimmed);
+    drawWrapped(formatInlineMarkdown(trimmed), isAllItalic ? italicFont : regularFont, 11.5);
     if (i % 20 === 0) onProgress(15 + Math.round(((i + 1) / Math.max(1, rawLines.length)) * 80), 'typesetting-markdown');
   }
 

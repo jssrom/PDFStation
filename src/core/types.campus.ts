@@ -90,6 +90,9 @@ export type CampusToolOperation =
       readonly slidesPerPage: NupSlidesPerPage;
       readonly includeNotesLines: boolean;
       readonly orientation: 'portrait' | 'landscape';
+      readonly rtlOrder?: boolean;
+      readonly includeSlideNumbers?: boolean;
+      readonly trimHeaderPercent?: number;
       readonly outputFileName: string;
     }
   | {
@@ -104,6 +107,7 @@ export type CampusToolOperation =
       readonly documentId: DocumentId;
       readonly paddingPt: number;
       readonly whiteThreshold: number;
+      readonly uniformCropAllPages?: boolean;
       readonly outputFileName: string;
     }
   | {
@@ -146,6 +150,8 @@ export type CampusToolOperation =
       readonly studentId: string;
       readonly instructor: string;
       readonly dateText: string;
+      readonly template?: 'classic' | 'modern' | 'calligraphic';
+      readonly accentColorHex?: string;
       readonly arabicFontBytes?: ArrayBuffer;
       readonly logoBytes?: ArrayBuffer;
       readonly logoMimeType?: 'image/png' | 'image/jpeg';
@@ -175,6 +181,7 @@ export type CampusToolOperation =
       readonly placement: SignaturePlacement;
       readonly widthPt: number;
       readonly includeDateStamp: boolean;
+      readonly isRtl?: boolean;
       readonly outputFileName: string;
     }
   | {

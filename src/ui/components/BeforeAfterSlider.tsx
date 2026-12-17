@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useModalA11y } from '@ui/hooks/useModalA11y';
+import { useEffect, useRef, useState } from 'react';
 import { openLocalPdfJsDocument } from '@core/rendering/pdfjsLoader';
 import { useI18n } from '@i18n/I18nProvider';
 
@@ -39,6 +40,8 @@ export interface BeforeAfterSliderProps {
 export function BeforeAfterSlider({ beforeBuffer, afterBuffer, onClose }: BeforeAfterSliderProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
+  const modalCardRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(true, onClose, modalCardRef);
   const [splitPct, setSplitPct] = useState(50);
   const [beforeUrl, setBeforeUrl] = useState<string | null>(null);
   const [afterUrl, setAfterUrl] = useState<string | null>(null);
@@ -71,7 +74,7 @@ export function BeforeAfterSlider({ beforeBuffer, afterBuffer, onClose }: Before
       onClick={onClose}
     >
       <div
-        className="modal-card modal-card--wide"
+        ref={modalCardRef} className="modal-card modal-card--wide"
         onClick={(e) => {
           e.stopPropagation();
         }}

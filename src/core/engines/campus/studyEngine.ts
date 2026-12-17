@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFName, PageSizes, rgb, type PDFPage } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PageSizes, StandardFonts, rgb, type PDFPage } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, NotePagePattern } from '../../types.campus';
@@ -68,7 +68,18 @@ export async function executeNupHandout(
   const cellH = (sheetH - margin * 2 - gap * (rows - 1)) / rows;
 
   ensureEmbeddablePages(srcPages);
+  // Optional top repeated title-bar trim (Student 4)
+  const trimPct = Math.min(0.25, Math.max(0, (op.trimHeaderPercent ?? 0) / 100));
+  if (trimPct > 0) {
+    for (const p of srcPages) {
+      const box = p.getCropBox();
+      p.setCropBox(box.x, box.y, box.width, Math.max(36, box.height * (1 - trimPct)));
+    }
+  }
+
   const embeddedPages = await outDoc.embedPages(srcPages);
+  const labelFont = op.includeSlideNumbers === true ? await outDoc.embedFont(StandardFonts.Helvetica) : null;
+  const numFooterH = op.includeSlideNumbers === true ? 12 : 0;
 
   for (let i = 0; i < embeddedPages.length; i += op.slidesPerPage) {
     const sheet = outDoc.addPage([sheetW, sheetH]);
@@ -79,19 +90,23 @@ export async function executeNupHandout(
       if (embedded === undefined) continue;
 
       const r = Math.floor(slot / cols);
-      const c = slot % cols;
+      const rawC = slot % cols;
+      // Arabic RTL decks place slide 1 on the right column, slide 2 on the left
+      const c = op.rtlOrder === true ? cols - 1 - rawC : rawC;
       const cellX = margin + c * (cellW + gap);
       const cellY = sheetH - margin - (r + 1) * cellH - r * gap;
 
       const slideAreaW = op.includeNotesLines ? cellW * 0.54 : cellW;
+      const slideAreaH = Math.max(20, cellH - numFooterH);
       const scale = Math.min(
         slideAreaW / Math.max(1, embedded.width),
-        cellH / Math.max(1, embedded.height),
+        slideAreaH / Math.max(1, embedded.height),
       );
       const drawW = embedded.width * scale;
       const drawH = embedded.height * scale;
-      const drawX = cellX + (slideAreaW - drawW) / 2;
-      const drawY = cellY + (cellH - drawH) / 2;
+      const slideOriginX = op.includeNotesLines && op.rtlOrder === true ? cellX + cellW - slideAreaW : cellX;
+      const drawX = slideOriginX + (slideAreaW - drawW) / 2;
+      const drawY = cellY + numFooterH + (slideAreaH - drawH) / 2;
 
       sheet.drawPage(embedded, { x: drawX, y: drawY, width: drawW, height: drawH });
       sheet.drawRectangle({
@@ -103,9 +118,21 @@ export async function executeNupHandout(
         borderWidth: 0.75,
       });
 
+      if (labelFont !== null) {
+        const slideLabel = String(i + slot + 1);
+        const tw = labelFont.widthOfTextAtSize(slideLabel, 8.5);
+        sheet.drawText(slideLabel, {
+          x: drawX + (drawW - tw) / 2,
+          y: cellY + 2,
+          size: 8.5,
+          font: labelFont,
+          color: rgb(0.38, 0.43, 0.52),
+        });
+      }
+
       if (op.includeNotesLines) {
-        const notesStartX = cellX + slideAreaW + 14;
-        const notesEndX = cellX + cellW;
+        const notesStartX = op.rtlOrder === true ? cellX : cellX + slideAreaW + 14;
+        const notesEndX = op.rtlOrder === true ? cellX + cellW - slideAreaW - 14 : cellX + cellW;
         for (let ly = cellY + 12; ly < cellY + cellH - 8; ly += 18) {
           sheet.drawLine({
             start: { x: notesStartX, y: ly },
@@ -168,35 +195,34 @@ export async function executeInsertNotePages(
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
   onProgress(10, 'loading-source');
-  const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
-  const outDoc = await PDFDocument.create();
-  const total = srcDoc.getPageCount();
+  // B2: Edit srcDoc in place so bookmarks, metadata, form fields, and page labels are preserved!
+  const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
+  const total = doc.getPageCount();
   const interval = Math.max(1, Math.floor(op.interval));
 
-  for (let i = 0; i < total; i += 1) {
-    const [copied] = await outDoc.copyPages(srcDoc, [i]);
-    if (copied === undefined) continue;
-    outDoc.addPage(copied);
-    const { width, height } = copied.getSize();
-
-    if (op.mode === 'after-each' || (op.mode === 'every-n' && (i + 1) % interval === 0)) {
-      const notePage = outDoc.addPage([width, height]);
-      drawNotePattern(notePage, op.pattern);
-    }
-    onProgress(10 + Math.round(((i + 1) / Math.max(1, total)) * 80), 'inserting-notes');
-  }
-
   if (op.mode === 'at-end') {
-    const lastPage = outDoc.getPages().at(-1);
+    const lastPage = doc.getPages().at(-1);
     const dims: [number, number] =
       lastPage !== undefined ? [lastPage.getWidth(), lastPage.getHeight()] : [PageSizes.A4[0], PageSizes.A4[1]];
     for (let n = 0; n < interval; n += 1) {
-      const notePage = outDoc.addPage(dims);
+      const notePage = doc.addPage(dims);
       drawNotePattern(notePage, op.pattern);
+    }
+  } else {
+    // Insert from back to front so earlier page indices remain valid
+    for (let i = total - 1; i >= 0; i -= 1) {
+      const shouldInsert = op.mode === 'after-each' || (i + 1) % interval === 0;
+      if (shouldInsert) {
+        const refPage = doc.getPage(i);
+        const { width, height } = refPage.getSize();
+        const notePage = doc.insertPage(i + 1, [width, height]);
+        drawNotePattern(notePage, op.pattern);
+      }
+      onProgress(10 + Math.round(((total - i) / Math.max(1, total)) * 80), 'inserting-notes');
     }
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await doc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return [
     {

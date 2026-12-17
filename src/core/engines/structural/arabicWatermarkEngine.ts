@@ -1,8 +1,9 @@
 import fontkit from '@pdf-lib/fontkit';
-import { degrees, PDFDocument, rgb } from 'pdf-lib';
+import { PDFDocument, rgb } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { PageNumberFormat, WatermarkAndNumberingOperation } from '../../types.v2';
+import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import { prepareArabicPdfText } from '../../utils/securityUtils';
 
 const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'] as const;
@@ -40,7 +41,7 @@ export async function executeWatermarkAndNumbering(
   doc.registerFontkit(fontkit);
 
   const embeddedFont = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
-    subset: true,
+    subset: false,
     features: {
       liga: true,
       rlig: true,
@@ -56,7 +57,7 @@ export async function executeWatermarkAndNumbering(
   for (let i = 0; i < totalPages; i += 1) {
     const page = pages[i];
     if (page === undefined) continue;
-    const { width, height } = page.getSize();
+    const geom = getVisualPageGeometry(page);
 
     if (op.watermark !== undefined && op.watermark.text.trim().length > 0) {
       const wm = op.watermark;
@@ -65,30 +66,31 @@ export async function executeWatermarkAndNumbering(
       const textHeight = embeddedFont.heightAtSize(wm.fontSize);
       const color = rgb(wm.colorRgb[0], wm.colorRgb[1], wm.colorRgb[2]);
 
-      let x = (width - textWidth) / 2;
-      let y = (height - textHeight) / 2;
-      let rotate = degrees(0);
+      let vx = (geom.visualWidth - textWidth) / 2;
+      let vy = (geom.visualHeight - textHeight) / 2;
+      let extraDeg = 0;
 
       if (wm.position === 'diagonal') {
-        rotate = degrees(45);
-        x = width * 0.22;
-        y = height * 0.35;
+        extraDeg = 45;
+        vx = geom.visualWidth * 0.22;
+        vy = geom.visualHeight * 0.35;
       } else if (wm.position === 'top-start') {
-        x = 36;
-        y = height - textHeight - 36;
+        vx = 36;
+        vy = geom.visualHeight - textHeight - 36;
       } else if (wm.position === 'bottom-end') {
-        x = Math.max(36, width - textWidth - 36);
-        y = 36;
+        vx = Math.max(36, geom.visualWidth - textWidth - 36);
+        vy = 36;
       }
 
+      const pos = visualToPdfCoords(geom, vx, vy, extraDeg);
       page.drawText(shapedWmText, {
-        x,
-        y,
+        x: pos.x,
+        y: pos.y,
         size: wm.fontSize,
         font: embeddedFont,
         color,
         opacity: wm.opacity,
-        rotate,
+        rotate: pos.rotate,
       });
     }
 
@@ -99,9 +101,11 @@ export async function executeWatermarkAndNumbering(
       const label = prepareArabicPdfText(pn.template.replace('{n}', currentNum).replace('{total}', totalNum));
 
       const labelWidth = embeddedFont.widthOfTextAtSize(label, pn.fontSize);
+      const numPos = visualToPdfCoords(geom, (geom.visualWidth - labelWidth) / 2, pn.marginBottomPt);
       page.drawText(label, {
-        x: (width - labelWidth) / 2,
-        y: pn.marginBottomPt,
+        x: numPos.x,
+        y: numPos.y,
+        rotate: numPos.rotate,
         size: pn.fontSize,
         font: embeddedFont,
         color: rgb(0.2, 0.2, 0.2),

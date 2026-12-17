@@ -53,7 +53,7 @@ export function loadSavedPipelines(): readonly SavedPipeline[] {
         });
       }
     }
-    return validated.length > 0 ? validated : DEFAULT_CAMPUS_PIPELINES;
+    return validated;
   } catch {
     return DEFAULT_CAMPUS_PIPELINES;
   }

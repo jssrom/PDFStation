@@ -121,3 +121,16 @@ export async function restoreFilesFromSession(
   clearRecoverableSessionMeta();
   return files;
 }
+
+export async function deleteRecoverableSessionFiles(
+  metas: readonly RecoverableDocMeta[],
+): Promise<void> {
+  for (const meta of metas) {
+    try {
+      await documentStore.remove(meta.id);
+    } catch {
+      // Ignore already-deleted entries
+    }
+  }
+  clearRecoverableSessionMeta();
+}

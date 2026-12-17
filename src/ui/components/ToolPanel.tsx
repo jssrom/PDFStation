@@ -1,4 +1,5 @@
 import { useState, type ChangeEvent } from 'react';
+import { parseRangeExpression } from '@core/engines/structural/pageRangeParser';
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import type { CompressionPreset, PageOrientation, PageReference, PaperSize, SplitMode } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
@@ -10,6 +11,8 @@ import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
 import { useI18n } from '@i18n/I18nProvider';
 import { CampusToolPanels, type CampusOptionsState } from './CampusToolPanels';
 import { EverydayToolPanels, type EverydayOptionsState } from './EverydayToolPanels';
+import { Stage5ToolPanels, type Stage5OptionsState } from './Stage5ToolPanels';
+import { TeacherToolPanels, type Stage6OptionsState } from './TeacherToolPanels';
 import { VirtualizedThumbnailGrid } from './VirtualizedThumbnailGrid';
 
 export interface ToolOptionsState {
@@ -66,6 +69,10 @@ export interface ToolPanelProps {
   readonly onCampusChange: <K extends keyof CampusOptionsState>(key: K, value: CampusOptionsState[K]) => void;
   readonly everyday: EverydayOptionsState;
   readonly onEverydayChange: <K extends keyof EverydayOptionsState>(key: K, value: EverydayOptionsState[K]) => void;
+  readonly stage5: Stage5OptionsState;
+  readonly onStage5Change: <K extends keyof Stage5OptionsState>(key: K, value: Stage5OptionsState[K]) => void;
+  readonly stage6: Stage6OptionsState;
+  readonly onStage6Change: <K extends keyof Stage6OptionsState>(key: K, value: Stage6OptionsState[K]) => void;
   readonly onSelectIdFront: (file: File) => void;
   readonly onSelectIdBack: (file: File) => void;
   readonly receipts: readonly ReceiptEntryInput[];
@@ -107,7 +114,30 @@ export interface ToolPanelProps {
   readonly busy: boolean;
   readonly hasDocs: boolean;
   readonly totalDocsCount: number;
+  readonly activeDocSizeBytes: number;
+  readonly activeDocPageCount: number;
 }
+
+const STAGE6_TOOLS = new Set<ActiveWorkspaceTool>([
+  'exam-builder',
+  'class-list-personalize',
+  'tap-to-grade',
+  'bubble-answer-sheet',
+  'accessible-handout',
+  'redact-by-search',
+  'per-page-qr',
+  'signin-sheet-generator',
+  'split-submissions',
+]);
+
+const STAGE5_TOOLS = new Set<ActiveWorkspaceTool>([
+  'browser-batch',
+  'collate-duplex',
+  'group-project-merge',
+  'highlights-to-notes',
+  'lms-submission-check',
+  'thesis-wizard',
+]);
 
 const EVERYDAY_TOOLS = new Set<ActiveWorkspaceTool>([
   'id-card-merge',
@@ -142,6 +172,8 @@ export function ToolPanel(props: ToolPanelProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
   const [showGuide, setShowGuide] = useState(true);
+  const [confirmUserPw, setConfirmUserPw] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
   const guide = TOOL_MICRO_GUIDES[activeTool];
   const isDesktop = isTauriDesktopRuntime();
 
@@ -152,6 +184,33 @@ export function ToolPanel(props: ToolPanelProps) {
   };
 
   const renderBody = () => {
+    if (STAGE6_TOOLS.has(activeTool)) {
+      return (
+        <TeacherToolPanels
+          activeTool={activeTool}
+          stage6={props.stage6}
+          onChange={props.onStage6Change}
+          arabicFontName={options.arabicFontName}
+          onSelectArabicFont={props.onSelectArabicFont}
+          activeDocKey={props.selectedDocId}
+          loadActivePdfBuffer={props.loadActivePdfBuffer}
+        />
+      );
+    }
+
+    if (STAGE5_TOOLS.has(activeTool)) {
+      return (
+        <Stage5ToolPanels
+          activeTool={activeTool}
+          stage5={props.stage5}
+          onChange={props.onStage5Change}
+          arabicFontName={options.arabicFontName}
+          onSelectArabicFont={props.onSelectArabicFont}
+          totalDocsCount={props.totalDocsCount}
+        />
+      );
+    }
+
     if (EVERYDAY_TOOLS.has(activeTool)) {
       return (
         <EverydayToolPanels
@@ -249,7 +308,28 @@ export function ToolPanel(props: ToolPanelProps) {
         <div className="tool-panel">
           <div className="form-grid">
             <label className="field"><span>{isAr ? 'نمط التقسيم' : 'Split Mode'}</span><select className="select-input" value={options.splitKind} onChange={(e) => { onChange('splitKind', e.target.value as SplitMode['kind']); }}><option value="ranges">{isAr ? 'نطاقات (1-3, 7, 10-end)' : 'Custom Ranges'}</option><option value="every-n">{isAr ? 'كل N صفحة' : 'Every N Pages'}</option><option value="extract-all">{isAr ? 'فصل كل صفحة' : 'Extract All'}</option></select></label>
-            {options.splitKind === 'ranges' && <label className="field"><span>{isAr ? 'النطاقات' : 'Ranges'}</span><input type="text" dir="ltr" className="text-input" value={options.splitRangeExpr} onChange={(e) => { onChange('splitRangeExpr', e.target.value); }} /></label>}
+            {options.splitKind === 'ranges' && (
+              <label className="field">
+                <span>{isAr ? 'النطاقات (مثال: 1-3، 5، 8-آخر)' : 'Ranges (e.g. 1-3, 5, 8-end)'}</span>
+                <input type="text" dir="ltr" className="text-input" value={options.splitRangeExpr} onChange={(e) => { onChange('splitRangeExpr', e.target.value); }} />
+                {props.activeDocPageCount > 0 && (() => {
+                  try {
+                    const groups = parseRangeExpression(options.splitRangeExpr, props.activeDocPageCount);
+                    return (
+                      <small className="text-safe">
+                        ✓ {isAr ? `سينشئ ${String(groups.length)} ملفاً` : `Will create ${String(groups.length)} file(s)`}
+                      </small>
+                    );
+                  } catch {
+                    return (
+                      <small className="text-warn">
+                        {isAr ? `أدخل أرقاماً بين 1 و ${String(props.activeDocPageCount)}` : `Use page numbers between 1 and ${String(props.activeDocPageCount)}`}
+                      </small>
+                    );
+                  }
+                })()}
+              </label>
+            )}
             {options.splitKind === 'every-n' && <label className="field"><span>N</span><input type="number" min={1} className="text-input" value={options.splitInterval} onChange={(e) => { onChange('splitInterval', Math.max(1, Number(e.target.value) || 1)); }} /></label>}
           </div>
           <label className="checkbox-label"><input type="checkbox" checked={options.splitAsZip} onChange={(e) => { onChange('splitAsZip', e.target.checked); }} /><span>{isAr ? 'تصدير كملف ZIP' : 'Export as ZIP'}</span></label>
@@ -258,16 +338,24 @@ export function ToolPanel(props: ToolPanelProps) {
     }
 
     if (activeTool === 'compress') {
-      const presets: readonly { readonly id: CompressionPreset; readonly label: string }[] = [
-        { id: 'web', label: dict.compression.webPreset },
-        { id: 'balanced', label: dict.compression.balancedPreset },
-        { id: 'print', label: dict.compression.printPreset },
+      const fmtEst = (ratio: number): string => {
+        if (props.activeDocSizeBytes <= 0) return '';
+        const estMb = (props.activeDocSizeBytes * ratio) / (1024 * 1024);
+        return estMb >= 1 ? `~${estMb.toFixed(1)} MB` : `~${String(Math.max(10, Math.round((props.activeDocSizeBytes * ratio) / 1024)))} KB`;
+      };
+      const presets: readonly { readonly id: CompressionPreset; readonly label: string; readonly est: string }[] = [
+        { id: 'web', label: dict.compression.webPreset, est: fmtEst(0.32) },
+        { id: 'balanced', label: dict.compression.balancedPreset, est: fmtEst(0.55) },
+        { id: 'print', label: dict.compression.printPreset, est: fmtEst(0.82) },
       ];
       return (
         <div className="tool-panel">
           <div className="preset-cards" role="radiogroup">
             {presets.map((p) => (
-              <button key={p.id} type="button" role="radio" aria-checked={options.compressionPreset === p.id} className={options.compressionPreset === p.id ? 'preset-card preset-card--selected' : 'preset-card'} onClick={() => { onChange('compressionPreset', p.id); }}>{p.label}</button>
+              <button key={p.id} type="button" role="radio" aria-checked={options.compressionPreset === p.id} className={options.compressionPreset === p.id ? 'preset-card preset-card--selected' : 'preset-card'} onClick={() => { onChange('compressionPreset', p.id); }}>
+                <span>{p.label}</span>
+                {p.est !== '' && <small className="field-hint" style={{ display: 'block', marginBlockStart: '0.25rem' }}>{isAr ? `الحجم المتوقع: ${p.est}` : `Est. output: ${p.est}`}</small>}
+              </button>
             ))}
           </div>
         </div>
@@ -288,10 +376,10 @@ export function ToolPanel(props: ToolPanelProps) {
       return (
         <div className="tool-panel">
           <div className="form-grid">
-            <label className="field"><span>Title</span><input type="text" className="text-input" value={options.metaTitle} onChange={(e) => { onChange('metaTitle', e.target.value); }} /></label>
-            <label className="field"><span>Author</span><input type="text" className="text-input" value={options.metaAuthor} onChange={(e) => { onChange('metaAuthor', e.target.value); }} /></label>
-            <label className="field"><span>Subject</span><input type="text" className="text-input" value={options.metaSubject} onChange={(e) => { onChange('metaSubject', e.target.value); }} /></label>
-            <label className="field"><span>Keywords</span><input type="text" className="text-input" value={options.metaKeywords} onChange={(e) => { onChange('metaKeywords', e.target.value); }} /></label>
+            <label className="field"><span>{isAr ? 'العنوان' : 'Title'}</span><input type="text" className="text-input" value={options.metaTitle} onChange={(e) => { onChange('metaTitle', e.target.value); }} /></label>
+            <label className="field"><span>{isAr ? 'المؤلف' : 'Author'}</span><input type="text" className="text-input" value={options.metaAuthor} onChange={(e) => { onChange('metaAuthor', e.target.value); }} /></label>
+            <label className="field"><span>{isAr ? 'الموضوع' : 'Subject'}</span><input type="text" className="text-input" value={options.metaSubject} onChange={(e) => { onChange('metaSubject', e.target.value); }} /></label>
+            <label className="field"><span>{isAr ? 'الكلمات المفتاحية (بفاصلة)' : 'Keywords (comma-separated)'}</span><input type="text" className="text-input" value={options.metaKeywords} onChange={(e) => { onChange('metaKeywords', e.target.value); }} /></label>
           </div>
           <button type="button" className="btn btn--danger-outline" disabled={!props.hasDocs || props.busy} onClick={props.onWipeMetadata}>🧹 {dict.actions.wipeMetadataForPrivacy}</button>
         </div>
@@ -301,8 +389,8 @@ export function ToolPanel(props: ToolPanelProps) {
     if (activeTool === 'images-to-pdf') {
       return (
         <div className="tool-panel form-grid">
-          <label className="field"><span>{isAr ? 'الورق' : 'Paper'}</span><select className="select-input" value={options.paperSize} onChange={(e) => { onChange('paperSize', e.target.value as PaperSize); }}><option value="A4">A4</option><option value="LETTER">Letter</option><option value="FIT">Fit</option></select></label>
-          <label className="field"><span>{isAr ? 'الاتجاه' : 'Orientation'}</span><select className="select-input" value={options.orientation} onChange={(e) => { onChange('orientation', e.target.value as PageOrientation); }}><option value="auto">Auto</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></label>
+          <label className="field"><span>{isAr ? 'الورق' : 'Paper'}</span><select className="select-input" value={options.paperSize} onChange={(e) => { onChange('paperSize', e.target.value as PaperSize); }}><option value="A4">A4</option><option value="LETTER">Letter</option><option value="FIT">{isAr ? 'مطابق لمقاس الصورة' : 'Fit to Image'}</option></select></label>
+          <label className="field"><span>{isAr ? 'الاتجاه' : 'Orientation'}</span><select className="select-input" value={options.orientation} onChange={(e) => { onChange('orientation', e.target.value as PageOrientation); }}><option value="auto">{isAr ? 'تلقائي حسب الصورة' : 'Auto'}</option><option value="portrait">{isAr ? 'عمودي' : 'Portrait'}</option><option value="landscape">{isAr ? 'أفقي' : 'Landscape'}</option></select></label>
           <label className="field"><span>{isAr ? 'الهامش (ملم)' : 'Margin (mm)'}</span><input type="number" min={0} max={40} className="text-input" value={options.marginMm} onChange={(e) => { onChange('marginMm', Math.max(0, Number(e.target.value) || 0)); }} /></label>
         </div>
       );
@@ -324,13 +412,51 @@ export function ToolPanel(props: ToolPanelProps) {
       return (
         <div className="tool-panel">
           <div className="form-grid">
-            <label className="field"><span>{isAr ? 'كلمة مرور الفتح' : 'User Password'}</span><input type="password" className="text-input" value={options.userPassword} onChange={(e) => { onChange('userPassword', e.target.value); }} /></label>
-            <label className="field"><span>{isAr ? 'كلمة مرور المالك' : 'Owner Password'}</span><input type="password" className="text-input" value={options.ownerPassword} onChange={(e) => { onChange('ownerPassword', e.target.value); }} /></label>
+            <label className="field">
+              <span>{isAr ? 'كلمة مرور الفتح' : 'User Open Password'}</span>
+              <input type={showPasswords ? 'text' : 'password'} className="text-input" value={options.userPassword} onChange={(e) => { onChange('userPassword', e.target.value); }} />
+              {options.userPassword.length > 0 && (
+                <small className={options.userPassword.length >= 10 ? 'text-safe' : 'text-warn'}>
+                  {options.userPassword.length >= 10
+                    ? (isAr ? 'قوة كلمة المرور: قوية ✓' : 'Strength: Strong ✓')
+                    : options.userPassword.length >= 6
+                      ? (isAr ? 'قوة كلمة المرور: متوسطة' : 'Strength: Fair')
+                      : (isAr ? 'قوة كلمة المرور: ضعيفة (يُنصح بـ 8+ أحرف)' : 'Strength: Weak (use 8+ chars)')}
+                </small>
+              )}
+            </label>
+            <label className="field">
+              <span>{isAr ? 'تأكيد كلمة المرور' : 'Confirm Password'}</span>
+              <input type={showPasswords ? 'text' : 'password'} className="text-input" value={confirmUserPw} onChange={(e) => { setConfirmUserPw(e.target.value); }} />
+              {confirmUserPw.length > 0 && confirmUserPw !== options.userPassword && (
+                <small className="text-warn">{isAr ? 'كلمتا المرور غير متطابقتين' : 'Passwords do not match'}</small>
+              )}
+            </label>
+            <label className="field">
+              <span>{isAr ? 'كلمة مرور المالك (اختياري)' : 'Owner Password (Optional)'}</span>
+              <input type={showPasswords ? 'text' : 'password'} className="text-input" value={options.ownerPassword} onChange={(e) => { onChange('ownerPassword', e.target.value); }} />
+            </label>
           </div>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={showPasswords} onChange={(e) => { setShowPasswords(e.target.checked); }} />
+            <span>{isAr ? 'إظهار كلمات المرور' : 'Show passwords'}</span>
+          </label>
+          <p className="field-hint text-warn">
+            {isAr
+              ? 'تنبيه مهم: التشفير محلي 100% ولا توجد طريقة لاستعادة كلمة المرور إذا نسيتها.'
+              : 'Important: Encryption is 100% local — a lost password cannot be recovered.'}
+          </p>
           <fieldset className="permissions-fieldset">
             <legend>{isAr ? 'الصلاحيات' : 'Permissions'}</legend>
-            {(['allowPrinting', 'allowCopying', 'allowModifying', 'allowAnnotations'] as const).map((key) => (
-              <label key={key} className="checkbox-label"><input type="checkbox" checked={options.permissions[key]} onChange={(e) => { onChange('permissions', { ...options.permissions, [key]: e.target.checked }); }} /><span>{key}</span></label>
+            {(
+              [
+                ['allowPrinting', isAr ? 'السماح بالطباعة عالية الدقة' : 'Allow High-Res Printing'],
+                ['allowCopying', isAr ? 'السماح بنسخ النص والصور' : 'Allow Copying Text & Images'],
+                ['allowModifying', isAr ? 'السماح بالتعديل وتعبئة النماذج' : 'Allow Editing & Form Filling'],
+                ['allowAnnotations', isAr ? 'السماح بالتعليقات والتوقيع' : 'Allow Comments & Annotations'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="checkbox-label"><input type="checkbox" checked={options.permissions[key]} onChange={(e) => { onChange('permissions', { ...options.permissions, [key]: e.target.checked }); }} /><span>{label}</span></label>
             ))}
           </fieldset>
         </div>
@@ -345,9 +471,11 @@ export function ToolPanel(props: ToolPanelProps) {
       return (
         <div className="tool-panel">
           <div className="form-grid">
-            <label className="field"><span>{isAr ? 'نص العلامة' : 'Watermark'}</span><input type="text" className="text-input" value={options.watermarkText} onChange={(e) => { onChange('watermarkText', e.target.value); }} /></label>
-            <label className="field"><span>{isAr ? 'الموضع' : 'Position'}</span><select className="select-input" value={options.watermarkPosition} onChange={(e) => { onChange('watermarkPosition', e.target.value as WatermarkPosition); }}><option value="diagonal">Diagonal</option><option value="center">Center</option><option value="top-start">Top Start</option><option value="bottom-end">Bottom End</option></select></label>
-            <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{options.arabicFontName !== null && <small className="text-safe">✓ {options.arabicFontName}</small>}</label>
+            <label className="field"><span>{isAr ? 'نص العلامة المائية' : 'Watermark Text'}</span><input type="text" className="text-input" value={options.watermarkText} onChange={(e) => { onChange('watermarkText', e.target.value); }} /></label>
+            <label className="field"><span>{isAr ? 'الموضع' : 'Position'}</span><select className="select-input" value={options.watermarkPosition} onChange={(e) => { onChange('watermarkPosition', e.target.value as WatermarkPosition); }}><option value="diagonal">{isAr ? 'مائل قطرياً (45°)' : 'Diagonal (45°)'}</option><option value="center">{isAr ? 'منتصف الصفحة' : 'Center'}</option><option value="top-start">{isAr ? 'أعلى البداية' : 'Top Start'}</option><option value="bottom-end">{isAr ? 'أسفل النهاية' : 'Bottom End'}</option></select></label>
+            <label className="field"><span>{isAr ? 'الشفافية' : 'Opacity'} ({Math.round(options.watermarkOpacity * 100)}%)</span><input type="range" min={0.05} max={0.8} step={0.05} value={options.watermarkOpacity} onChange={(e) => { onChange('watermarkOpacity', Number(e.target.value)); }} /></label>
+            <label className="field"><span>{isAr ? 'حجم الخط' : 'Font Size'} ({options.watermarkFontSize} pt)</span><input type="range" min={14} max={72} step={2} value={options.watermarkFontSize} onChange={(e) => { onChange('watermarkFontSize', Number(e.target.value)); }} /></label>
+            <label className="field"><span>{isAr ? 'خط عربي (.ttf / .otf)' : 'Local Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{options.arabicFontName !== null && <small className="text-safe">✓ {options.arabicFontName}</small>}</label>
           </div>
           <label className="checkbox-label"><input type="checkbox" checked={options.enablePageNumbers} onChange={(e) => { onChange('enablePageNumbers', e.target.checked); }} /><span>{isAr ? 'ترقيم الصفحات' : 'Page Numbers'}</span></label>
           {options.enablePageNumbers && (
@@ -394,6 +522,13 @@ export function ToolPanel(props: ToolPanelProps) {
             {props.availableDocs.map((d) => (<option key={d.id} value={d.id}>{d.name}</option>))}
           </select>
         </label>
+      )}
+      {(activeTool === 'grayscale-pdf' || activeTool === 'invert-dark-slides' || activeTool === 'true-redaction') && (
+        <p className="field-hint" style={{ marginBlockStart: '0.5rem' }}>
+          ℹ {isAr
+            ? 'ملاحظة: الصفحات المعالجة بهذه الأداة تتحول إلى صور عالية الدقة، لذا لن يكون النص قابلاً للتحديد أو النسخ في الصفحات المعالجة.'
+            : 'Trade-off note: Processed pages are rasterized for visual accuracy/security, so text on those pages will no longer be selectable.'}
+        </p>
       )}
       {renderBody()}
     </div>

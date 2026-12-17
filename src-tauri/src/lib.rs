@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -117,6 +118,9 @@ fn scan_pdf_folder(
     let canonical_output = fs::canonicalize(output_raw)
         .map_err(|e| format!("Failed to resolve output directory: {e}"))?;
 
+    if canonical_output == canonical_input || (request.recursive && canonical_output.starts_with(&canonical_input)) {
+        return Err("Output directory must be different from (and outside) the input directory to protect original PDFs.".to_string());
+    }
     {
         let mut guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
         guard.input_root = Some(canonical_input.clone());
@@ -132,7 +136,7 @@ fn scan_pdf_folder(
 fn read_local_file_bytes(
     file_path: String,
     scope: State<'_, Mutex<ApprovedBatchScope>>,
-) -> Result<Vec<u8>, String> {
+) -> Result<String, String> {
     let allowed_root = {
         let guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
         guard
@@ -160,13 +164,14 @@ fn read_local_file_bytes(
         return Err("Access denied: only .pdf files may be read.".to_string());
     }
 
-    fs::read(&canonical).map_err(|e| format!("Failed to read PDF file: {e}"))
+    let raw = fs::read(&canonical).map_err(|e| format!("Failed to read PDF file: {e}"))?;
+    Ok(BASE64.encode(raw))
 }
 
 #[tauri::command]
 fn write_local_file_bytes(
     relative_output_path: String,
-    bytes: Vec<u8>,
+    base64_bytes: String,
     scope: State<'_, Mutex<ApprovedBatchScope>>,
 ) -> Result<(), String> {
     let allowed_out = {
@@ -195,6 +200,7 @@ fn write_local_file_bytes(
         }
     }
 
+    let bytes = BASE64.decode(base64_bytes).map_err(|e| format!("Invalid base64 payload: {e}"))?;
     fs::write(&dest, bytes).map_err(|e| format!("Failed to write output PDF: {e}"))
 }
 

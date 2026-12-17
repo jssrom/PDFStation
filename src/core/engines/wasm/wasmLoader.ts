@@ -7,8 +7,24 @@ export interface MuPdfObject {
   isNull(): boolean;
 }
 
+export interface MuPdfPixmap {
+  getWidth(): number;
+  getHeight(): number;
+  getPixels(): Uint8Array;
+  asPNG(): Uint8Array;
+  asJPEG(quality: number, invert?: boolean): Uint8Array;
+  destroy(): void;
+}
+
 export interface MuPdfPage {
   getObject(): MuPdfObject;
+  getBounds(): readonly [number, number, number, number];
+  toPixmap(
+    matrix: readonly number[],
+    colorspace: unknown,
+    alpha: boolean,
+    showAnnotations?: boolean,
+  ): MuPdfPixmap;
   destroy(): void;
 }
 
@@ -26,6 +42,13 @@ export interface MuPdfDocument {
 export interface MuPdfWasmRuntime {
   readonly PDFDocument: {
     openDocument(buffer: Uint8Array, magic: string): MuPdfDocument;
+  };
+  readonly Matrix: {
+    scale(sx: number, sy: number): readonly number[];
+  };
+  readonly ColorSpace: {
+    readonly DeviceRGB: unknown;
+    readonly DeviceGray: unknown;
   };
 }
 

@@ -1,4 +1,5 @@
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { extractRootOutlines } from '../engines/structural/outlineBuilder';
 import type {
   DocumentId,
   InspectionWarningCode,
@@ -8,11 +9,20 @@ import type {
 
 type ScriptToken = '/JS' | '/JavaScript' | '/OpenAction' | '/AA';
 
-const RAW_SCRIPT_TOKENS: readonly ScriptToken[] = ['/JS', '/JavaScript', '/OpenAction', '/AA'];
+// Raw byte tokens that are unconditionally suspicious; /OpenAction is checked semantically below!
+const RAW_UNCONDITIONAL_SCRIPT_TOKENS: readonly ScriptToken[] = ['/JS', '/JavaScript', '/AA'];
+
+const DANGEROUS_ACTION_SUBTYPES = new Set([
+  'JavaScript',
+  'Launch',
+  'SubmitForm',
+  'GoToR',
+  'ImportData',
+]);
+
 const DANGEROUS_DICT_KEYS: ReadonlyMap<string, ScriptToken> = new Map([
   ['/JS', '/JS'],
   ['/JavaScript', '/JavaScript'],
-  ['/OpenAction', '/OpenAction'],
   ['/AA', '/AA'],
   ['/Launch', '/OpenAction'],
   ['/SubmitForm', '/OpenAction'],
@@ -39,26 +49,17 @@ function countBytePattern(haystack: Uint8Array, needleAscii: string): number {
   while (offset < haystack.length) {
     const end = Math.min(haystack.length, offset + SCAN_CHUNK_BYTES);
     const limit = end - needle.length;
-
     for (let i = offset; i <= limit; i += 1) {
       if (haystack[i] !== firstByte) continue;
       let matched = true;
       for (let j = 1; j < needle.length; j += 1) {
-        if (haystack[i + j] !== needle[j]) {
-          matched = false;
-          break;
-        }
+        if (haystack[i + j] !== needle[j]) { matched = false; break; }
       }
-      if (matched) {
-        count += 1;
-        i += needle.length - 1;
-      }
+      if (matched) { count += 1; i += needle.length - 1; }
     }
-
     if (end >= haystack.length) break;
     offset = end - SCAN_OVERLAP_BYTES;
   }
-
   return count;
 }
 
@@ -73,10 +74,7 @@ function containsBytePattern(haystack: Uint8Array, needleAscii: string): boolean
     if (haystack[i] !== firstByte) continue;
     let matched = true;
     for (let j = 1; j < needle.length; j += 1) {
-      if (haystack[i + j] !== needle[j]) {
-        matched = false;
-        break;
-      }
+      if (haystack[i + j] !== needle[j]) { matched = false; break; }
     }
     if (matched) return true;
   }
@@ -91,16 +89,7 @@ function extractPdfVersionFromHeader(bytes: Uint8Array): string {
 }
 
 function createEmptyMetadata(): PdfMetadata {
-  return {
-    title: null,
-    author: null,
-    subject: null,
-    keywords: [],
-    creator: null,
-    producer: null,
-    creationDate: null,
-    modificationDate: null,
-  };
+  return { title: null, author: null, subject: null, keywords: [], creator: null, producer: null, creationDate: null, modificationDate: null };
 }
 
 function formatOptionalDate(date: Date | undefined): string | null {
@@ -121,10 +110,19 @@ export async function inspectPdfBuffer(
   let hasDigitalSignature = sigCount > 0 || (hasByteRange && containsBytePattern(bytes, '/Sig'));
 
   const tokenSet = new Set<ScriptToken>();
-  for (const token of RAW_SCRIPT_TOKENS) {
+  for (const token of RAW_UNCONDITIONAL_SCRIPT_TOKENS) {
     if (containsBytePattern(bytes, token)) {
       tokenSet.add(token);
     }
+  }
+  // Only flag raw /OpenAction if raw JS/Launch is also present (avoids false positives on benign "open at page 1")
+  if (
+    containsBytePattern(bytes, '/OpenAction') &&
+    (containsBytePattern(bytes, '/JS') ||
+      containsBytePattern(bytes, '/JavaScript') ||
+      containsBytePattern(bytes, '/Launch'))
+  ) {
+    tokenSet.add('/OpenAction');
   }
 
   const hasEncryptDict = containsBytePattern(bytes, '/Encrypt');
@@ -133,6 +131,7 @@ export async function inspectPdfBuffer(
   let isCorrupted = false;
   let hasFormFields = false;
   let metadata: PdfMetadata = createEmptyMetadata();
+  let existingBookmarks: readonly { readonly title: string; readonly pageNumber: number }[] = [];
 
   try {
     const pdfDoc = await PDFDocument.load(bytes, {
@@ -143,6 +142,17 @@ export async function inspectPdfBuffer(
 
     isEncrypted = pdfDoc.isEncrypted || hasEncryptDict;
     pageCount = pdfDoc.getPageCount();
+    existingBookmarks = extractRootOutlines(pdfDoc).map((b) => ({ title: b.title, pageNumber: b.targetPageIndex + 1 }));
+
+    // Check Catalog /OpenAction semantically: arrays like [pageRef /Fit] or /S /GoTo are benign navigation!
+    const openActionDict = pdfDoc.catalog.lookupMaybe(PDFName.of('OpenAction'), PDFDict);
+    if (openActionDict !== undefined) {
+      const subtype = openActionDict.get(PDFName.of('S'));
+      const subtypeName = subtype instanceof PDFName ? subtype.decodeText() : '';
+      if (DANGEROUS_ACTION_SUBTYPES.has(subtypeName) || openActionDict.has(PDFName.of('JS'))) {
+        tokenSet.add('/OpenAction');
+      }
+    }
 
     for (const [, obj] of pdfDoc.context.enumerateIndirectObjects()) {
       if (!(obj instanceof PDFDict)) continue;
@@ -174,10 +184,7 @@ export async function inspectPdfBuffer(
     const rawKeywords = pdfDoc.getKeywords();
     const keywords =
       rawKeywords !== undefined && rawKeywords.trim().length > 0
-        ? rawKeywords
-            .split(/[,;]+/)
-            .map((k) => k.trim())
-            .filter((k) => k.length > 0)
+        ? rawKeywords.split(/[,;]+/).map((k) => k.trim()).filter((k) => k.length > 0)
         : [];
 
     metadata = {
@@ -219,5 +226,6 @@ export async function inspectPdfBuffer(
     hasFormFields,
     metadata,
     warnings,
+    ...(existingBookmarks.length > 0 ? { existingBookmarks } : {}),
   };
 }

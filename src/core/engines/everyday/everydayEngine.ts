@@ -1,13 +1,17 @@
 import fontkit from '@pdf-lib/fontkit';
 import {
-  PDFArray, PDFDict, PDFDocument, PDFName, PageSizes, StandardFonts, degrees, rgb,
+  PDFArray, PDFDict, PDFDocument, PDFName, PageSizes, StandardFonts, rgb,
   type PDFFont, type PDFImage,
 } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { EverydayToolOperation, QuickStampKind } from '../../types.everyday';
-import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
-import { clampCanvasDimensions, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { openMuPdfRasterSession } from '../wasm/mupdfRasterizer';
+import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
+import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
+import { clampCanvasDimensions, getLocalIsoDate, prepareArabicPdfText, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { escapeCsvCell } from '../campus/extractionEngine';
+import { computeCurrencyTotals } from '../stage5/studentAndBatchEngine';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { generateQrMatrix } from './qrEncoder';
 
@@ -27,7 +31,33 @@ function getBytes(sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, docI
 
 async function embedAnyImage(doc: PDFDocument, buffer: ArrayBuffer, mimeType: 'image/jpeg' | 'image/png' | 'image/webp'): Promise<PDFImage> {
   const bytes = new Uint8Array(buffer);
-  if (mimeType === 'image/jpeg') return await doc.embedJpg(bytes);
+  if (mimeType === 'image/jpeg') {
+    const exifDeg = exifOrientationToDegrees(readJpegExifOrientation(bytes));
+    if (exifDeg === 0 || typeof OffscreenCanvas === 'undefined' || typeof createImageBitmap === 'undefined') {
+      return await doc.embedJpg(bytes);
+    }
+    const blob = new Blob([toIndependentBuffer(bytes)], { type: 'image/jpeg' });
+    const bitmap = await createImageBitmap(blob);
+    try {
+      const swap = exifDeg === 90 || exifDeg === 270;
+      const clamped = clampCanvasDimensions(swap ? bitmap.height : bitmap.width, swap ? bitmap.width : bitmap.height);
+      const canvas = new OffscreenCanvas(clamped.width, clamped.height);
+      const ctx = canvas.getContext('2d');
+      if (ctx !== null) {
+        ctx.translate(clamped.width / 2, clamped.height / 2);
+        ctx.rotate((exifDeg * Math.PI) / 180);
+        const drawW = swap ? clamped.height : clamped.width;
+        const drawH = swap ? clamped.width : clamped.height;
+        ctx.drawImage(bitmap, -drawW / 2, -drawH / 2, drawW, drawH);
+        const jpgBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+        canvas.width = 0; canvas.height = 0;
+        return await doc.embedJpg(new Uint8Array(await jpgBlob.arrayBuffer()));
+      }
+    } finally {
+      bitmap.close();
+    }
+    return await doc.embedJpg(bytes);
+  }
   if (mimeType === 'image/png') return await doc.embedPng(bytes);
 
   const blob = new Blob([toIndependentBuffer(bytes)], { type: mimeType });
@@ -50,7 +80,7 @@ async function loadFont(doc: PDFDocument, arabicFontBytes: ArrayBuffer | undefin
   if (arabicFontBytes !== undefined && arabicFontBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
     const font = await doc.embedFont(new Uint8Array(arabicFontBytes), {
-      subset: true,
+      subset: false,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });
     return { font, hasUnicodeFont: true };
@@ -86,8 +116,32 @@ export async function executeIdCardMerge(op: Extract<EverydayToolOperation, { re
   drawCard(backImg, height / 2 - cardH / 2 - gap / 2);
   onProgress(90, 'saving-pdf');
   const saved = await doc.save({ useObjectStreams: true });
+  const artifacts: OutputArtifact[] = [
+    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
+  ];
+
+  if (op.exportSummaryCsv === true) {
+    const csvRows = ['#,Store,Date,Amount'];
+    op.receipts.forEach((r, idx) => {
+      csvRows.push(
+        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
+      );
+    });
+    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
+    for (const [cur, sum] of Object.entries(totals)) {
+      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
+    }
+    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
+    artifacts.push({
+      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
+      mimeType: 'text/csv',
+      byteLength: csvBytes.byteLength,
+      buffer: toIndependentBuffer(csvBytes),
+    });
+  }
+
   onProgress(100, 'done');
-  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
+  return artifacts;
 }
 
 export async function executeTypeAndFill(op: Extract<EverydayToolOperation, { readonly tool: 'type-and-fill' }>, sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
@@ -102,27 +156,58 @@ export async function executeTypeAndFill(op: Extract<EverydayToolOperation, { re
     if (item === undefined) continue;
     const page = pages[Math.max(0, Math.min(pages.length - 1, item.pageNumber - 1))];
     if (page === undefined) continue;
-    const { width, height } = page.getSize();
-    const x = Math.max(8, Math.min(width - 8, item.xRatio * width));
-    const y = Math.max(8, Math.min(height - 8, height - item.yRatio * height));
+    const geom = getVisualPageGeometry(page);
+    const vx = Math.max(8, Math.min(geom.visualWidth - 8, item.xRatio * geom.visualWidth));
+    const vy = Math.max(8, Math.min(geom.visualHeight - 8, geom.visualHeight - item.yRatio * geom.visualHeight));
     const color = rgb(0.08, 0.14, 0.28);
 
     if (item.kind === 'checkmark') {
       const s = Math.max(8, item.fontSize);
-      page.drawLine({ start: { x, y: y + s * 0.35 }, end: { x: x + s * 0.35, y }, thickness: 2, color });
-      page.drawLine({ start: { x: x + s * 0.35, y }, end: { x: x + s, y: y + s * 0.85 }, thickness: 2, color });
+      const p1 = visualToPdfCoords(geom, vx, vy + s * 0.35);
+      const p2 = visualToPdfCoords(geom, vx + s * 0.35, vy);
+      const p3 = visualToPdfCoords(geom, vx + s, vy + s * 0.85);
+      page.drawLine({ start: { x: p1.x, y: p1.y }, end: { x: p2.x, y: p2.y }, thickness: 2, color });
+      page.drawLine({ start: { x: p2.x, y: p2.y }, end: { x: p3.x, y: p3.y }, thickness: 2, color });
     } else if (item.kind === 'circle') {
-      page.drawCircle({ x, y, size: Math.max(5, item.fontSize * 0.55), borderColor: color, borderWidth: 1.5 });
+      const center = visualToPdfCoords(geom, vx, vy);
+      page.drawCircle({ x: center.x, y: center.y, size: Math.max(5, item.fontSize * 0.55), borderColor: color, borderWidth: 1.5 });
     } else if (item.text.trim().length > 0) {
       const safeText = hasUnicodeFont ? prepareArabicPdfText(item.text) : sanitizeForWinAnsi(item.text);
-      if (safeText.length > 0) page.drawText(safeText, { x, y, size: Math.max(8, item.fontSize), font, color });
+      if (safeText.length > 0) {
+        const pos = visualToPdfCoords(geom, vx, vy);
+        page.drawText(safeText, { x: pos.x, y: pos.y, rotate: pos.rotate, size: Math.max(8, item.fontSize), font, color });
+      }
     }
     onProgress(20 + Math.round(((i + 1) / op.items.length) * 70), 'filling-form');
   }
 
   const saved = await doc.save({ useObjectStreams: true });
+  const artifacts: OutputArtifact[] = [
+    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
+  ];
+
+  if (op.exportSummaryCsv === true) {
+    const csvRows = ['#,Store,Date,Amount'];
+    op.receipts.forEach((r, idx) => {
+      csvRows.push(
+        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
+      );
+    });
+    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
+    for (const [cur, sum] of Object.entries(totals)) {
+      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
+    }
+    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
+    artifacts.push({
+      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
+      mimeType: 'text/csv',
+      byteLength: csvBytes.byteLength,
+      buffer: toIndependentBuffer(csvBytes),
+    });
+  }
+
   onProgress(100, 'done');
-  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
+  return artifacts;
 }
 
 const STAMP_META: Readonly<Record<QuickStampKind, { readonly en: string; readonly ar: string; readonly color: readonly [number, number, number] }>> = {
@@ -157,22 +242,79 @@ export async function executeQuickStamp(op: Extract<EverydayToolOperation, { rea
 
   for (const page of targets) {
     if (page === undefined) continue;
-    const { width, height } = page.getSize();
+    const geom = getVisualPageGeometry(page);
     const margin = 42;
-    let x = width - boxW - margin;
-    let y = height - boxH - margin;
-    if (op.placement === 'top-left') { x = margin; y = height - boxH - margin; }
-    else if (op.placement === 'bottom-left') { x = margin; y = margin; }
-    else if (op.placement === 'bottom-right') { x = width - boxW - margin; y = margin; }
-    else if (op.placement === 'center') { x = (width - boxW) / 2; y = (height - boxH) / 2; }
+    let vx = geom.visualWidth - boxW - margin;
+    let vy = geom.visualHeight - boxH - margin;
+    if (op.customXRatio !== undefined && op.customYRatio !== undefined) {
+      vx = Math.max(8, Math.min(geom.visualWidth - boxW - 8, op.customXRatio * geom.visualWidth - boxW / 2));
+      vy = Math.max(8, Math.min(geom.visualHeight - boxH - 8, geom.visualHeight - op.customYRatio * geom.visualHeight - boxH / 2));
+    } else if (op.placement === 'top-left') { vx = margin; vy = geom.visualHeight - boxH - margin; }
+    else if (op.placement === 'bottom-left') { vx = margin; vy = margin; }
+    else if (op.placement === 'bottom-right') { vx = geom.visualWidth - boxW - margin; vy = margin; }
+    else if (op.placement === 'center') { vx = (geom.visualWidth - boxW) / 2; vy = (geom.visualHeight - boxH) / 2; }
 
-    page.drawRectangle({ x, y, width: boxW, height: boxH, borderColor: stampColor, borderWidth: 2.2, opacity: 0.88, rotate: degrees(angleDeg) });
-    page.drawText(label, { x: x + rotatedDx, y: y + rotatedDy, size: fontSize, font, color: stampColor, opacity: 0.9, rotate: degrees(angleDeg) });
+    if (op.sealStyle === 'gulf-round-seal') {
+      const radius = Math.max(42, Math.min(78, Math.round(52 * op.scale)));
+      const cx = Math.max(radius + 12, Math.min(geom.visualWidth - radius - 12, vx + boxW / 2));
+      const cy = Math.max(radius + 12, Math.min(geom.visualHeight - radius - 12, vy + boxH / 2));
+      const centerPos = visualToPdfCoords(geom, cx, cy);
+      // Outer thick official border + inner fine ring
+      page.drawCircle({ x: centerPos.x, y: centerPos.y, size: radius, borderColor: stampColor, borderWidth: 2.4, opacity: 0.9 });
+      page.drawCircle({ x: centerPos.x, y: centerPos.y, size: radius - 5, borderColor: stampColor, borderWidth: 0.9, opacity: 0.85 });
+      // Center horizontal band lines
+      const bandHalf = radius * 0.82;
+      const topL = visualToPdfCoords(geom, cx - bandHalf, cy + 12);
+      const topR = visualToPdfCoords(geom, cx + bandHalf, cy + 12);
+      const botL = visualToPdfCoords(geom, cx - bandHalf, cy - 12);
+      const botR = visualToPdfCoords(geom, cx + bandHalf, cy - 12);
+      page.drawLine({ start: { x: topL.x, y: topL.y }, end: { x: topR.x, y: topR.y }, thickness: 0.8, color: stampColor, opacity: 0.85 });
+      page.drawLine({ start: { x: botL.x, y: botL.y }, end: { x: botR.x, y: botR.y }, thickness: 0.8, color: stampColor, opacity: 0.85 });
+
+      const sealFontSize = Math.min(fontSize, Math.max(9, Math.floor((radius * 1.45) / Math.max(1, textW / fontSize))));
+      const sealTextW = font.widthOfTextAtSize(label, sealFontSize);
+      const labelPos = visualToPdfCoords(geom, cx - sealTextW / 2, cy - sealFontSize * 0.35);
+      page.drawText(label, { x: labelPos.x, y: labelPos.y, size: sealFontSize, font, color: stampColor, opacity: 0.95, rotate: labelPos.rotate });
+
+      const dateStr = getLocalIsoDate();
+      const dateW = font.widthOfTextAtSize(dateStr, 8);
+      const datePos = visualToPdfCoords(geom, cx - dateW / 2, cy - radius * 0.56);
+      page.drawText(dateStr, { x: datePos.x, y: datePos.y, size: 8, font, color: stampColor, opacity: 0.85, rotate: datePos.rotate });
+    } else {
+      const rectPos = visualToPdfCoords(geom, vx, vy, angleDeg);
+      const textPos = visualToPdfCoords(geom, vx + rotatedDx, vy + rotatedDy, angleDeg);
+      page.drawRectangle({ x: rectPos.x, y: rectPos.y, width: boxW, height: boxH, borderColor: stampColor, borderWidth: 2.2, opacity: 0.88, rotate: rectPos.rotate });
+      page.drawText(label, { x: textPos.x, y: textPos.y, size: fontSize, font, color: stampColor, opacity: 0.9, rotate: textPos.rotate });
+    }
   }
 
   const saved = await doc.save({ useObjectStreams: true });
+  const artifacts: OutputArtifact[] = [
+    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
+  ];
+
+  if (op.exportSummaryCsv === true) {
+    const csvRows = ['#,Store,Date,Amount'];
+    op.receipts.forEach((r, idx) => {
+      csvRows.push(
+        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
+      );
+    });
+    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
+    for (const [cur, sum] of Object.entries(totals)) {
+      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
+    }
+    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
+    artifacts.push({
+      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
+      mimeType: 'text/csv',
+      byteLength: csvBytes.byteLength,
+      buffer: toIndependentBuffer(csvBytes),
+    });
+  }
+
   onProgress(100, 'done');
-  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
+  return artifacts;
 }
 
 export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, { readonly tool: 'receipts-binder' }>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
@@ -186,7 +328,7 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
     let cover = doc.addPage(PageSizes.A4);
     const { width, height } = cover.getSize();
     cover.drawText('Receipts & Expenses Binder', { x: 48, y: height - 72, size: 20, font: bold, color: rgb(0.08, 0.2, 0.38) });
-    cover.drawText(`Total Receipts: ${String(op.receipts.length)}   |   Generated: ${new Date().toISOString().slice(0, 10)}`, { x: 48, y: height - 98, size: 11, font, color: rgb(0.35, 0.4, 0.48) });
+    cover.drawText(`Total Receipts: ${String(op.receipts.length)}   |   Generated: ${getLocalIsoDate()}`, { x: 48, y: height - 98, size: 11, font, color: rgb(0.35, 0.4, 0.48) });
 
     let y = height - 140;
     op.receipts.forEach((r, idx) => {
@@ -196,6 +338,18 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
       cover.drawText(fmt(r.amountText || '-').slice(0, 16), { x: width - 110, y, size: 11, font: bold });
       y -= 22;
     });
+
+    // Normal User 13: Currency totals summary at bottom of cover
+    const currencyTotals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
+    const totalEntries = Object.entries(currencyTotals);
+    if (totalEntries.length > 0) {
+      if (y < 90) { cover = doc.addPage(PageSizes.A4); y = height - 64; }
+      y -= 10;
+      cover.drawLine({ start: { x: 48, y }, end: { x: width - 48, y }, thickness: 0.75, color: rgb(0.7, 0.76, 0.84) });
+      y -= 22;
+      const summaryLine = totalEntries.map(([cur, sum]) => `${sum.toFixed(2)} ${cur}`).join('   |   ');
+      cover.drawText(`Totals by Currency: ${summaryLine}`, { x: 48, y, size: 12, font: bold, color: rgb(0.05, 0.36, 0.24) });
+    }
   }
 
   for (let i = 0; i < op.receipts.length; i += 1) {
@@ -219,8 +373,32 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
   }
 
   const saved = await doc.save({ useObjectStreams: true });
+  const artifacts: OutputArtifact[] = [
+    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
+  ];
+
+  if (op.exportSummaryCsv === true) {
+    const csvRows = ['#,Store,Date,Amount'];
+    op.receipts.forEach((r, idx) => {
+      csvRows.push(
+        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
+      );
+    });
+    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
+    for (const [cur, sum] of Object.entries(totals)) {
+      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
+    }
+    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
+    artifacts.push({
+      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
+      mimeType: 'text/csv',
+      byteLength: csvBytes.byteLength,
+      buffer: toIndependentBuffer(csvBytes),
+    });
+  }
+
   onProgress(100, 'done');
-  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
+  return artifacts;
 }
 
 export async function executeQrStamper(op: Extract<EverydayToolOperation, { readonly tool: 'qr-stamper' }>, sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
@@ -238,23 +416,30 @@ export async function executeQrStamper(op: Extract<EverydayToolOperation, { read
 
   for (const page of targets) {
     if (page === undefined) continue;
-    const { width, height } = page.getSize();
+    const geom = getVisualPageGeometry(page);
     const margin = 28;
     const captionH = op.caption.trim().length > 0 ? 14 : 0;
-    const x0 = op.placement === 'top-left' || op.placement === 'bottom-left' ? margin : width - qrSizePt - margin;
-    const y0 = op.placement === 'bottom-left' || op.placement === 'bottom-right' ? margin + captionH : height - qrSizePt - margin;
+    const vx0 = op.placement === 'top-left' || op.placement === 'bottom-left' ? margin : geom.visualWidth - qrSizePt - margin;
+    const vy0 = op.placement === 'bottom-left' || op.placement === 'bottom-right' ? margin + captionH : geom.visualHeight - qrSizePt - margin;
 
-    page.drawRectangle({ x: x0, y: y0, width: qrSizePt, height: qrSizePt, color: rgb(1, 1, 1), borderColor: rgb(0.85, 0.88, 0.92), borderWidth: 0.5 });
+    const bgPos = visualToPdfCoords(geom, vx0, vy0);
+    page.drawRectangle({ x: bgPos.x, y: bgPos.y, width: qrSizePt, height: qrSizePt, rotate: bgPos.rotate, color: rgb(1, 1, 1), borderColor: rgb(0.85, 0.88, 0.92), borderWidth: 0.5 });
     for (let row = 0; row < qr.size; row += 1) {
       const rowData = qr.modules[row];
       if (rowData === undefined) continue;
       for (let col = 0; col < qr.size; col += 1) {
         if (rowData[col] === true) {
+          const modPos = visualToPdfCoords(
+            geom,
+            vx0 + (col + quietZone) * cellPt,
+            vy0 + qrSizePt - (row + quietZone + 1) * cellPt,
+          );
           page.drawRectangle({
-            x: x0 + (col + quietZone) * cellPt,
-            y: y0 + qrSizePt - (row + quietZone + 1) * cellPt,
+            x: modPos.x,
+            y: modPos.y,
             width: cellPt + 0.15,
             height: cellPt + 0.15,
+            rotate: modPos.rotate,
             color: rgb(0.05, 0.07, 0.12),
           });
         }
@@ -264,13 +449,38 @@ export async function executeQrStamper(op: Extract<EverydayToolOperation, { read
     const cleanCap = sanitizeForWinAnsi(op.caption);
     if (cleanCap.length > 0) {
       const tw = font.widthOfTextAtSize(cleanCap, 8);
-      page.drawText(cleanCap, { x: x0 + Math.max(0, (qrSizePt - tw) / 2), y: y0 - 11, size: 8, font, color: rgb(0.25, 0.3, 0.38) });
+      const capPos = visualToPdfCoords(geom, vx0 + Math.max(0, (qrSizePt - tw) / 2), vy0 - 11);
+      page.drawText(cleanCap, { x: capPos.x, y: capPos.y, rotate: capPos.rotate, size: 8, font, color: rgb(0.25, 0.3, 0.38) });
     }
   }
 
   const saved = await doc.save({ useObjectStreams: true });
+  const artifacts: OutputArtifact[] = [
+    { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
+  ];
+
+  if (op.exportSummaryCsv === true) {
+    const csvRows = ['#,Store,Date,Amount'];
+    op.receipts.forEach((r, idx) => {
+      csvRows.push(
+        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
+      );
+    });
+    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
+    for (const [cur, sum] of Object.entries(totals)) {
+      csvRows.push(`,Total (${cur}),,${sum.toFixed(2)}`);
+    }
+    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
+    artifacts.push({
+      fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
+      mimeType: 'text/csv',
+      byteLength: csvBytes.byteLength,
+      buffer: toIndependentBuffer(csvBytes),
+    });
+  }
+
   onProgress(100, 'done');
-  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
+  return artifacts;
 }
 
 export async function executeReplacePage(op: Extract<EverydayToolOperation, { readonly tool: 'replace-page' }>, sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
@@ -284,72 +494,54 @@ export async function executeReplacePage(op: Extract<EverydayToolOperation, { re
   if (targetIdx < 0 || targetIdx >= baseCount) throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', `Target page ${String(op.targetPageNumber)} is out of bounds (1-${String(baseCount)}).`);
   if (replIdx < 0 || replIdx >= replDoc.getPageCount()) throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', `Replacement page ${String(op.replacementSourcePage)} is out of bounds.`);
 
-  const outDoc = await PDFDocument.create();
-  for (let i = 0; i < baseCount; i += 1) {
-    const [copied] = await outDoc.copyPages(i === targetIdx ? replDoc : baseDoc, [i === targetIdx ? replIdx : i]);
-    if (copied !== undefined) outDoc.addPage(copied);
-    onProgress(20 + Math.round(((i + 1) / baseCount) * 75), 'replacing-page');
+  // B2: Edit baseDoc IN PLACE so bookmarks, metadata, forms & page labels are preserved!
+  const [replPage] = await baseDoc.copyPages(replDoc, [replIdx]);
+  if (replPage === undefined) {
+    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Failed to copy replacement page.');
   }
+  baseDoc.insertPage(targetIdx, replPage);
+  baseDoc.removePage(targetIdx + 1);
+  onProgress(85, 'saving-pdf');
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await baseDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeReversePages(op: Extract<EverydayToolOperation, { readonly tool: 'reverse-pages' }>, sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
   onProgress(15, 'reversing-order');
+  // B2: Reorder pages IN PLACE on srcDoc so bookmarks, metadata, forms & page labels are preserved!
   const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
-  const count = srcDoc.getPageCount();
-  const reversedIndices = Array.from({ length: count }, (_, i) => count - 1 - i);
-  const outDoc = await PDFDocument.create();
-  const copied = await outDoc.copyPages(srcDoc, reversedIndices);
-  for (const p of copied) outDoc.addPage(p);
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const originalPages = [...srcDoc.getPages()];
+  const count = originalPages.length;
+  for (let i = count - 1; i >= 0; i -= 1) {
+    srcDoc.removePage(i);
+  }
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const p = originalPages[i];
+    if (p !== undefined) srcDoc.addPage(p);
+  }
+  const saved = await srcDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
 export async function executeGrayscalePdf(op: Extract<EverydayToolOperation, { readonly tool: 'grayscale-pdf' }>, sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
-  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-  const pdfJsDoc = await openLocalPdfJsDocument(getBytes(sourceBuffers, op.documentId));
+  onProgress(5, 'loading-mupdf-rasterizer');
+  const session = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentId));
   const outDoc = await PDFDocument.create();
   const baseScale = op.dpi / 72;
 
   try {
-    for (let i = 0; i < pdfJsDoc.numPages; i += 1) {
-      const page = await pdfJsDoc.getPage(i + 1);
-      try {
-        const baseVp = page.getViewport({ scale: 1 });
-        const rawVp = page.getViewport({ scale: baseScale });
-        const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
-        const vp = clamped.scaleFactor < 1 ? page.getViewport({ scale: baseScale * clamped.scaleFactor }) : rawVp;
-        const canvas = new OffscreenCanvas(clamped.width, clamped.height);
-        const ctx = canvas.getContext('2d');
-        if (ctx === null) continue;
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
-
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const data = imgData.data;
-        for (let p = 0; p < data.length; p += 4) {
-          const gray = Math.round(0.299 * (data[p] ?? 255) + 0.587 * (data[p + 1] ?? 255) + 0.114 * (data[p + 2] ?? 255));
-          data[p] = gray; data[p + 1] = gray; data[p + 2] = gray;
-        }
-        ctx.putImageData(imgData, 0, 0);
-
-        const jpgBlob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
-        const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
-        canvas.width = 0; canvas.height = 0;
-        const emb = await outDoc.embedJpg(jpgBytes);
-        const outPage = outDoc.addPage([baseVp.width, baseVp.height]);
-        outPage.drawImage(emb, { x: 0, y: 0, width: baseVp.width, height: baseVp.height });
-      } finally {
-        page.cleanup();
-      }
-      onProgress(10 + Math.round(((i + 1) / Math.max(1, pdfJsDoc.numPages)) * 85), 'converting-grayscale');
+    for (let i = 0; i < session.numPages; i += 1) {
+      const rendered = session.renderPageEncoded(i, baseScale, 'image/jpeg', 0.84, true);
+      const emb = await outDoc.embedJpg(rendered.bytes);
+      const outPage = outDoc.addPage([rendered.pageWidthPt, rendered.pageHeightPt]);
+      outPage.drawImage(emb, { x: 0, y: 0, width: rendered.pageWidthPt, height: rendered.pageHeightPt });
+      onProgress(10 + Math.round(((i + 1) / Math.max(1, session.numPages)) * 85), 'converting-grayscale');
     }
   } finally {
-    await pdfJsDoc.destroy();
+    session.destroy();
   }
 
   const saved = await outDoc.save({ useObjectStreams: true });
@@ -397,8 +589,20 @@ export async function executeBookletMaker(op: Extract<EverydayToolOperation, { r
     const sheet = outDoc.addPage([sheetW, sheetH]);
     sheet.drawLine({ start: { x: halfW, y: 12 }, end: { x: halfW, y: sheetH - 12 }, thickness: 0.4, color: rgb(0.84, 0.87, 0.91), dashArray: [4, 4] });
     const [leftIdx, rightIdx] = spread;
+    const padFont = await outDoc.embedFont(StandardFonts.Helvetica);
     const drawHalf = (idx: number | null, offsetX: number): void => {
-      if (idx === null) return;
+      if (idx === null) {
+        const notice = 'Intentionally Blank / Notes';
+        const tw = padFont.widthOfTextAtSize(notice, 9);
+        sheet.drawText(notice, {
+          x: offsetX + (halfW - tw) / 2,
+          y: sheetH / 2,
+          size: 9,
+          font: padFont,
+          color: rgb(0.68, 0.72, 0.78),
+        });
+        return;
+      }
       const emb = embedded[idx];
       if (emb === undefined) return;
       const scale = Math.min((halfW - margin * 2) / Math.max(1, emb.width), (sheetH - margin * 2) / Math.max(1, emb.height));

@@ -3,8 +3,8 @@ import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, StandardFonts, 
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, PreflightIssue, PreflightReport, VisualDiffPageSummary, VisualDiffReport } from '../../types.campus';
-import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
-import { clampCanvasDimensions, generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { encodeRgbaBuffer, openMuPdfRasterSession } from '../wasm/mupdfRasterizer';
+import { generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
 
@@ -22,129 +22,199 @@ function getBytes(sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, docI
   return new Uint8Array(buf);
 }
 
-const openPdfJs = openLocalPdfJsDocument;
+
+function computePageFingerprint(rgba: Uint8ClampedArray, w: number, h: number): Uint8Array {
+  const grid = 16;
+  const fp = new Uint8Array(grid * grid);
+  for (let gy = 0; gy < grid; gy += 1) {
+    const sy = Math.min(h - 1, Math.floor(((gy + 0.5) * h) / grid));
+    for (let gx = 0; gx < grid; gx += 1) {
+      const sx = Math.min(w - 1, Math.floor(((gx + 0.5) * w) / grid));
+      const idx = (sy * w + sx) * 4;
+      fp[gy * grid + gx] = Math.round(
+        0.299 * (rgba[idx] ?? 255) + 0.587 * (rgba[idx + 1] ?? 255) + 0.114 * (rgba[idx + 2] ?? 255),
+      );
+    }
+  }
+  return fp;
+}
+
+function fingerprintsMatch(a: Uint8Array, b: Uint8Array): boolean {
+  let diffSum = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diffSum += Math.abs((a[i] ?? 255) - (b[i] ?? 255));
+  }
+  return diffSum / Math.max(1, a.length) < 6;
+}
+
+type DiffAlignmentEntry =
+  | { readonly kind: 'pair'; readonly idxA: number; readonly idxB: number }
+  | { readonly kind: 'added'; readonly idxB: number }
+  | { readonly kind: 'removed'; readonly idxA: number };
+
+/**
+ * L10: Aligns pages across two drafts using LCS over 16x16 perceptual fingerprints
+ * so inserting 1 page does not falsely mark every subsequent page as changed.
+ */
+function alignDraftPages(fpsA: readonly Uint8Array[], fpsB: readonly Uint8Array[]): readonly DiffAlignmentEntry[] {
+  const m = fpsA.length;
+  const n = fpsB.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => Array<number>(n + 1).fill(0));
+
+  for (let i = m - 1; i >= 0; i -= 1) {
+    const row = dp[i];
+    const nextRow = dp[i + 1];
+    const fpA = fpsA[i];
+    if (row === undefined || nextRow === undefined || fpA === undefined) continue;
+    for (let j = n - 1; j >= 0; j -= 1) {
+      const fpB = fpsB[j];
+      if (fpB !== undefined && fingerprintsMatch(fpA, fpB)) {
+        row[j] = (nextRow[j + 1] ?? 0) + 1;
+      } else {
+        row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
+      }
+    }
+  }
+
+  const aligned: DiffAlignmentEntry[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    const fpA = fpsA[i];
+    const fpB = fpsB[j];
+    if (fpA !== undefined && fpB !== undefined && fingerprintsMatch(fpA, fpB)) {
+      aligned.push({ kind: 'pair', idxA: i, idxB: j });
+      i += 1;
+      j += 1;
+    } else if ((dp[i + 1]?.[j] ?? 0) > (dp[i]?.[j + 1] ?? 0)) {
+      aligned.push({ kind: 'removed', idxA: i });
+      i += 1;
+    } else if ((dp[i]?.[j + 1] ?? 0) > (dp[i + 1]?.[j] ?? 0)) {
+      aligned.push({ kind: 'added', idxB: j });
+      j += 1;
+    } else {
+      aligned.push({ kind: 'pair', idxA: i, idxB: j });
+      i += 1;
+      j += 1;
+    }
+  }
+  while (i < m) { aligned.push({ kind: 'removed', idxA: i }); i += 1; }
+  while (j < n) { aligned.push({ kind: 'added', idxB: j }); j += 1; }
+  return aligned;
+}
 
 export async function executeVisualDiff(
   op: Extract<CampusToolOperation, { readonly tool: 'visual-diff' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly diffReport: VisualDiffReport }> {
-  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
-
   onProgress(5, 'opening-drafts');
-  const docA = await openPdfJs(getBytes(sourceBuffers, op.documentAId));
-  const docB = await openPdfJs(getBytes(sourceBuffers, op.documentBId));
+  const sessionA = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentAId));
+  const sessionB = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentBId));
   const outDoc = await PDFDocument.create();
-  const maxPages = Math.max(docA.numPages, docB.numPages);
   const pageSummaries: VisualDiffPageSummary[] = [];
   let changedPageCount = 0;
 
   try {
-    for (let i = 0; i < maxPages; i += 1) {
-      const pageNum = i + 1;
-      const inA = pageNum <= docA.numPages;
-      const inB = pageNum <= docB.numPages;
+    const fpsA: Uint8Array[] = [];
+    for (let i = 0; i < sessionA.numPages; i += 1) {
+      const p = sessionA.renderPageRgba(i, 0.25);
+      fpsA.push(computePageFingerprint(p.rgba, p.width, p.height));
+    }
+    const fpsB: Uint8Array[] = [];
+    for (let i = 0; i < sessionB.numPages; i += 1) {
+      const p = sessionB.renderPageRgba(i, 0.25);
+      fpsB.push(computePageFingerprint(p.rgba, p.width, p.height));
+    }
 
-      if (!inA || !inB) {
-        const isAdded = !inA;
-        pageSummaries.push({ pageNumber: pageNum, diffPercent: 100, status: isAdded ? 'added' : 'removed' });
+    const plan = alignDraftPages(fpsA, fpsB);
+
+    for (let stepIdx = 0; stepIdx < plan.length; stepIdx += 1) {
+      const item = plan[stepIdx];
+      if (item === undefined) continue;
+      const displayNum = stepIdx + 1;
+
+      if (item.kind === 'added' || item.kind === 'removed') {
+        const isAdded = item.kind === 'added';
+        pageSummaries.push({ pageNumber: displayNum, diffPercent: 100, status: item.kind });
         changedPageCount += 1;
 
-        const soloPage = isAdded ? await docB.getPage(pageNum) : await docA.getPage(pageNum);
-        try {
-          const rawVp = soloPage.getViewport({ scale: 1 });
-          const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
-          const vp = clamped.scaleFactor < 1 ? soloPage.getViewport({ scale: clamped.scaleFactor }) : rawVp;
-          const c = new OffscreenCanvas(clamped.width, clamped.height);
-          const ctx = c.getContext('2d');
-          if (ctx !== null) {
-            ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, clamped.width, clamped.height);
-            await soloPage.render({ canvasContext: ctx, viewport: vp }).promise;
-            ctx.fillStyle = isAdded ? 'rgba(16, 185, 129, 0.22)' : 'rgba(239, 68, 68, 0.22)';
-            ctx.fillRect(0, 0, clamped.width, clamped.height);
-            const jpgBlob = await c.convertToBlob({ type: 'image/jpeg', quality: 0.84 });
-            const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
-            c.width = 0; c.height = 0;
-            const emb = await outDoc.embedJpg(jpgBytes);
-            const outPage = outDoc.addPage([rawVp.width, rawVp.height]);
-            outPage.drawImage(emb, { x: 0, y: 0, width: rawVp.width, height: rawVp.height });
+        const solo = isAdded ? sessionB.renderPageRgba(item.idxB, 1) : sessionA.renderPageRgba(item.idxA, 1);
+        const tinted = new Uint8ClampedArray(solo.rgba);
+        for (let p = 0; p < tinted.length; p += 4) {
+          if (isAdded) {
+            tinted[p] = Math.round((tinted[p] ?? 255) * 0.8);
+            tinted[p + 1] = Math.min(255, Math.round((tinted[p + 1] ?? 255) * 0.85 + 38));
+            tinted[p + 2] = Math.round((tinted[p + 2] ?? 255) * 0.82);
+          } else {
+            tinted[p] = Math.min(255, Math.round((tinted[p] ?? 255) * 0.85 + 38));
+            tinted[p + 1] = Math.round((tinted[p + 1] ?? 255) * 0.78);
+            tinted[p + 2] = Math.round((tinted[p + 2] ?? 255) * 0.78);
           }
-        } finally {
-          soloPage.cleanup();
         }
-        onProgress(10 + Math.round(((i + 1) / Math.max(1, maxPages)) * 85), 'comparing-pages');
+        const jpgBytes = await encodeRgbaBuffer(tinted, solo.width, solo.height, 'image/jpeg', 0.84);
+        const emb = await outDoc.embedJpg(jpgBytes);
+        const outPage = outDoc.addPage([solo.pageWidthPt, solo.pageHeightPt]);
+        outPage.drawImage(emb, { x: 0, y: 0, width: solo.pageWidthPt, height: solo.pageHeightPt });
+        onProgress(15 + Math.round(((stepIdx + 1) / Math.max(1, plan.length)) * 80), 'comparing-pages');
         continue;
       }
 
-      const pageA = await docA.getPage(pageNum);
-      const pageB = await docB.getPage(pageNum);
-      try {
-        const vpA = pageA.getViewport({ scale: 1 });
-        const vpB = pageB.getViewport({ scale: 1 });
-        const rawW = Math.max(1, Math.ceil(Math.max(vpA.width, vpB.width)));
-        const rawH = Math.max(1, Math.ceil(Math.max(vpA.height, vpB.height)));
-        const clamped = clampCanvasDimensions(rawW, rawH);
-        const w = clamped.width;
-        const h = clamped.height;
+      const rA = sessionA.renderPageRgba(item.idxA, 1);
+      const rB = sessionB.renderPageRgba(item.idxB, 1);
+      const w = Math.max(rA.width, rB.width);
+      const h = Math.max(rA.height, rB.height);
+      const out = new Uint8ClampedArray(w * h * 4);
 
-        const cA = new OffscreenCanvas(w, h);
-        const cB = new OffscreenCanvas(w, h);
-        const ctxA = cA.getContext('2d');
-        const ctxB = cB.getContext('2d');
-        if (ctxA === null || ctxB === null) continue;
+      let changedPixels = 0;
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          const dstIdx = (y * w + x) * 4;
+          const hasA = x < rA.width && y < rA.height;
+          const hasB = x < rB.width && y < rB.height;
+          const idxA = (y * rA.width + x) * 4;
+          const idxB = (y * rB.width + x) * 4;
 
-        ctxA.fillStyle = '#ffffff'; ctxA.fillRect(0, 0, w, h);
-        await pageA.render({ canvasContext: ctxA, viewport: clamped.scaleFactor < 1 ? pageA.getViewport({ scale: clamped.scaleFactor }) : vpA }).promise;
-        ctxB.fillStyle = '#ffffff'; ctxB.fillRect(0, 0, w, h);
-        await pageB.render({ canvasContext: ctxB, viewport: clamped.scaleFactor < 1 ? pageB.getViewport({ scale: clamped.scaleFactor }) : vpB }).promise;
+          const rAv = hasA ? (rA.rgba[idxA] ?? 255) : 255;
+          const gAv = hasA ? (rA.rgba[idxA + 1] ?? 255) : 255;
+          const bAv = hasA ? (rA.rgba[idxA + 2] ?? 255) : 255;
+          const rBv = hasB ? (rB.rgba[idxB] ?? 255) : 255;
+          const gBv = hasB ? (rB.rgba[idxB + 1] ?? 255) : 255;
+          const bBv = hasB ? (rB.rgba[idxB + 2] ?? 255) : 255;
 
-        const dA = ctxA.getImageData(0, 0, w, h).data;
-        const dB = ctxB.getImageData(0, 0, w, h).data;
-        const diffCanvas = new OffscreenCanvas(w, h);
-        const diffCtx = diffCanvas.getContext('2d');
-        if (diffCtx === null) continue;
-        const diffImg = diffCtx.createImageData(w, h);
-        const out = diffImg.data;
-
-        let changedPixels = 0;
-        for (let p = 0; p < out.length; p += 4) {
-          const delta = Math.abs((dA[p] ?? 255) - (dB[p] ?? 255)) + Math.abs((dA[p + 1] ?? 255) - (dB[p + 1] ?? 255)) + Math.abs((dA[p + 2] ?? 255) - (dB[p + 2] ?? 255));
+          const delta = Math.abs(rAv - rBv) + Math.abs(gAv - gBv) + Math.abs(bAv - bBv);
           if (delta > 36) {
             changedPixels += 1;
-            out[p] = 230; out[p + 1] = 35; out[p + 2] = 65; out[p + 3] = 255;
+            out[dstIdx] = 230; out[dstIdx + 1] = 35; out[dstIdx + 2] = 65; out[dstIdx + 3] = 255;
           } else {
-            const faded = Math.min(255, Math.round((0.299 * (dB[p] ?? 255) + 0.587 * (dB[p + 1] ?? 255) + 0.114 * (dB[p + 2] ?? 255)) * 0.55 + 115));
-            out[p] = faded; out[p + 1] = faded; out[p + 2] = faded; out[p + 3] = 255;
+            const faded = Math.min(255, Math.round((0.299 * rBv + 0.587 * gBv + 0.114 * bBv) * 0.55 + 115));
+            out[dstIdx] = faded; out[dstIdx + 1] = faded; out[dstIdx + 2] = faded; out[dstIdx + 3] = 255;
           }
         }
-        diffCtx.putImageData(diffImg, 0, 0);
-        const jpgBlob = await diffCanvas.convertToBlob({ type: 'image/jpeg', quality: 0.84 });
-        const jpgBytes = new Uint8Array(await jpgBlob.arrayBuffer());
-        cA.width = 0; cB.width = 0; diffCanvas.width = 0;
-
-        const diffPercent = Number(((changedPixels / Math.max(1, w * h)) * 100).toFixed(2));
-        const isChanged = diffPercent >= 0.05;
-        if (isChanged) changedPageCount += 1;
-        pageSummaries.push({ pageNumber: pageNum, diffPercent, status: isChanged ? 'changed' : 'identical' });
-
-        const emb = await outDoc.embedJpg(jpgBytes);
-        const outPage = outDoc.addPage([rawW, rawH]);
-        outPage.drawImage(emb, { x: 0, y: 0, width: rawW, height: rawH });
-      } finally {
-        pageA.cleanup();
-        pageB.cleanup();
       }
-      onProgress(10 + Math.round(((i + 1) / Math.max(1, maxPages)) * 85), 'comparing-pages');
+
+      const jpgBytes = await encodeRgbaBuffer(out, w, h, 'image/jpeg', 0.84);
+      const diffPercent = Number(((changedPixels / Math.max(1, w * h)) * 100).toFixed(2));
+      const isChanged = diffPercent >= 0.05;
+      if (isChanged) changedPageCount += 1;
+      pageSummaries.push({ pageNumber: displayNum, diffPercent, status: isChanged ? 'changed' : 'identical' });
+
+      const outW = Math.max(rA.pageWidthPt, rB.pageWidthPt);
+      const outH = Math.max(rA.pageHeightPt, rB.pageHeightPt);
+      const emb = await outDoc.embedJpg(jpgBytes);
+      const outPage = outDoc.addPage([outW, outH]);
+      outPage.drawImage(emb, { x: 0, y: 0, width: outW, height: outH });
+      onProgress(15 + Math.round(((stepIdx + 1) / Math.max(1, plan.length)) * 80), 'comparing-pages');
     }
   } finally {
-    await docA.destroy();
-    await docB.destroy();
+    sessionA.destroy();
+    sessionB.destroy();
   }
 
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return {
-    diffReport: { docAPages: docA.numPages, docBPages: docB.numPages, changedPageCount, pages: pageSummaries },
+    diffReport: { docAPages: sessionA.numPages, docBPages: sessionB.numPages, changedPageCount, pages: pageSummaries },
     artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }],
   };
 }
@@ -155,7 +225,6 @@ export async function executeTrueRedaction(
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
   if (op.boxes.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No redaction areas specified.');
-  if (typeof OffscreenCanvas === 'undefined') throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
 
   const bytes = getBytes(sourceBuffers, op.documentId);
   const srcDoc = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -170,56 +239,51 @@ export async function executeTrueRedaction(
     }
   }
 
-  const pdfJsDoc = await openPdfJs(bytes);
+  const session = await openMuPdfRasterSession(bytes);
   const outDoc = await PDFDocument.create();
   const baseScale = op.dpi / 72;
 
   const boxesByPage = new Map<number, typeof op.boxes>();
   for (const box of op.boxes) boxesByPage.set(box.pageIndex, [...(boxesByPage.get(box.pageIndex) ?? []), box]);
 
+  const unredactedIndices = Array.from({ length: total }, (_, idx) => idx).filter(
+    (idx) => (boxesByPage.get(idx)?.length ?? 0) === 0,
+  );
+  const copiedUnredacted =
+    unredactedIndices.length > 0 ? await outDoc.copyPages(srcDoc, unredactedIndices) : [];
+  let unredactedCursor = 0;
+
   try {
     for (let i = 0; i < total; i += 1) {
       const pageBoxes = boxesByPage.get(i);
       if (pageBoxes === undefined || pageBoxes.length === 0) {
-        const [copied] = await outDoc.copyPages(srcDoc, [i]);
+        const copied = copiedUnredacted[unredactedCursor];
+        unredactedCursor += 1;
         if (copied !== undefined) outDoc.addPage(copied);
       } else {
-        const jsPage = await pdfJsDoc.getPage(i + 1);
-        try {
-          const baseVp = jsPage.getViewport({ scale: 1 });
-          const rawVp = jsPage.getViewport({ scale: baseScale });
-          const clamped = clampCanvasDimensions(rawVp.width, rawVp.height);
-          const vp = clamped.scaleFactor < 1 ? jsPage.getViewport({ scale: baseScale * clamped.scaleFactor }) : rawVp;
-          const canvas = new OffscreenCanvas(clamped.width, clamped.height);
-          const ctx = canvas.getContext('2d');
-          if (ctx === null) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Failed to initialize 2D context for secure redaction.');
-
-          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await jsPage.render({ canvasContext: ctx, viewport: vp }).promise;
-
-          ctx.fillStyle = '#000000';
-          for (const box of pageBoxes) {
-            ctx.fillRect(
-              Math.round(box.xRatio * canvas.width),
-              Math.round(box.yRatio * canvas.height),
-              Math.max(1, Math.round(box.widthRatio * canvas.width)),
-              Math.max(1, Math.round(box.heightRatio * canvas.height)),
-            );
+        const rendered = session.renderPageRgba(i, baseScale);
+        const { width, height, rgba } = rendered;
+        for (const box of pageBoxes) {
+          const x0 = Math.max(0, Math.floor(box.xRatio * width));
+          const y0 = Math.max(0, Math.floor(box.yRatio * height));
+          const x1 = Math.min(width, Math.ceil((box.xRatio + box.widthRatio) * width));
+          const y1 = Math.min(height, Math.ceil((box.yRatio + box.heightRatio) * height));
+          for (let y = y0; y < y1; y += 1) {
+            for (let x = x0; x < x1; x += 1) {
+              const p = (y * width + x) * 4;
+              rgba[p] = 0; rgba[p + 1] = 0; rgba[p + 2] = 0; rgba[p + 3] = 255;
+            }
           }
-          const pngBlob = await canvas.convertToBlob({ type: 'image/png' });
-          const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
-          canvas.width = 0; canvas.height = 0;
-          const emb = await outDoc.embedPng(pngBytes);
-          const outPage = outDoc.addPage([baseVp.width, baseVp.height]);
-          outPage.drawImage(emb, { x: 0, y: 0, width: baseVp.width, height: baseVp.height });
-        } finally {
-          jsPage.cleanup();
         }
+        const pngBytes = await encodeRgbaBuffer(rgba, width, height, 'image/png');
+        const emb = await outDoc.embedPng(pngBytes);
+        const outPage = outDoc.addPage([rendered.pageWidthPt, rendered.pageHeightPt]);
+        outPage.drawImage(emb, { x: 0, y: 0, width: rendered.pageWidthPt, height: rendered.pageHeightPt });
       }
       onProgress(10 + Math.round(((i + 1) / Math.max(1, total)) * 85), 'redacting-pages');
     }
   } finally {
-    await pdfJsDoc.destroy();
+    session.destroy();
   }
 
   outDoc.catalog.delete(PDFName.of('Metadata'));
@@ -250,7 +314,10 @@ export async function executePrintPreflight(
       const hObj = obj.dict.get(PDFName.of('Height'));
       const wPx = wObj instanceof PDFNumber ? wObj.asNumber() : 0;
       const hPx = hObj instanceof PDFNumber ? hObj.asNumber() : 0;
-      if (wPx > 64 && hPx > 64 && Math.max(wPx, hPx) < 900) lowDpiImageCount += 1;
+      const avgPageIn = pages.length > 0 ? Math.max(...pages.map((p) => p.getWidth())) / 72 : 8.27;
+      const estimatedFullWidthDpi = Math.max(wPx, hPx) / Math.max(1, avgPageIn);
+      // Skip small icons/logos (<= 160 px); flag full-width photos whose effective print DPI < 130
+      if (wPx > 160 && hPx > 160 && estimatedFullWidthDpi < 130) lowDpiImageCount += 1;
     } else if (obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('FontDescriptor')) {
       if (!obj.has(PDFName.of('FontFile')) && !obj.has(PDFName.of('FontFile2')) && !obj.has(PDFName.of('FontFile3'))) unembeddedFontCount += 1;
     }
@@ -337,7 +404,7 @@ export async function executeShareSafePreset(
     if (unicodeFontBytes !== null) {
       doc.registerFontkit(fontkit);
       font = await doc.embedFont(new Uint8Array(unicodeFontBytes), {
-        subset: true,
+        subset: false,
         features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
       });
     } else {

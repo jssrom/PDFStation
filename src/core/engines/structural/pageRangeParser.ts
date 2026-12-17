@@ -9,7 +9,14 @@ export function parseRangeExpression(
     throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', 'Document has no pages.');
   }
 
-  const trimmed = expression.trim();
+  // Forgiving normalization: Arabic-Indic digits (٠-٩), Arabic comma (،), en/em dashes (– —), and 'آخر'/'نهاية'
+  const normalizedExpr = expression
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[،؛]/g, ',')
+    .replace(/[\u2012\u2013\u2014\u2212]/g, '-')
+    .replace(/آخر|نهاية|النهاية/g, 'end');
+  const trimmed = normalizedExpr.trim();
   if (trimmed.length === 0) {
     throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', 'Page range expression is empty.');
   }

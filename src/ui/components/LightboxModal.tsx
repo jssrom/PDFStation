@@ -1,3 +1,4 @@
+import { useModalA11y } from '@ui/hooks/useModalA11y';
 import { useEffect, useRef, useState } from 'react';
 import type { PageReference } from '@core/types';
 import { useI18n } from '@i18n/I18nProvider';
@@ -12,6 +13,8 @@ export interface LightboxModalProps {
 export function LightboxModal({ page, pageNumber, renderHighRes, onClose }: LightboxModalProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
+  const modalCardRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(page !== null, onClose, modalCardRef);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -47,7 +50,7 @@ export function LightboxModal({ page, pageNumber, renderHighRes, onClose }: Ligh
   if (page === null) return null;
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`Page ${String(pageNumber)}`} onClick={onClose}>
-      <div className="modal-card modal-card--wide" onClick={(e) => { e.stopPropagation(); }}>
+      <div ref={modalCardRef} className="modal-card modal-card--wide" onClick={(e) => { e.stopPropagation(); }}>
         <header className="modal-header">
           <strong>{isAr ? `معاينة مكبّرة — صفحة ${String(pageNumber)}` : `Zoom Preview — Page ${String(pageNumber)}`}</strong>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">×</button>

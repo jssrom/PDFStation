@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { openLocalPdfJsDocument, type PdfJsDocument } from '@core/rendering/pdfjsLoader';
+import { clampCanvasDimensions } from '@core/utils/securityUtils';
 import { useI18n } from '@i18n/I18nProvider';
+import { useModalA11y } from '@ui/hooks/useModalA11y';
 
 export interface QuickViewerModalProps {
   readonly fileName: string;
@@ -11,6 +13,9 @@ export interface QuickViewerModalProps {
 export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModalProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
+  const modalCardRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(buffer !== null, onClose, modalCardRef);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [loadedDoc, setLoadedDoc] = useState<PdfJsDocument | null>(null);
   const [pageNum, setPageNum] = useState(1);
@@ -27,7 +32,8 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
       return;
     }
 
-    const state = { active: true };
+    const controller = new AbortController();
+    const isCancelled = (): boolean => controller.signal.aborted;
     let currentDoc: PdfJsDocument | null = null;
     setPageNum(1);
     setMatchedPages([]);
@@ -38,7 +44,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
 
     void openLocalPdfJsDocument(new Uint8Array(buffer))
       .then((doc) => {
-        if (!state.active) {
+        if (isCancelled()) {
           void doc.destroy();
           return;
         }
@@ -47,65 +53,87 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
         setLoading(false);
       })
       .catch((err: unknown) => {
-        if (!state.active) return;
+        if (isCancelled()) return;
         setLoading(false);
         setViewerError(
           err instanceof Error
             ? err.message
-            : isAr
-              ? 'تعذر عرض صفحات ملف PDF.'
-              : 'Failed to render PDF pages.',
+            : isAr ? 'تعذر عرض صفحات ملف PDF.' : 'Failed to render PDF pages.',
         );
       });
 
     return () => {
-      state.active = false;
-      if (currentDoc !== null) {
-        void currentDoc.destroy();
-      }
+      controller.abort();
+      if (currentDoc !== null) void currentDoc.destroy();
     };
   }, [buffer, isAr]);
 
+  // ArrowLeft / ArrowRight page navigation when not typing in search input
   useEffect(() => {
     if (loadedDoc === null) return;
-    const state = { active: true };
+    const total = loadedDoc.numPages;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.target instanceof HTMLInputElement) return;
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setPageNum((p) => (isAr ? Math.max(1, p - 1) : Math.min(total, p + 1)));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setPageNum((p) => (isAr ? Math.min(total, p + 1) : Math.max(1, p - 1)));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); };
+  }, [isAr, loadedDoc]);
+
+  // UI 9: Render at devicePixelRatio (up to 2x) for crisp Retina / iPhone text!
+  useEffect(() => {
+    if (loadedDoc === null) return;
+    const controller = new AbortController();
+    const isCancelled = (): boolean => controller.signal.aborted;
     const safePage = Math.min(loadedDoc.numPages, Math.max(1, pageNum));
 
     void loadedDoc
       .getPage(safePage)
       .then(async (page) => {
         try {
-          if (!state.active) return;
-          const vp = page.getViewport({ scale: zoom });
+          if (isCancelled()) return;
+          const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
+          const cssVp = page.getViewport({ scale: zoom });
+          const rawHiResVp = page.getViewport({ scale: zoom * dpr });
+          const clamped = clampCanvasDimensions(rawHiResVp.width, rawHiResVp.height);
+          const renderVp =
+            clamped.scaleFactor < 1
+              ? page.getViewport({ scale: zoom * dpr * clamped.scaleFactor })
+              : rawHiResVp;
+
           const canvas = canvasRef.current;
           if (canvas === null) return;
-          canvas.width = Math.max(1, Math.ceil(vp.width));
-          canvas.height = Math.max(1, Math.ceil(vp.height));
+          canvas.width = clamped.width;
+          canvas.height = clamped.height;
+          canvas.style.width = `${String(Math.round(cssVp.width))}px`;
+          canvas.style.maxWidth = '100%';
+          canvas.style.height = 'auto';
+
           const ctx = canvas.getContext('2d');
           if (ctx === null) return;
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
-          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
         } finally {
           page.cleanup();
         }
       })
       .catch((err: unknown) => {
-        if (!state.active) return;
-        setViewerError(err instanceof Error ? err.message : 'Page render failed.');
+        if (!isCancelled()) setViewerError(err instanceof Error ? err.message : 'Page render failed.');
       });
 
-    return () => {
-      state.active = false;
-    };
+    return () => { controller.abort(); };
   }, [loadedDoc, pageNum, zoom]);
 
   const handleSearch = async (): Promise<void> => {
     const q = searchQuery.trim().toLowerCase();
-    if (loadedDoc === null || q.length === 0) {
-      setMatchedPages([]);
-      return;
-    }
+    if (loadedDoc === null || q.length === 0) { setMatchedPages([]); return; }
     setSearching(true);
     const hits: number[] = [];
     try {
@@ -113,10 +141,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
         const page = await loadedDoc.getPage(i);
         try {
           const tc = await page.getTextContent();
-          const text = tc.items
-            .map((item) => item.str ?? '')
-            .join(' ')
-            .toLowerCase();
+          const text = tc.items.map((item) => item.str ?? '').join(' ').toLowerCase();
           if (text.includes(q)) hits.push(i);
         } finally {
           page.cleanup();
@@ -134,90 +159,47 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
   const numPages = loadedDoc?.numPages ?? 0;
 
   return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Preview ${fileName}`}
-      onClick={onClose}
-    >
-      <div
-        className="modal-card modal-card--wide"
-        onClick={(e) => {
-          e.stopPropagation();
-        }}
-      >
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`Preview ${fileName}`} onClick={onClose}>
+      <div ref={modalCardRef} className="modal-card modal-card--wide" onClick={(e) => { e.stopPropagation(); }}>
         <header className="modal-header">
-          <strong>
-            👁 {fileName} ({numPages > 0 ? `${String(pageNum)} / ${String(numPages)}` : '...'})
-          </strong>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
+          <strong>{fileName} ({numPages > 0 ? `${String(pageNum)} / ${String(numPages)}` : '...'})</strong>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">×</button>
         </header>
 
         <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.6rem' }}>
-          <button
-            type="button"
-            className="btn btn--sm"
-            disabled={pageNum <= 1}
-            onClick={() => {
-              setPageNum((p) => Math.max(1, p - 1));
-            }}
-          >
-            ◀
-          </button>
-          <button
-            type="button"
-            className="btn btn--sm"
-            disabled={pageNum >= numPages}
-            onClick={() => {
-              setPageNum((p) => Math.min(numPages, p + 1));
-            }}
-          >
-            ▶
-          </button>
-          <button
-            type="button"
-            className="btn btn--sm"
-            onClick={() => {
-              setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(1))));
-            }}
-          >
-            −
-          </button>
+          <button type="button" className="btn btn--sm" disabled={pageNum <= 1} onClick={() => { setPageNum((p) => Math.max(1, p - 1)); }} aria-label="Previous page">◀</button>
+          <button type="button" className="btn btn--sm" disabled={pageNum >= numPages} onClick={() => { setPageNum((p) => Math.min(numPages, p + 1)); }} aria-label="Next page">▶</button>
+          <button type="button" className="btn btn--sm" onClick={() => { setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(1)))); }} aria-label="Zoom out">−</button>
           <span className="meta-chip">{Math.round(zoom * 100)}%</span>
-          <button
-            type="button"
-            className="btn btn--sm"
-            onClick={() => {
-              setZoom((z) => Math.min(2.4, Number((z + 0.2).toFixed(1))));
-            }}
-          >
-            +
-          </button>
+          <button type="button" className="btn btn--sm" onClick={() => { setZoom((z) => Math.min(2.4, Number((z + 0.2).toFixed(1)))); }} aria-label="Zoom in">+</button>
+          <button type="button" className="btn btn--sm" onClick={() => { setZoom(1.2); }}>{isAr ? 'ملاءمة' : 'Fit'}</button>
+          <button type="button" className="btn btn--sm" onClick={() => {
+            const canvas = canvasRef.current;
+            if (canvas === null || canvas.width === 0) return;
+            const imgDataUrl = canvas.toDataURL('image/png');
+            const win = window.open('', '_blank', 'width=850,height=1000');
+            if (win !== null) {
+              win.document.title = `${fileName} — Page ${String(pageNum)}`;
+              const img = win.document.createElement('img');
+              img.src = imgDataUrl;
+              img.style.width = '100%';
+              img.style.height = 'auto';
+              img.onload = () => { win.focus(); win.print(); };
+              win.document.body.style.margin = '0';
+              win.document.body.appendChild(img);
+            }
+          }}>🖨 {isAr ? 'طباعة الصفحة' : 'Print Page'}</button>
 
           <input
             type="search"
             className="text-input"
-            style={{ flex: 1, minInlineSize: '150px' }}
+            style={{ flex: 1, minInlineSize: '140px' }}
             value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void handleSearch();
-            }}
+            onChange={(e) => { setSearchQuery(e.target.value); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') void handleSearch(); }}
             placeholder={isAr ? 'ابحث عن كلمة داخل المستند...' : 'Search word inside PDF...'}
           />
-          <button
-            type="button"
-            className="btn btn--sm btn--primary"
-            disabled={searching || loadedDoc === null}
-            onClick={() => {
-              void handleSearch();
-            }}
-          >
+          <button type="button" className="btn btn--sm btn--primary" disabled={searching || loadedDoc === null} onClick={() => { void handleSearch(); }}>
             {searching ? '...' : isAr ? 'بحث' : 'Find'}
           </button>
         </div>
@@ -226,32 +208,17 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
           <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.6rem' }}>
             <span className="field-hint">{isAr ? 'وُجد في الصفحات:' : 'Matched pages:'}</span>
             {matchedPages.map((p) => (
-              <button
-                key={p}
-                type="button"
-                className="btn btn--sm"
-                onClick={() => {
-                  setPageNum(p);
-                }}
-              >
+              <button key={p} type="button" className={p === pageNum ? 'btn btn--sm btn--primary' : 'btn btn--sm'} onClick={() => { setPageNum(p); }}>
                 {p}
               </button>
             ))}
           </div>
         )}
 
-        {viewerError !== null && (
-          <div className="alert-banner alert-banner--danger" role="alert">
-            {viewerError}
-          </div>
-        )}
+        {viewerError !== null && <div className="alert-banner alert-banner--danger" role="alert">{viewerError}</div>}
 
         <div className="lightbox-body">
-          {loading && (
-            <p className="field-hint">
-              {isAr ? 'جارٍ تحميل صفحات المستند...' : 'Loading PDF pages...'}
-            </p>
-          )}
+          {loading && <div className="thumb-skeleton" style={{ blockSize: '360px', inlineSize: '260px' }} aria-busy="true" />}
           <canvas ref={canvasRef} className="lightbox-canvas" />
         </div>
       </div>

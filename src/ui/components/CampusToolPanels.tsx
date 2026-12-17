@@ -24,10 +24,14 @@ export interface CampusOptionsState {
   readonly nupSlidesPerPage: NupSlidesPerPage;
   readonly nupIncludeNotes: boolean;
   readonly nupOrientation: 'portrait' | 'landscape';
+  readonly nupRtlOrder: boolean;
+  readonly nupIncludeSlideNumbers: boolean;
+  readonly nupTrimHeaderPercent: number;
   readonly invertOnlyDark: boolean;
   readonly invertDpi: 110 | 150 | 200;
   readonly cropPaddingPt: number;
   readonly cropWhiteThreshold: number;
+  readonly cropUniformAllPages: boolean;
   readonly notePattern: NotePagePattern;
   readonly noteInsertMode: NoteInsertMode;
   readonly noteInterval: number;
@@ -45,6 +49,8 @@ export interface CampusOptionsState {
   readonly coverStudentId: string;
   readonly coverInstructor: string;
   readonly coverDate: string;
+  readonly coverTemplate: 'classic' | 'modern' | 'calligraphic';
+  readonly coverAccentColor: string;
   readonly coverLogoName: string | null;
   readonly bookmarks: readonly BookmarkNodeInput[];
   readonly mixedSkipFirst: number;
@@ -174,6 +180,18 @@ export function CampusToolPanels({
           <input type="checkbox" checked={campus.nupIncludeNotes} onChange={(e) => { onChange('nupIncludeNotes', e.target.checked); }} />
           <span>{isAr ? 'أسطر ملاحظات بجانب كل شريحة' : 'Add ruled note lines beside each slide'}</span>
         </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.nupRtlOrder} onChange={(e) => { onChange('nupRtlOrder', e.target.checked); }} />
+          <span>{isAr ? 'ترتيب عربي من اليمين لليسار للشرائح (RTL)' : 'Right-to-Left slide order (for Arabic decks)'}</span>
+        </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.nupIncludeSlideNumbers} onChange={(e) => { onChange('nupIncludeSlideNumbers', e.target.checked); }} />
+          <span>{isAr ? 'طباعة رقم الشريحة أسفل كل شريحة' : 'Print slide number under each slide'}</span>
+        </label>
+        <label className="field" style={{ maxInlineSize: '260px' }}>
+          <span>{isAr ? 'قص شريط العنوان المتكرر أعلى الشريحة' : 'Trim Repeated Top Title Bar'} ({campus.nupTrimHeaderPercent}%)</span>
+          <input type="range" min={0} max={20} step={2} value={campus.nupTrimHeaderPercent} onChange={(e) => { onChange('nupTrimHeaderPercent', Number(e.target.value)); }} />
+        </label>
       </div>
     );
   }
@@ -199,14 +217,20 @@ export function CampusToolPanels({
 
   if (activeTool === 'auto-crop') {
     return (
-      <div className="tool-panel form-grid">
-        <label className="field">
-          <span>{isAr ? 'هامش الأمان (نقطة)' : 'Padding (pt)'}</span>
-          <input type="number" min={0} max={48} className="text-input" value={campus.cropPaddingPt} onChange={(e) => { onChange('cropPaddingPt', Math.max(0, Number(e.target.value) || 0)); }} />
-        </label>
-        <label className="field">
-          <span>{isAr ? 'حساسية الأبيض (200-252)' : 'White Threshold'}</span>
-          <input type="number" min={200} max={252} className="text-input" value={campus.cropWhiteThreshold} onChange={(e) => { onChange('cropWhiteThreshold', Math.min(252, Math.max(200, Number(e.target.value) || 242))); }} />
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field">
+            <span>{isAr ? 'هامش الأمان (نقطة)' : 'Padding (pt)'}</span>
+            <input type="number" min={0} max={48} className="text-input" value={campus.cropPaddingPt} onChange={(e) => { onChange('cropPaddingPt', Math.max(0, Number(e.target.value) || 0)); }} />
+          </label>
+          <label className="field">
+            <span>{isAr ? 'حساسية الأبيض (200-252)' : 'White Threshold'}</span>
+            <input type="number" min={200} max={252} className="text-input" value={campus.cropWhiteThreshold} onChange={(e) => { onChange('cropWhiteThreshold', Math.min(252, Math.max(200, Number(e.target.value) || 242))); }} />
+          </label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.cropUniformAllPages} onChange={(e) => { onChange('cropUniformAllPages', e.target.checked); }} />
+          <span>{isAr ? 'توحيد مقاس القص لجميع الصفحات (مثالي للمذاكرة على التابلت)' : 'Use same uniform crop box for all pages (prevents size jumps on tablets)'}</span>
         </label>
       </div>
     );
@@ -304,6 +328,8 @@ export function CampusToolPanels({
         <label className="field"><span>{isAr ? 'الرقم الجامعي' : 'Student ID'}</span><input type="text" className="text-input" value={campus.coverStudentId} onChange={(e) => { onChange('coverStudentId', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'المشرف' : 'Instructor'}</span><input type="text" className="text-input" value={campus.coverInstructor} onChange={(e) => { onChange('coverInstructor', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'التاريخ' : 'Date'}</span><input type="text" className="text-input" value={campus.coverDate} onChange={(e) => { onChange('coverDate', e.target.value); }} /></label>
+        <label className="field"><span>{isAr ? 'قالب التصميم' : 'Cover Template'}</span><select className="select-input" value={campus.coverTemplate} onChange={(e) => { onChange('coverTemplate', e.target.value as 'classic' | 'modern' | 'calligraphic'); }}><option value="classic">{isAr ? 'كلاسيكي بإطار مزدوج' : 'Classic Double Border'}</option><option value="modern">{isAr ? 'عصري بترويسة ملونة' : 'Modern Color Header'}</option><option value="calligraphic">{isAr ? 'زخرفي أكاديمي' : 'Ornamental Academic'}</option></select></label>
+        <label className="field"><span>{isAr ? 'اللون الرئيسي' : 'Accent Color'}</span><input type="color" className="text-input" value={campus.coverAccentColor} onChange={(e) => { onChange('coverAccentColor', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'الشعار (PNG/JPG)' : 'Logo'}</span><input type="file" accept="image/png,image/jpeg" onChange={handleLogoFile} />{campus.coverLogoName !== null && <small className="text-safe">✓ {campus.coverLogoName}</small>}</label>
         <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
       </div>
@@ -337,6 +363,7 @@ export function CampusToolPanels({
         <label className="field"><span>{isAr ? 'نمط التمهيد' : 'Front Style'}</span><select className="select-input" value={campus.mixedFrontStyle} onChange={(e) => { onChange('mixedFrontStyle', e.target.value as FrontMatterStyle); }}><option value="roman">i, ii, iii</option><option value="arabic-abjad">أ، ب، ج</option></select></label>
         <label className="field"><span>{isAr ? 'أرقام المتن' : 'Main Digits'}</span><select className="select-input" value={campus.mixedMainDigits} onChange={(e) => { onChange('mixedMainDigits', e.target.value as 'arabic-indic' | 'western'); }}><option value="western">1, 2, 3</option><option value="arabic-indic">١، ٢، ٣</option></select></label>
         <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
       </div>
     );
   }
@@ -408,7 +435,21 @@ export function CampusToolPanels({
           <label className="field"><span>{isAr ? 'الورق' : 'Paper'}</span><select className="select-input" value={campus.markdownPaperSize} onChange={(e) => { onChange('markdownPaperSize', e.target.value as Exclude<PaperSize, 'FIT'>); }}><option value="A4">A4</option><option value="LETTER">Letter</option></select></label>
           <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
         </div>
-        <textarea className="text-input" rows={7} value={campus.markdownText} onChange={(e) => { onChange('markdownText', e.target.value); }} />
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <button type="button" className="btn btn--sm" onClick={() => {
+            onChange('markdownDirection', 'ltr');
+            onChange('markdownText', '# Lab Report: Experiment 01\n\n## Objective\nVerify system performance and measure latency.\n\n## Measurements\n| Trial | Input | Output | Error % |\n| --- | --- | --- | --- |\n| 1 | 10.0 | 9.92 | 0.8% |\n| 2 | 20.0 | 19.88 | 0.6% |\n\n## Observations\n1. Results closely match theoretical predictions.\n2. Minor drift observed at higher loads.');
+          }}>
+            🧪 {isAr ? 'قالب تقرير مختبر (EN)' : 'Lab Report Template (EN)'}
+          </button>
+          <button type="button" className="btn btn--sm" onClick={() => {
+            onChange('markdownDirection', 'rtl');
+            onChange('markdownText', '# تقرير مختبر: التجربة الأولى\n\n## الهدف من التجربة\nقياس الأداء ومقارنة النتائج العملية بالقيم النظرية.\n\n## النتائج\n- المحاولة الأولى: دقة 99.2%\n- المحاولة الثانية: دقة 99.4%\n\n> تذكير: أرفق خطاً عربياً (.ttf) لتصدير النص العربي بشكل مثالي.');
+          }}>
+            🧪 {isAr ? 'قالب تقرير مختبر (عربي)' : 'Lab Report Template (AR)'}
+          </button>
+        </div>
+        <textarea className="text-input" rows={7} value={campus.markdownText} onChange={(e) => { onChange('markdownText', e.target.value); }} placeholder={isAr ? 'اكتب ملخصك بصيغة Markdown هنا...' : 'Write your Markdown lab report or notes here...'} />
       </div>
     );
   }
@@ -451,17 +492,24 @@ export function CampusToolPanels({
             <label key={key} className="field"><span>{label}</span><input type="number" min={0} max={80} className="text-input" value={campus[key]} onChange={(e) => { onChange(key, Math.max(0, Number(e.target.value) || 0)); }} /></label>
           ))}
         </div>
-        <label className="checkbox-label"><input type="checkbox" checked={campus.stripWhiteout} onChange={(e) => { onChange('stripWhiteout', e.target.checked); }} /><span>{isAr ? 'تغطية بيضاء للحفاظ على مقاس A4' : 'Whiteout instead of shrinking A4'}</span></label>
+        <label className="checkbox-label"><input type="checkbox" checked={campus.stripWhiteout} onChange={(e) => { onChange('stripWhiteout', e.target.checked); }} /><span>{isAr ? 'تغطية بيضاء بصرية فقط (النص يبقى قابلاً للنسخ — استخدم القص أو الطمس الحقيقي لإزالته)' : 'Visual whiteout only (underlying text stays searchable — use Crop or True Redaction to remove text)'}</span></label>
       </div>
     );
   }
 
   if (activeTool === 'share-safe-preset') {
     return (
-      <div className="tool-panel form-grid">
+      <div className="tool-panel">
+        <p className="field-hint">
+          {isAr
+            ? 'تنبيه أمني: قفل التعديل بكلمة مرور المالك هو قيد استرشادي لقارئات PDF فقط ولا يمنع فك القفل. للسرية الكاملة استخدم أداة التشفير AES-256 بكلمة مرور فتح.'
+            : 'Security note: Owner-password edit locks are advisory viewer restrictions (any PDF tool can strip them). For true confidentiality, use Encrypt AES-256 with a user open password.'}
+        </p>
+        <div className="form-grid">
         <label className="field"><span>{isAr ? 'علامة نسب الملخص' : 'Attribution Watermark'}</span><input type="text" className="text-input" value={campus.shareWatermarkText} onChange={(e) => { onChange('shareWatermarkText', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'كلمة مرور قفل التعديل' : 'Edit-Lock Password'}</span><input type="password" className="text-input" value={campus.shareOwnerPassword} onChange={(e) => { onChange('shareOwnerPassword', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
       </div>
     );
   }
@@ -481,8 +529,11 @@ export function CampusToolPanels({
         {ALL_PIPELINE_STEPS.map((st) => (
           <label key={st.id} className="checkbox-label">
             <input type="checkbox" checked={campus.pipelineSteps.includes(st.id)} onChange={() => {
-              const exists = campus.pipelineSteps.includes(st.id);
-              onChange('pipelineSteps', exists ? campus.pipelineSteps.filter((s) => s !== st.id) : [...campus.pipelineSteps, st.id]);
+              const nextSet = new Set(campus.pipelineSteps);
+              if (nextSet.has(st.id)) nextSet.delete(st.id);
+              else nextSet.add(st.id);
+              const ordered = ALL_PIPELINE_STEPS.map((step) => step.id).filter((id) => nextSet.has(id));
+              onChange('pipelineSteps', ordered);
             }} />
             <span>{isAr ? st.ar : st.en}</span>
           </label>
