@@ -28,6 +28,7 @@ export interface ArabicRepairDiagnostics {
   readonly spacedWordsRejoined: number;
   readonly ltrRunsPreserved: number;
   readonly consensusReversed: boolean;
+  readonly lowConfidenceLines?: readonly number[];
 }
 
 export interface ArabicLineDiff {
@@ -90,7 +91,23 @@ const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨
  * Stage 1: Strip invisible Unicode directional overrides and zero-width characters.
  */
 export function stripInvisibleControlChars(text: string): string {
-  return text.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+  return text
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '');
+}
+
+/**
+ * F24: Flags garbled-encoding / Private-Use-Area / mojibake lines (such as older legacy PDF headers)
+ * so the caller can preserve original text and recommend targeted OCR on low-confidence regions.
+ */
+export function isLowConfidenceArabicLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (trimmed.length === 0) return false;
+  if (/[\uFFFD\uE000-\uF8FF]/.test(trimmed)) return true;
+  const garbledHits = (trimmed.match(/[\u00C0-\u00FF\u0100-\u024F\u25A0-\u25FF]/g) ?? []).length;
+  const nonSpace = Math.max(1, trimmed.replace(/\s+/g, '').length);
+  return garbledHits >= 3 && garbledHits / nonSpace >= 0.35;
 }
 
 /**
@@ -333,6 +350,11 @@ export function runArabicRepairPipeline(
     finalText = smartMergeArabicParagraphs(finalText);
   }
 
+  const lowConfidenceLines: number[] = [];
+  rawLines.forEach((ln, idx) => {
+    if (isLowConfidenceArabicLine(ln)) lowConfidenceLines.push(idx + 1);
+  });
+
   return {
     repairedText: finalText,
     diagnostics: {
@@ -342,6 +364,7 @@ export function runArabicRepairPipeline(
       spacedWordsRejoined,
       ltrRunsPreserved,
       consensusReversed,
+      ...(lowConfidenceLines.length > 0 ? { lowConfidenceLines } : {}),
     },
     lineDiffs,
   };

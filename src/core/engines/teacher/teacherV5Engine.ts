@@ -6,6 +6,9 @@ import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { AccessibleVariantKind, SavedBankQuestion, Stage6ToolOperation } from '../../types.teacher';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { normalizeLocalizedDigits, parseCsvRows, parseLocalizedNumber } from '../../utils/csvUtils';
+import { buildUniqueFeedbackZipName, parseFeedbackMappingCsv } from '../../utils/feedbackMapping';
+import { computeInverseHomography, type FourCorners, type NormalizedCorner } from '../../utils/perspectiveWarp';
 import {
   containsArabicScript,
   prepareArabicPdfText,
@@ -68,12 +71,35 @@ export function classifyBubbleRowFill(
   return { detectedChoice: top?.letter ?? '', status: 'MARKED', maxFillRatio: Number(topFill.toFixed(2)) };
 }
 
+/**
+ * Pure OMR result evaluator (F18): ALWAYS resolves ambiguity BEFORE checking the answer key
+ * so AMBIGUOUS_LIGHT and AMBIGUOUS_MULTI are never marked WRONG or folded into final scores.
+ */
+export function evaluateOmrItemOutcome(
+  status: OmrBubbleStatus,
+  detectedChoice: string,
+  expectedKey: string | undefined,
+): { readonly resultLabel: 'CORRECT' | 'WRONG' | 'REVIEW' | 'BLANK' | ''; readonly isCorrect: boolean | undefined } {
+  if (status === 'AMBIGUOUS_MULTI' || status === 'AMBIGUOUS_LIGHT') {
+    return { resultLabel: 'REVIEW', isCorrect: undefined };
+  }
+  if (expectedKey === undefined) {
+    return { resultLabel: status === 'BLANK' ? 'BLANK' : '', isCorrect: undefined };
+  }
+  if (status === 'BLANK') {
+    return { resultLabel: 'WRONG', isCorrect: false };
+  }
+  const ok = detectedChoice === expectedKey;
+  return { resultLabel: ok ? 'CORRECT' : 'WRONG', isCorrect: ok };
+}
+
 export function parseAnswerKeyText(raw: string): ReadonlyMap<number, string> {
   const map = new Map<number, string>();
-  const tokens = raw.replace(/[\r\n;]+/g, ',').split(',').map((t) => t.trim()).filter((t) => t.length > 0);
+  const normalized = normalizeLocalizedDigits(raw);
+  const tokens = normalized.replace(/[\r\n;]+/g, ',').split(',').map((t) => t.trim()).filter((t) => t.length > 0);
   let seq = 1;
   for (const tok of tokens) {
-    const numbered = /^(\d+)\s*[:=\-\s]\s*([A-Ea-e])$/.exec(tok);
+    const numbered = /^(\d+)\s*[:=\s-]\s*([A-Ea-e])$/.exec(tok);
     if (numbered !== null) {
       map.set(Number.parseInt(numbered[1] ?? '0', 10), (numbered[2] ?? '').toUpperCase());
     } else if (/^[A-Ea-e]$/.test(tok)) {
@@ -82,6 +108,202 @@ export function parseAnswerKeyText(raw: string): ReadonlyMap<number, string> {
     }
   }
   return map;
+}
+
+export interface OmrFiducialAlignment {
+  readonly ok: boolean;
+  readonly cornersPx?: FourCorners;
+  readonly shiftDxPt?: number;
+  readonly shiftDyPt?: number;
+  readonly reason?: string;
+}
+
+function findCornerFiducialSquare(
+  rgba: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  xStart: number,
+  yStart: number,
+  xEnd: number,
+  yEnd: number,
+  expectedX: number,
+  expectedY: number,
+  scaleX: number,
+  scaleY: number,
+): NormalizedCorner | null {
+  const winW = Math.max(1, xEnd - xStart);
+  const winH = Math.max(1, yEnd - yStart);
+  const visited = new Uint8Array(winW * winH);
+  const queueX = new Int32Array(winW * winH);
+  const queueY = new Int32Array(winW * winH);
+
+  const minSide = Math.max(4, Math.round(5.5 * Math.min(scaleX, scaleY)));
+  const maxSide = Math.max(16, Math.round(22 * Math.max(scaleX, scaleY)));
+  const expectedSidePx = 12 * Math.min(scaleX, scaleY);
+
+  let bestCenter: NormalizedCorner | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  for (let wy = 0; wy < winH; wy += 1) {
+    const gy = yStart + wy;
+    for (let wx = 0; wx < winW; wx += 1) {
+      const localIdx = wy * winW + wx;
+      if (visited[localIdx] === 1) continue;
+      const gx = xStart + wx;
+      const off = (gy * imgW + gx) * 4;
+      const lum = 0.299 * (rgba[off] ?? 255) + 0.587 * (rgba[off + 1] ?? 255) + 0.114 * (rgba[off + 2] ?? 255);
+      if (lum >= 115) continue;
+
+      let qHead = 0;
+      let qTail = 0;
+      visited[localIdx] = 1;
+      queueX[qTail] = wx;
+      queueY[qTail] = wy;
+      qTail += 1;
+
+      let minX = gx;
+      let maxX = gx;
+      let minY = gy;
+      let maxY = gy;
+      let sumX = 0;
+      let sumY = 0;
+      let count = 0;
+
+      while (qHead < qTail) {
+        const cx = queueX[qHead] ?? 0;
+        const cy = queueY[qHead] ?? 0;
+        qHead += 1;
+        const agx = xStart + cx;
+        const agy = yStart + cy;
+        count += 1;
+        sumX += agx;
+        sumY += agy;
+        if (agx < minX) minX = agx;
+        if (agx > maxX) maxX = agx;
+        if (agy < minY) minY = agy;
+        if (agy > maxY) maxY = agy;
+
+        const nbs = [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]] as const;
+        for (const [nx, ny] of nbs) {
+          if (nx < 0 || ny < 0 || nx >= winW || ny >= winH) continue;
+          const nIdx = ny * winW + nx;
+          if (visited[nIdx] === 1) continue;
+          const ngx = xStart + nx;
+          const ngy = yStart + ny;
+          const noff = (ngy * imgW + ngx) * 4;
+          const nlum = 0.299 * (rgba[noff] ?? 255) + 0.587 * (rgba[noff + 1] ?? 255) + 0.114 * (rgba[noff + 2] ?? 255);
+          if (nlum < 115) {
+            visited[nIdx] = 1;
+            queueX[qTail] = nx;
+            queueY[qTail] = ny;
+            qTail += 1;
+          }
+        }
+      }
+
+      const compW = maxX - minX + 1;
+      const compH = maxY - minY + 1;
+      if (compW < minSide || compH < minSide || compW > maxSide || compH > maxSide) continue;
+      const fillDensity = count / Math.max(1, compW * compH);
+      if (fillDensity < 0.72) continue;
+
+      const touchesLeft = minX <= 1;
+      const touchesRight = maxX >= imgW - 2;
+      const touchesTop = minY <= 1;
+      const touchesBottom = maxY >= imgH - 2;
+      const clipped = touchesLeft || touchesRight || touchesTop || touchesBottom;
+
+      const aspect = compW / Math.max(1, compH);
+      if (!clipped && (aspect < 0.62 || aspect > 1.6)) continue;
+
+      // Reconstruct unclipped centroid if a shifted marker slightly touches the page edge
+      let centerX = sumX / count;
+      let centerY = sumY / count;
+      if (touchesRight && !touchesLeft) centerX = minX + compH / 2;
+      else if (touchesLeft && !touchesRight) centerX = maxX - compH / 2;
+      if (touchesBottom && !touchesTop) centerY = minY + compW / 2;
+      else if (touchesTop && !touchesBottom) centerY = maxY - compW / 2;
+
+      const sizeErr = Math.abs(Math.max(compW, compH) - expectedSidePx);
+      const dist = Math.hypot(centerX - expectedX, centerY - expectedY);
+      const score = dist + sizeErr * 1.5;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCenter = { x: centerX, y: centerY };
+      }
+    }
+  }
+
+  return bestCenter;
+}
+
+/**
+ * Pure 4-corner OMR fiducial detector & geometry validator (F17 & F19).
+ * Recovers translations, mild scaling, rotations, and skews, and rejects non-exam pages.
+ */
+export function detectOmrCornerFiducials(
+  rgba: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  pageWidthPt: number,
+  pageHeightPt: number,
+): OmrFiducialAlignment {
+  const scaleX = imgW / Math.max(1, pageWidthPt);
+  const scaleY = imgH / Math.max(1, pageHeightPt);
+  const searchW = Math.max(32, Math.floor(imgW * 0.22));
+  const searchH = Math.max(32, Math.floor(imgH * 0.22));
+
+  const expTL: NormalizedCorner = { x: 26 * scaleX, y: 26 * scaleY };
+  const expTR: NormalizedCorner = { x: (pageWidthPt - 26) * scaleX, y: 26 * scaleY };
+  const expBR: NormalizedCorner = { x: (pageWidthPt - 26) * scaleX, y: (pageHeightPt - 26) * scaleY };
+  const expBL: NormalizedCorner = { x: 26 * scaleX, y: (pageHeightPt - 26) * scaleY };
+
+  const tl = findCornerFiducialSquare(rgba, imgW, imgH, 0, 0, searchW, searchH, expTL.x, expTL.y, scaleX, scaleY);
+  const tr = findCornerFiducialSquare(rgba, imgW, imgH, imgW - searchW, 0, imgW, searchH, expTR.x, expTR.y, scaleX, scaleY);
+  const br = findCornerFiducialSquare(rgba, imgW, imgH, imgW - searchW, imgH - searchH, imgW, imgH, expBR.x, expBR.y, scaleX, scaleY);
+  const bl = findCornerFiducialSquare(rgba, imgW, imgH, 0, imgH - searchH, searchW, imgH, expBL.x, expBL.y, scaleX, scaleY);
+
+  if (tl === null || tr === null || br === null || bl === null) {
+    const missing: string[] = [];
+    if (tl === null) missing.push('top-left');
+    if (tr === null) missing.push('top-right');
+    if (br === null) missing.push('bottom-right');
+    if (bl === null) missing.push('bottom-left');
+    return {
+      ok: false,
+      reason: `Missing OMR corner alignment marker(s): ${missing.join(', ')}. Verify this PDF is a PDF Studio OMR bubble sheet.`,
+    };
+  }
+
+  const topSpan = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+  const botSpan = Math.hypot(br.x - bl.x, br.y - bl.y);
+  const leftSpan = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  const rightSpan = Math.hypot(br.x - tr.x, br.y - tr.y);
+
+  const avgH = (topSpan + botSpan) / 2;
+  const avgV = (leftSpan + rightSpan) / 2;
+  if (avgH < imgW * 0.45 || avgV < imgH * 0.45) {
+    return { ok: false, reason: 'Detected corner markers span too small an area for an A4 OMR sheet.' };
+  }
+  if (Math.abs(topSpan - botSpan) / avgH > 0.16 || Math.abs(leftSpan - rightSpan) / avgV > 0.16) {
+    return { ok: false, reason: 'Severe perspective distortion or misaligned corner markers; rescan sheet flat before grading.' };
+  }
+
+  const expectedRatio = Math.max(1, pageWidthPt - 52) / Math.max(1, pageHeightPt - 52);
+  const detectedRatio = (avgH / scaleX) / Math.max(1, avgV / scaleY);
+  if (Math.abs(detectedRatio - expectedRatio) / expectedRatio > 0.14) {
+    return { ok: false, reason: 'Corner marker aspect ratio does not match an A4 PDF Studio OMR template.' };
+  }
+
+  const shiftDxPt = Number((((tl.x - expTL.x) + (tr.x - expTR.x) + (br.x - expBR.x) + (bl.x - expBL.x)) / (4 * scaleX)).toFixed(1));
+  const shiftDyPt = Number((((tl.y - expTL.y) + (tr.y - expTR.y) + (br.y - expBR.y) + (bl.y - expBL.y)) / (4 * scaleY)).toFixed(1));
+
+  return {
+    ok: true,
+    cornersPx: [tl, tr, br, bl],
+    shiftDxPt,
+    shiftDyPt,
+  };
 }
 
 function sampleCircleInkFill(
@@ -113,22 +335,81 @@ function sampleCircleInkFill(
   return total === 0 ? 0 : dark / total;
 }
 
+function sampleRingInkRatio(
+  rgba: Uint8ClampedArray,
+  imgW: number,
+  imgH: number,
+  cxPx: number,
+  cyPx: number,
+  ringRadiusPx: number,
+  halfBandPx: number,
+): number {
+  const rInner2 = Math.max(0, ringRadiusPx - halfBandPx) ** 2;
+  const rOuter2 = (ringRadiusPx + halfBandPx) ** 2;
+  const x0 = Math.max(0, Math.floor(cxPx - ringRadiusPx - halfBandPx));
+  const x1 = Math.min(imgW - 1, Math.ceil(cxPx + ringRadiusPx + halfBandPx));
+  const y0 = Math.max(0, Math.floor(cyPx - ringRadiusPx - halfBandPx));
+  const y1 = Math.min(imgH - 1, Math.ceil(cyPx + ringRadiusPx + halfBandPx));
+  let total = 0;
+  let dark = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = x0; x <= x1; x += 1) {
+      const d2 = (x - cxPx) ** 2 + (y - cyPx) ** 2;
+      if (d2 < rInner2 || d2 > rOuter2) continue;
+      const off = (y * imgW + x) * 4;
+      const luma = 0.299 * (rgba[off] ?? 255) + 0.587 * (rgba[off + 1] ?? 255) + 0.114 * (rgba[off + 2] ?? 255);
+      total += 1;
+      if (luma < 175) dark += 1;
+    }
+  }
+  return total === 0 ? 0 : dark / total;
+}
+
+function mapThroughHomography(
+  H: readonly [number, number, number, number, number, number, number, number, number],
+  u: number,
+  v: number,
+): { readonly x: number; readonly y: number } {
+  const [h0, h1, h2, h3, h4, h5, h6, h7, h8] = H;
+  const denom = h6 * u + h7 * v + h8;
+  if (Math.abs(denom) < 1e-8) return { x: -1, y: -1 };
+  return { x: (h0 * u + h1 * v + h2) / denom, y: (h3 * u + h4 * v + h5) / denom };
+}
+
 /**
- * Teacher 15: OMR Bubble Sheet Reader — aligns to our generated A4 bubble grid,
- * reads every bubble's ink fill, routes ambiguous/double/light bubbles to a review queue,
- * and exports a graded CSV + teacher review report!
+ * Teacher 15: OMR Bubble Sheet Reader — validates template & metadata (F19), registers
+ * to all 4 corner fiducial squares via homography (F17), refuses non-exam/misaligned pages,
+ * and evaluates ambiguous marks strictly as REVIEW before checking the answer key (F18)!
  */
 export async function executeOmrBubbleReader(
   op: Extract<Stage6ToolOperation, { readonly tool: 'omr-bubble-reader' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly extractedText: string; readonly readings: readonly OmrQuestionReading[] }> {
-  onProgress(10, 'reading-bubble-sheets');
-  const session = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentId));
+  onProgress(10, 'validating-omr-template');
+  const rawBytes = getBytes(sourceBuffers, op.documentId);
   const qCount = Math.max(10, Math.min(100, Math.floor(op.questionCount)));
   const choices = op.choicesPerQuestion === 5 ? ['A', 'B', 'C', 'D', 'E'] : ['A', 'B', 'C', 'D'];
   const keyMap = parseAnswerKeyText(op.answerKeyText);
+
+  // F19: Validate embedded template metadata when present
+  const metaDoc = await PDFDocument.load(rawBytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
+  const subject = metaDoc.getSubject() ?? '';
+  const metaMatch = /OMR-TEMPLATE:v1;Q=(\d+);C=(\d+);PAGE=([A-Z0-9]+)/i.exec(subject);
+  if (metaMatch !== null) {
+    const metaQ = Number.parseInt(metaMatch[1] ?? '0', 10);
+    const metaC = Number.parseInt(metaMatch[2] ?? '0', 10);
+    if (metaQ !== qCount || metaC !== choices.length) {
+      throw new PdfToolboxDomainError(
+        'UNKNOWN_PROCESSING_ERROR',
+        `OMR template mismatch: this sheet was generated for ${String(metaQ)} questions × ${String(metaC)} choices, but reader settings are ${String(qCount)} × ${String(choices.length)}. Adjust reader settings to match.`,
+      );
+    }
+  }
+
+  const session = await openMuPdfRasterSession(rawBytes);
   const readings: OmrQuestionReading[] = [];
+  const alignmentNotes: string[] = [];
 
   const cols = qCount <= 25 ? 1 : qCount <= 50 ? 2 : qCount <= 75 ? 3 : 4;
   const rowsPerCol = Math.ceil(qCount / cols);
@@ -138,28 +419,80 @@ export async function executeOmrBubbleReader(
       const rendered = session.renderPageRgba(p, 2.0);
       const pw = rendered.pageWidthPt;
       const ph = rendered.pageHeightPt;
+      const pageAspect = pw / Math.max(1, ph);
+      if (pageAspect < 0.63 || pageAspect > 0.79) {
+        throw new PdfToolboxDomainError(
+          'UNKNOWN_PROCESSING_ERROR',
+          `OMR template mismatch on page ${String(p + 1)}: expected A4 portrait sheet (ratio ~0.71), got ${pageAspect.toFixed(2)}.`,
+        );
+      }
+
+      const alignment = detectOmrCornerFiducials(rendered.rgba, rendered.width, rendered.height, pw, ph);
+      if (!alignment.ok || alignment.cornersPx === undefined) {
+        throw new PdfToolboxDomainError(
+          'UNKNOWN_PROCESSING_ERROR',
+          `OMR alignment failed on page ${String(p + 1)}: ${alignment.reason ?? 'Corner fiducial markers not found.'}`,
+        );
+      }
+
+      const spanW = pw - 52;
+      const spanH = ph - 52;
+      const H = computeInverseHomography(alignment.cornersPx, spanW, spanH);
+      if (H === null) {
+        throw new PdfToolboxDomainError(
+          'UNKNOWN_PROCESSING_ERROR',
+          `OMR alignment homography failed on page ${String(p + 1)}. Rescan the sheet flat and upright.`,
+        );
+      }
+
       const scaleX = rendered.width / Math.max(1, pw);
-      const scaleY = rendered.height / Math.max(1, ph);
       const colW = (pw - 96) / cols;
       const startY = ph - 134;
       const rowStep = Math.min(24, Math.max(16, (startY - 48) / Math.max(1, rowsPerCol)));
+
+      // F19: Confirm actual bubble perimeter rings exist at mapped grid locations
+      const sampleCount = Math.min(8, qCount);
+      let ringSum = 0;
+      let ringProbes = 0;
+      for (let q = 0; q < sampleCount; q += 1) {
+        const c = Math.floor(q / rowsPerCol);
+        const r = q % rowsPerCol;
+        const baseX = 48 + c * colW;
+        const imgYPt = ph - (startY - r * rowStep);
+        for (let cIdx = 0; cIdx < choices.length; cIdx += 1) {
+          const bxPt = baseX + 26 + cIdx * 20;
+          const pt = mapThroughHomography(H, bxPt - 26, imgYPt - 26);
+          ringSum += sampleRingInkRatio(rendered.rgba, rendered.width, rendered.height, pt.x, pt.y, 6.5 * scaleX, 1.5 * scaleX);
+          ringProbes += 1;
+        }
+      }
+      const meanRing = ringProbes === 0 ? 0 : ringSum / ringProbes;
+      if (meanRing < 0.14) {
+        throw new PdfToolboxDomainError(
+          'UNKNOWN_PROCESSING_ERROR',
+          `OMR template mismatch on page ${String(p + 1)}: expected bubble rings were not detected at the aligned grid positions (ring ink ${(meanRing * 100).toFixed(1)}%).`,
+        );
+      }
+
+      alignmentNotes.push(
+        `Page ${String(p + 1)}: aligned via 4 fiducial markers (dx=${String(alignment.shiftDxPt ?? 0)} pt, dy=${String(alignment.shiftDyPt ?? 0)} pt)`,
+      );
 
       for (let q = 0; q < qCount; q += 1) {
         const c = Math.floor(q / rowsPerCol);
         const r = q % rowsPerCol;
         const baseX = 48 + c * colW;
-        const pdfY = startY - r * rowStep;
+        const imgYPt = ph - (startY - r * rowStep);
 
         const fills = choices.map((_, cIdx) => {
           const bxPt = baseX + 26 + cIdx * 20;
-          const cxPx = bxPt * scaleX;
-          const cyPx = (ph - pdfY) * scaleY;
-          return sampleCircleInkFill(rendered.rgba, rendered.width, rendered.height, cxPx, cyPx, 4.8 * scaleX);
+          const pt = mapThroughHomography(H, bxPt - 26, imgYPt - 26);
+          return sampleCircleInkFill(rendered.rgba, rendered.width, rendered.height, pt.x, pt.y, 4.8 * scaleX);
         });
 
         const classified = classifyBubbleRowFill(choices, fills);
         const expected = keyMap.get(q + 1);
-        const isCorrect = expected !== undefined ? classified.status === 'MARKED' && classified.detectedChoice === expected : undefined;
+        const outcome = evaluateOmrItemOutcome(classified.status, classified.detectedChoice, expected);
         readings.push({
           pageNumber: p + 1,
           questionNumber: q + 1,
@@ -167,7 +500,7 @@ export async function executeOmrBubbleReader(
           status: classified.status,
           maxFillRatio: classified.maxFillRatio,
           ...(expected !== undefined ? { expectedKey: expected } : {}),
-          ...(isCorrect !== undefined ? { isCorrect } : {}),
+          ...(outcome.isCorrect !== undefined ? { isCorrect: outcome.isCorrect } : {}),
         });
       }
       onProgress(15 + Math.round(((p + 1) / Math.max(1, session.numPages)) * 80), 'grading-bubbles');
@@ -177,11 +510,12 @@ export async function executeOmrBubbleReader(
   }
 
   const ambiguous = readings.filter((r) => r.status === 'AMBIGUOUS_MULTI' || r.status === 'AMBIGUOUS_LIGHT');
-  const gradedCount = readings.filter((r) => r.expectedKey !== undefined).length;
-  const correctCount = readings.filter((r) => r.isCorrect === true).length;
+  const gradedReadings = readings.filter((r) => r.expectedKey !== undefined && r.status !== 'AMBIGUOUS_MULTI' && r.status !== 'AMBIGUOUS_LIGHT');
+  const correctCount = gradedReadings.filter((r) => r.isCorrect === true).length;
 
   const csvRows = ['Sheet Page,Question #,Detected,Status,Fill %,Answer Key,Result'];
   for (const r of readings) {
+    const outcome = evaluateOmrItemOutcome(r.status, r.detectedChoice, r.expectedKey);
     csvRows.push(
       [
         String(r.pageNumber),
@@ -190,14 +524,20 @@ export async function executeOmrBubbleReader(
         r.status,
         `${String(Math.round(r.maxFillRatio * 100))}%`,
         r.expectedKey ?? '',
-        r.isCorrect === true ? 'CORRECT' : r.isCorrect === false ? 'WRONG' : r.status.startsWith('AMBIGUOUS') ? 'REVIEW' : '',
+        outcome.resultLabel,
       ].join(','),
     );
   }
 
+  const heldKeyedCount = ambiguous.filter((a) => a.expectedKey !== undefined).length;
   const mdLines = [
     `# OMR Bubble Sheet Results (${String(session.numPages)} sheet(s) × ${String(qCount)} questions)`,
-    ...(gradedCount > 0 ? [`- Score across keyed items: **${String(correctCount)} / ${String(gradedCount)}**`] : []),
+    ...alignmentNotes.map((n) => `- ✓ ${n}`),
+    ...(keyMap.size > 0
+      ? [
+          `- Score across clear keyed items: **${String(correctCount)} / ${String(gradedReadings.length)}**${heldKeyedCount > 0 ? ` *(${String(heldKeyedCount)} keyed item(s) held in REVIEW)*` : ''}`,
+        ]
+      : []),
     `- Ambiguous bubbles routed for teacher review: **${String(ambiguous.length)}**`,
     '',
     '## Teacher Review Queue (Ambiguous / Double / Light Marks)',
@@ -215,27 +555,30 @@ export async function executeOmrBubbleReader(
   };
 }
 
+export type ModerationPairStatus = 'PAIRED' | 'MISSING_A' | 'MISSING_B';
+
 export interface ModerationRowResult {
   readonly code: string;
   readonly criterion: string;
-  readonly scoreA: number;
-  readonly scoreB: number;
-  readonly diff: number;
+  readonly status: ModerationPairStatus;
+  readonly scoreA: number | null;
+  readonly scoreB: number | null;
+  readonly diff: number | null;
   readonly flagged: boolean;
   readonly agreedScore: number | null;
 }
 
 function parseRubricModerationCsv(csv: string): ReadonlyMap<string, { readonly code: string; readonly criterion: string; readonly score: number }> {
   const map = new Map<string, { readonly code: string; readonly criterion: string; readonly score: number }>();
-  const lines = csv.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-  for (let i = 0; i < lines.length; i += 1) {
-    const parts = (lines[i] ?? '').split(/[,;\t]/).map((p) => p.replace(/^"|"$/g, '').trim());
-    const code = parts[0] ?? '';
+  const rows = parseCsvRows(csv);
+  for (let i = 0; i < rows.length; i += 1) {
+    const parts = rows[i] ?? [];
+    const code = (parts[0] ?? '').trim();
     if (i === 0 && /^(?:code|anon|id|الرمز)$/i.test(code)) continue;
-    const criterion = parts.length >= 3 ? (parts[1] ?? 'Total') : 'Total';
+    const criterion = parts.length >= 3 ? (parts[1] ?? 'Total').trim() || 'Total' : 'Total';
     const rawScore = parts.length >= 3 ? (parts[2] ?? '') : (parts[1] ?? '');
-    const score = Number.parseFloat(rawScore);
-    if (code.length > 0 && Number.isFinite(score)) {
+    const score = parseLocalizedNumber(rawScore);
+    if (code.length > 0 && score !== null) {
       map.set(`${code.toUpperCase()}::${criterion.toLowerCase()}`, { code: code.toUpperCase(), criterion, score });
     }
   }
@@ -243,7 +586,8 @@ function parseRubricModerationCsv(csv: string): ReadonlyMap<string, { readonly c
 }
 
 /**
- * Pure cross-teacher rubric moderation comparator matching entries by anonymous code & criterion.
+ * Pure cross-teacher rubric moderation comparator (F16): outputs the FULL UNION of Marker A & Marker B
+ * keys with explicit MISSING_A / MISSING_B statuses so unpaired assessments never vanish silently.
  */
 export function compareTeacherRubrics(
   markerACsv: string,
@@ -260,7 +604,34 @@ export function compareTeacherRubrics(
   for (const key of keys) {
     const a = mapA.get(key);
     const b = mapB.get(key);
-    if (a === undefined || b === undefined) continue;
+    if (a === undefined) {
+      if (b !== undefined) {
+        rows.push({
+          code: b.code,
+          criterion: b.criterion,
+          status: 'MISSING_A',
+          scoreA: null,
+          scoreB: b.score,
+          diff: null,
+          flagged: true,
+          agreedScore: null,
+        });
+      }
+      continue;
+    }
+    if (b === undefined) {
+      rows.push({
+        code: a.code,
+        criterion: a.criterion,
+        status: 'MISSING_B',
+        scoreA: a.score,
+        scoreB: null,
+        diff: null,
+        flagged: true,
+        agreedScore: null,
+      });
+      continue;
+    }
     const diff = Number(Math.abs(a.score - b.score).toFixed(2));
     const flagged = diff > tol;
     const agreedScore =
@@ -269,14 +640,23 @@ export function compareTeacherRubrics(
         : strategy === 'higher'
           ? Math.max(a.score, b.score)
           : Number(((a.score + b.score) / 2).toFixed(2));
-    rows.push({ code: a.code, criterion: a.criterion, scoreA: a.score, scoreB: b.score, diff, flagged, agreedScore });
+    rows.push({
+      code: a.code,
+      criterion: a.criterion,
+      status: 'PAIRED',
+      scoreA: a.score,
+      scoreB: b.score,
+      diff,
+      flagged,
+      agreedScore,
+    });
   }
   return rows;
 }
 
 /**
  * Teacher 17: Moderate Grading Across Teachers — compares Marker A & Marker B rubric sheets
- * by anonymous code, flags criterion-level variances above tolerance, and exports an agreed moderation CSV!
+ * by anonymous code, preserves unpaired rows as MISSING_A / MISSING_B (F16), and exports CSV!
  */
 export function executeModerateRubricGrading(
   op: Extract<Stage6ToolOperation, { readonly tool: 'moderate-rubric-grading' }>,
@@ -285,32 +665,54 @@ export function executeModerateRubricGrading(
   onProgress(20, 'comparing-marker-rubrics');
   const rows = compareTeacherRubrics(op.markerACsv, op.markerBCsv, op.tolerancePoints, op.resolutionStrategy);
   if (rows.length === 0) {
-    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No matching anonymous codes were found between Marker A and Marker B CSVs.');
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No rubric entries were found in Marker A or Marker B CSVs.');
   }
 
-  const flagged = rows.filter((r) => r.flagged);
+  const unpaired = rows.filter((r) => r.status !== 'PAIRED');
+  const varianceFlagged = rows.filter((r) => r.status === 'PAIRED' && r.flagged);
   const csvRows = ['Anonymous Code,Criterion,Marker A,Marker B,Difference,Status,Agreed Mark'];
   for (const r of rows) {
+    const statusLabel =
+      r.status === 'MISSING_A'
+        ? 'MISSING_A (unpaired)'
+        : r.status === 'MISSING_B'
+          ? 'MISSING_B (unpaired)'
+          : r.flagged
+            ? 'FLAGGED (> tolerance)'
+            : 'WITHIN TOLERANCE';
     csvRows.push(
       [
         escapeCsvCell(r.code),
         escapeCsvCell(r.criterion),
-        String(r.scoreA),
-        String(r.scoreB),
-        String(r.diff),
-        r.flagged ? 'FLAGGED (> tolerance)' : 'WITHIN TOLERANCE',
-        r.agreedScore !== null ? String(r.agreedScore) : 'NEEDS DISCUSSION',
+        r.scoreA !== null ? String(r.scoreA) : 'MISSING',
+        r.scoreB !== null ? String(r.scoreB) : 'MISSING',
+        r.diff !== null ? String(r.diff) : '—',
+        statusLabel,
+        r.agreedScore !== null ? String(r.agreedScore) : 'NEEDS RECONCILIATION',
       ].join(','),
     );
   }
 
   const mdLines = [
-    `# Cross-Teacher Moderation Audit (${String(rows.length)} criterion pairs · Tolerance: ±${String(op.tolerancePoints)})`,
-    `- Flagged differences exceeding ±${String(op.tolerancePoints)}: **${String(flagged.length)}**`,
+    `# Cross-Teacher Moderation Audit (${String(rows.length)} total entries · Tolerance: ±${String(op.tolerancePoints)})`,
+    `- Unpaired entries missing a second mark: **${String(unpaired.length)}**`,
+    `- Paired differences exceeding ±${String(op.tolerancePoints)}: **${String(varianceFlagged.length)}**`,
     '',
-    ...(flagged.length > 0
-      ? flagged.map((f) => `- ⚠ **${f.code} · ${f.criterion}:** Marker A = ${String(f.scoreA)}, Marker B = ${String(f.scoreB)} (Δ ${String(f.diff)}) → ${f.agreedScore !== null ? `Agreed: ${String(f.agreedScore)}` : 'Needs review'}`)
-      : ['- ✓ All criteria fall within moderation tolerance.']),
+    ...(unpaired.length > 0
+      ? [
+          '## Unpaired Entries (Missing Second Marker)',
+          ...unpaired.map((u) => `- ⚠ **${u.code} · ${u.criterion}:** ${u.status} (A=${u.scoreA !== null ? String(u.scoreA) : 'MISSING'}, B=${u.scoreB !== null ? String(u.scoreB) : 'MISSING'}) → Needs reconciliation`),
+          '',
+        ]
+      : []),
+    ...(varianceFlagged.length > 0
+      ? [
+          '## Variance Flags',
+          ...varianceFlagged.map((f) => `- ⚠ **${f.code} · ${f.criterion}:** Marker A = ${String(f.scoreA ?? '')}, Marker B = ${String(f.scoreB ?? '')} (Δ ${String(f.diff ?? '')}) → ${f.agreedScore !== null ? `Agreed: ${String(f.agreedScore)}` : 'Needs review'}`),
+        ]
+      : unpaired.length === 0
+        ? ['- ✓ All paired criteria fall within moderation tolerance.']
+        : []),
   ];
 
   const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
@@ -323,9 +725,9 @@ export function executeModerateRubricGrading(
 }
 
 /**
- * Teacher 18: Return Feedback Privately — maps graded anonymous PDFs (`ANON-001.pdf`) back to
- * real student recipients using the locally held mapping CSV, prepending a personalized private
- * feedback cover sheet per student inside a ZIP archive!
+ * Teacher 18: Return Feedback Privately — enforces quoting-aware CSV parsing (F05),
+ * blocks duplicate codes & unmatched recipients unless explicitly excluded (F06),
+ * keys ZIP entries uniquely by recipient + blind code (F03), and reconciles counts!
  */
 export async function executePrivateFeedbackReturn(
   op: Extract<Stage6ToolOperation, { readonly tool: 'private-feedback-return' }>,
@@ -336,33 +738,61 @@ export async function executePrivateFeedbackReturn(
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Load at least one graded anonymous PDF to map back to students.');
   }
 
-  const codeToRecipient = new Map<string, string>();
-  const mapLines = op.mappingCsvText.replace(/\uFEFF/g, '').replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-  for (let i = 0; i < mapLines.length; i += 1) {
-    const parts = (mapLines[i] ?? '').split(/[,;\t]/).map((p) => p.replace(/^"|"$/g, '').trim());
-    const code = parts[0] ?? '';
-    const recipient = parts[1] ?? '';
-    if (i === 0 && /^code$/i.test(code)) continue;
-    if (code.length > 0 && recipient.length > 0) codeToRecipient.set(code.toUpperCase(), recipient);
+  const parsedMap = parseFeedbackMappingCsv(op.mappingCsvText);
+  if (parsedMap.duplicateCodes.length > 0) {
+    throw new PdfToolboxDomainError(
+      'UNKNOWN_PROCESSING_ERROR',
+      `Duplicate blind code(s) found in mapping CSV: ${parsedMap.duplicateCodes.join(', ')}. Fix duplicates before exporting feedback.`,
+    );
   }
+  const codeToRecipient = parsedMap.codeToRecipient;
+  const excludedSet = new Set((op.excludedCodes ?? []).map((c) => c.trim().toUpperCase()).filter((c) => c.length > 0));
 
-  const needsAr =
-    containsArabicScript(op.feedbackNote) ||
-    Array.from(codeToRecipient.values()).some((v) => containsArabicScript(v));
-  const hasFont = op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0;
-  if (needsAr && !hasFont) {
-    throw new PdfToolboxDomainError('ARABIC_FONT_REQUIRED', 'Arabic student names or feedback notes require an Arabic TTF/OTF font.');
-  }
-
-  const zipInput: Zippable = {};
-  const manifestLines = ['# Private Student Feedback Return Manifest', ''];
+  const unmatchedCodes: string[] = [];
+  const plan: { readonly docId: DocumentId; readonly codeKey: string; readonly recipient: string }[] = [];
+  const skippedAudit: string[] = [];
 
   for (let i = 0; i < op.documentIds.length; i += 1) {
     const docId = op.documentIds[i];
     if (docId === undefined) continue;
     const origFileName = op.fileNamesById[docId] ?? `ANON-${String(i + 1).padStart(3, '0')}.pdf`;
     const codeKey = origFileName.replace(/\.pdf$/i, '').trim().toUpperCase();
-    const recipient = codeToRecipient.get(codeKey) ?? origFileName.replace(/\.pdf$/i, '');
+    const matched = codeToRecipient.get(codeKey);
+    if (matched !== undefined) {
+      plan.push({ docId, codeKey, recipient: matched });
+    } else if (excludedSet.has(codeKey)) {
+      skippedAudit.push(codeKey);
+    } else {
+      unmatchedCodes.push(codeKey);
+    }
+  }
+
+  if (unmatchedCodes.length > 0) {
+    throw new PdfToolboxDomainError(
+      'UNKNOWN_PROCESSING_ERROR',
+      `Unmatched blind code(s) blocked from export: ${unmatchedCodes.join(', ')}. Add them to the mapping CSV or explicitly exclude them before exporting.`,
+    );
+  }
+  if (plan.length === 0) {
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'All loaded papers are excluded — no feedback PDFs remain to export.');
+  }
+
+  const needsAr =
+    containsArabicScript(op.feedbackNote) ||
+    plan.some((item) => containsArabicScript(item.recipient));
+  const hasFont = op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0;
+  if (needsAr && !hasFont) {
+    throw new PdfToolboxDomainError('ARABIC_FONT_REQUIRED', 'Arabic student names or feedback notes require an Arabic TTF/OTF font.');
+  }
+
+  const zipInput: Zippable = {};
+  const reservedNames = new Set<string>();
+  const manifestLines = ['# Private Student Feedback Return Manifest', ''];
+
+  for (let i = 0; i < plan.length; i += 1) {
+    const item = plan[i];
+    if (item === undefined) continue;
+    const { docId, codeKey, recipient } = item;
 
     const outDoc = await PDFDocument.create();
     let regular: PDFFont;
@@ -400,10 +830,23 @@ export async function executePrivateFeedbackReturn(
     for (const cp of copied) outDoc.addPage(cp);
 
     const pdfBytes = await outDoc.save({ useObjectStreams: true });
-    const safeOutName = sanitizeZipEntryName(`${recipient.replace(/\.pdf$/i, '').replace(/[^\p{L}\p{N}_-]+/gu, '_')}_feedback.pdf`);
+    const safeOutName = buildUniqueFeedbackZipName(recipient, codeKey, reservedNames);
     zipInput[safeOutName] = [pdfBytes, { level: 0 }];
     manifestLines.push(`- **${codeKey}** → **${recipient}** (${safeOutName})`);
-    onProgress(15 + Math.round(((i + 1) / op.documentIds.length) * 80), 'building-feedback-pdfs');
+    onProgress(15 + Math.round(((i + 1) / plan.length) * 80), 'building-feedback-pdfs');
+  }
+
+  // Reconcile input count === exported count + explicitly excluded count === ZIP entry count (F03/F06)
+  const zipEntryCount = Object.keys(zipInput).length;
+  if (zipEntryCount !== plan.length || plan.length + skippedAudit.length !== op.documentIds.length) {
+    throw new PdfToolboxDomainError(
+      'UNKNOWN_PROCESSING_ERROR',
+      `Feedback reconciliation failed (inputs=${String(op.documentIds.length)}, exported=${String(zipEntryCount)}, excluded=${String(skippedAudit.length)}). Aborted to prevent lost submissions.`,
+    );
+  }
+
+  if (skippedAudit.length > 0) {
+    manifestLines.push('', '## Explicitly Excluded Unmatched Codes', ...skippedAudit.map((c) => `- ⏭ Skipped: **${c}**`));
   }
 
   const zipBytes = zipSync(zipInput);
@@ -565,7 +1008,7 @@ async function renderAccessibleVariantPdf(
   const bodySize = variant === 'large-type' ? 17 : variant === 'high-contrast' ? 15 : 13.5;
   const lineStep = variant === 'extra-spacing' ? bodySize * 2.15 : bodySize * 1.65;
   const isHighContrast = variant === 'high-contrast';
-  const bgColor = isHighContrast ? rgb(0.99, 0.98, 0.88) : rgb(1, 1, 1); // soft high-contrast cream/black
+  const bgColor = isHighContrast ? rgb(0.99, 0.98, 0.88) : rgb(1, 1, 1);
   const inkColor = rgb(0, 0, 0);
 
   const addStyledPage = () => {
@@ -588,7 +1031,6 @@ async function renderAccessibleVariantPdf(
   y -= 36;
 
   questions.forEach((q, idx) => {
-    // Question ID stays aligned across standard & all accessible variants: Q1, Q2, ...
     const qHeader = fmt(`[Q${String(idx + 1)} · ${String(q.points)} pts] ${q.topic}`);
     if (y < 120) { page = addStyledPage(); y = height - 56; }
     const qhw = measureBiDiTextWidth(qHeader, bold, bodySize, dir);
@@ -611,7 +1053,6 @@ async function renderAccessibleVariantPdf(
     }
     emit(cur);
 
-    // Extra spacious answer lines
     for (let l = 0; l < 2; l += 1) {
       if (y < 64) { page = addStyledPage(); y = height - 56; }
       y -= lineStep * 0.7;
@@ -625,7 +1066,7 @@ async function renderAccessibleVariantPdf(
 
 /**
  * Teacher 20: Accessible Exam Variants — generates large-type, extra-spacing, and high-contrast
- * exam PDFs from the structured Question Bank with identical question IDs (`Q1`, `Q2`, ...) across all versions!
+ * exam PDFs from the structured Question Bank with identical question IDs (Q1, Q2, ...) across all versions!
  */
 export async function executeAccessibleExamVariants(
   op: Extract<Stage6ToolOperation, { readonly tool: 'accessible-exam-variants' }>,

@@ -113,9 +113,11 @@ export async function executeTargetSizeCompress(
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly compressionReport: CompressionReport }> {
   const originalBytes = getBytes(sourceBuffers, op.documentId);
-  const targetBytes = Math.max(50 * 1024, op.targetMaxBytes);
+  // F25: Keep the exact user-requested decimal cap separate from any internal compression margin!
+  const userCapBytes = Math.max(50_000, Math.round(op.targetMaxBytes));
+  const internalStopBytes = Math.max(50_000, Math.round(userCapBytes * 0.97));
 
-  if (originalBytes.byteLength <= targetBytes) {
+  if (originalBytes.byteLength <= userCapBytes) {
     let finalBytes = originalBytes;
     let keptOriginal = true;
     if (op.stripMetadata) {
@@ -134,7 +136,7 @@ export async function executeTargetSizeCompress(
     const baseReport = buildCompressionReport(originalBytes.byteLength, finalBytes.byteLength, keptOriginal);
     return {
       artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) }],
-      compressionReport: { ...baseReport, targetBytes, targetMet: finalBytes.byteLength <= targetBytes },
+      compressionReport: { ...baseReport, targetBytes: userCapBytes, internalTargetBytes: internalStopBytes, targetMet: finalBytes.byteLength <= userCapBytes },
     };
   }
 
@@ -166,7 +168,7 @@ export async function executeTargetSizeCompress(
       }
       const candidate = doc.saveToBuffer('garbage=4,compress,compress-images,compress-fonts,clean,sanitize').asUint8Array();
       if (candidate.byteLength < bestBytes.byteLength) bestBytes = new Uint8Array(candidate);
-      if (candidate.byteLength <= targetBytes) { bestBytes = new Uint8Array(candidate); break; }
+      if (candidate.byteLength <= internalStopBytes) { bestBytes = new Uint8Array(candidate); break; }
     } finally {
       doc.destroy();
     }
@@ -174,7 +176,7 @@ export async function executeTargetSizeCompress(
 
   const baseReport = buildCompressionReport(originalBytes.byteLength, bestBytes.byteLength, true);
   const finalBytes = baseReport.keptOriginal ? originalBytes : bestBytes;
-  const targetMet = finalBytes.byteLength <= targetBytes;
+  const targetMet = finalBytes.byteLength <= userCapBytes;
 
   // B10: Do not name the file "under-2mb-..." if the target was NOT actually met!
   const honestFileName = targetMet
@@ -184,7 +186,7 @@ export async function executeTargetSizeCompress(
   onProgress(100, 'done');
   return {
     artifacts: [{ fileName: honestFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) }],
-    compressionReport: { ...baseReport, targetBytes, targetMet },
+    compressionReport: { ...baseReport, targetBytes: userCapBytes, internalTargetBytes: internalStopBytes, targetMet },
   };
 }
 

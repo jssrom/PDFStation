@@ -7,6 +7,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { EverydayToolOperation, QuickStampKind } from '../../types.everyday';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
@@ -150,10 +151,24 @@ export async function executeTypeAndFill(op: Extract<EverydayToolOperation, { re
       const center = visualToPdfCoords(geom, vx, vy);
       page.drawCircle({ x: center.x, y: center.y, size: Math.max(5, item.fontSize * 0.55), borderColor: color, borderWidth: 1.5 });
     } else if (item.text.trim().length > 0) {
-      const safeText = hasUnicodeFont ? prepareArabicPdfText(item.text) : sanitizeForWinAnsi(item.text);
-      if (safeText.length > 0) {
-        const pos = visualToPdfCoords(geom, vx, vy);
-        drawBiDiText(page, safeText, { x: pos.x, y: pos.y, rotate: pos.rotate, size: Math.max(8, item.fontSize), font, color });
+      const sz = Math.max(8, item.fontSize);
+      let drewCanvas = false;
+      if (!hasUnicodeFont && containsArabicScript(item.text) && geom.rotation === 0) {
+        drewCanvas = await drawArabicCanvasFallback(doc, page, item.text, {
+          align: 'right',
+          anchorX: vx,
+          baselineY: vy,
+          fontSizePt: sz,
+          colorHex: '#142447',
+          maxWidthPt: Math.max(60, geom.visualWidth - 16),
+        });
+      }
+      if (!drewCanvas) {
+        const safeText = hasUnicodeFont ? prepareArabicPdfText(item.text) : sanitizeForWinAnsi(item.text);
+        if (safeText.length > 0) {
+          const pos = visualToPdfCoords(geom, vx, vy);
+          drawBiDiText(page, safeText, { x: pos.x, y: pos.y, rotate: pos.rotate, size: sz, font, color });
+        }
       }
     }
     onProgress(20 + Math.round(((i + 1) / op.items.length) * 70), 'filling-form');

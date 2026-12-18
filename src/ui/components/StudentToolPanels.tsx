@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from 'react';
 import type { BookmarkNodeInput, FrontMatterStyle, RedactionBox } from '@core/types.campus';
 import type { BrowserBatchAction, GlossaryTermEntry, OcclusionMaskBox, ThesisFormatRules } from '@core/types.student';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
+import { parseUploadRuleText } from '@core/utils/uxIntelligence';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SegmentedControl } from './SegmentedControl';
@@ -190,8 +191,31 @@ export function StudentToolPanels({
   }
 
   if (activeTool === 'lms-submission-check') {
+    const applyRule = (): void => {
+      const parsed = parseUploadRuleText(uploadRuleText);
+      if (parsed.maxSizeMb !== null) onChange('lmsMaxSizeMb', parsed.maxSizeMb);
+      if (parsed.requireA4) onChange('lmsRequireA4', true);
+    };
     return (
       <div className="tool-panel">
+        <div className="upload-rule-box">
+          <label className="field">
+            <span>{isAr ? 'الصق شرط البوابة (مثال: ملف واحد تحت 2 ميجا، A4، بدون كلمة مرور)' : 'Paste portal upload rule (e.g. "one PDF under 2 MB, A4, no password")'}</span>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <input
+                type="text"
+                className="text-input"
+                style={{ flex: 1 }}
+                value={uploadRuleText}
+                onChange={(e) => { setUploadRuleText(e.target.value); }}
+                placeholder={isAr ? 'ملف PDF واحد تحت ٢ ميجا، A4، بدون كلمة مرور' : 'One PDF under 2 MB, A4, no password'}
+              />
+              <button type="button" className="btn btn--sm" disabled={uploadRuleText.trim().length === 0} onClick={applyRule}>
+                {isAr ? 'تطبيق الشروط' : 'Apply Rule'}
+              </button>
+            </div>
+          </label>
+        </div>
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'الحد الأقصى للحجم في بوابة الجامعة (MB)' : 'Portal Max File Size (MB)'}</span>

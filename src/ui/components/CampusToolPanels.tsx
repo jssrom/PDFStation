@@ -1,4 +1,4 @@
-import type { ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import type { PaperSize } from '@core/types';
 import type {
   BookmarkNodeInput,
@@ -149,6 +149,18 @@ export function CampusToolPanels({
 }: CampusToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
+  const [opaqueRedactionPreview, setOpaqueRedactionPreview] = useState(false);
+  const [ocrCachedLocally, setOcrCachedLocally] = useState(false);
+
+  useEffect(() => {
+    if (activeTool !== 'offline-ocr') return;
+    let active = true;
+    const isActive = (): boolean => active;
+    void isOcrPackInstalledLocally(campus.ocrLanguage).then((installed) => {
+      if (isActive()) setOcrCachedLocally(installed);
+    });
+    return () => { active = false; };
+  }, [activeTool, campus.ocrLanguage]);
 
   const handleFontFile = (e: ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0];
@@ -428,14 +440,21 @@ export function CampusToolPanels({
               { value: 200 as const, label: '200 DPI' },
             ]}
           />
-          <label className="field"><span>{isAr ? 'خط عربي لطبقة البحث العربية (اختياري)' : 'Arabic Font for Searchable Arabic Layer (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <label className="field"><span>{isAr ? 'خط عربي لطبقة البحث العربية (مطلوب للعربية)' : 'Arabic Font for Searchable Arabic Layer (Required for Arabic)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null ? <small className="text-safe">✓ {arabicFontName}</small> : campus.ocrLanguage.includes('ara') ? <small className="text-warn">{isAr ? 'أرفق ملف .ttf/.otf ليصبح النص العربي قابلاً للبحث والنسخ داخل PDF.' : 'Attach a .ttf/.otf font so Arabic text is searchable inside the exported PDF.'}</small> : null}</label>
         </div>
+        {ocrCachedLocally && (
+          <p className="field-hint text-safe" style={{ margin: 0 }}>
+            ✓ {isAr
+              ? 'حزمة OCR ومحرك WASM محفوظان محلياً — جاهز للعمل دون اتصال بالإنترنت.'
+              : 'OCR worker, WASM core & language data are cached locally — ready for offline use.'}
+          </p>
+        )}
         <label className="checkbox-label">
           <input type="checkbox" checked={campus.ocrAllowDownload} onChange={(e) => { onChange('ocrAllowDownload', e.target.checked); }} />
           <span>
             {isAr
-              ? 'تنزيل وحفظ حزمة OCR لمرة واحدة (~12 MB) في المتصفح (يعمل بدون إنترنت بعد التنزيل)'
-              : 'Allow one-time download & local cache of OCR language pack (~12 MB) — works offline afterward'}
+              ? 'تنزيل وحفظ محرك OCR وحزمة اللغة لمرة واحدة (~12 MB) في الذاكرة المحلية للعمل لاحقاً دون إنترنت'
+              : 'Allow one-time download & local cache of OCR worker, WASM & language pack (~12 MB) for offline use'}
           </span>
         </label>
       </div>
@@ -508,11 +527,14 @@ export function CampusToolPanels({
           docKey={activeDocKey}
           loadPdfBuffer={loadActivePdfBuffer}
           boxes={campus.redactionBoxes}
+          opaqueBoxes={opaqueRedactionPreview}
           onAddBox={(box) => { onChange('redactionBoxes', [...campus.redactionBoxes, box]); }}
         />
         <button type="button" className="btn btn--sm" onClick={() => { onChange('redactionBoxes', [...campus.redactionBoxes, { pageIndex: 0, xRatio: 0.1, yRatio: 0.15, widthRatio: 0.35, heightRatio: 0.06 }]); }}>+ {isAr ? 'إضافة منطقة طمس يدوياً' : 'Add Redaction Region Manually'}</button>
         <RedactionProofView
           boxes={campus.redactionBoxes}
+          opaquePreview={opaqueRedactionPreview}
+          onToggleOpaquePreview={() => { setOpaqueRedactionPreview((v) => !v); }}
           onRemoveBox={(idx) => { onChange('redactionBoxes', campus.redactionBoxes.filter((_, i) => i !== idx)); }}
         />
         <ul className="doc-list">

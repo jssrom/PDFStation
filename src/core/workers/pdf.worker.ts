@@ -362,7 +362,7 @@ async function dispatchOperation(
   if (op.tool === 'redact-by-search') {
     const { executeRedactBySearch } = await import('../engines/teacher/teacherEngine');
     const res = await executeRedactBySearch(op, sourceBuffers, onProgress);
-    return { jobId, tool: op.tool, artifacts: res.artifacts, durationMs: duration() };
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'per-page-qr') {
     const { executePerPageQr } = await import('../engines/teacher/teacherEngine');

@@ -5,6 +5,9 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { SavedBankQuestion, Stage6ToolOperation } from '../../types.teacher';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { parseCsvRows } from '../../utils/csvUtils';
+import { parseGradeReportRows, type GradeCsvPreview, type ParsedGradeRow } from '../../utils/gradeCsvParser';
+import { getSignatureCellBoundsRatio } from '../../utils/signinSheetLayout';
 import {
   containsArabicScript,
   getLocalIsoDate,
@@ -284,8 +287,16 @@ export async function executeQuestionBankExam(
   };
 }
 
+export { parseGradeReportRows, type GradeCsvPreview, type ParsedGradeRow };
+
 export interface GradeDistributionStats {
-  readonly studentCount: number;
+  readonly totalRows: number;
+  readonly studentCount: number; // denominator actually included in statistics
+  readonly scoredCount: number;
+  readonly missingCount: number;
+  readonly invalidCount: number;
+  readonly missingPolicy: 'exclude-missing' | 'count-as-zero';
+  readonly scoreColumnIndex: number;
   readonly averageScore: number;
   readonly averagePercent: number;
   readonly medianScore: number;
@@ -296,49 +307,49 @@ export interface GradeDistributionStats {
   readonly buckets: Readonly<Record<'A' | 'B' | 'C' | 'D' | 'F', number>>;
 }
 
+/**
+ * Computes grade distribution statistics strictly from the mapped score column (F13, F14, F15).
+ */
 export function computeGradeDistributionStats(
   marksCsv: string,
   maxScore: number,
   passThresholdPercent: number,
+  options?: {
+    readonly scoreColumnIndex?: number;
+    readonly missingPolicy?: 'exclude-missing' | 'count-as-zero';
+  },
 ): GradeDistributionStats {
   const safeMax = Math.max(1, maxScore);
-  const lines = marksCsv.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-  const scores: number[] = [];
+  const missingPolicy = options?.missingPolicy ?? 'exclude-missing';
+  const preview = parseGradeReportRows(marksCsv, safeMax, options?.scoreColumnIndex);
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const parts = (lines[i] ?? '').split(/[,;\t]/).map((p) => p.replace(/^"|"$/g, '').trim());
-    // Find the last numeric token (supports "Name,ID,Score" or "Name,Score" or "18/20")
-    for (let k = parts.length - 1; k >= 0; k -= 1) {
-      const cell = parts[k] ?? '';
-      const fracMatch = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(cell);
-      if (fracMatch !== null) {
-        const num = Number.parseFloat(fracMatch[1] ?? '0');
-        const den = Number.parseFloat(fracMatch[2] ?? '1');
-        if (Number.isFinite(num) && den > 0) {
-          scores.push((num / den) * safeMax);
-          break;
-        }
-      }
-      if (/^\d+(?:\.\d+)?$/.test(cell)) {
-        const val = Number.parseFloat(cell);
-        // Skip header row and obvious 6+ digit student IDs if another numeric column doesn't exist
-        if (i === 0 && /^(?:name|student|الاسم)/i.test(parts[0] ?? '')) break;
-        if (val <= safeMax * 1.15) {
-          scores.push(val);
-          break;
-        }
-      }
+  const scores: number[] = [];
+  for (const row of preview.rows) {
+    if (row.status === 'scored' && row.parsedScore !== null) {
+      scores.push(row.parsedScore);
+    } else if (row.status === 'missing' && missingPolicy === 'count-as-zero') {
+      scores.push(0);
     }
   }
 
   if (scores.length === 0) {
-    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No numeric scores found in the CSV. Format: Name,ID,Score');
+    throw new PdfToolboxDomainError(
+      'EMPTY_PAGE_SELECTION',
+      'No valid scores found in the selected score column. Check the column selection or Arabic/Western digits.',
+    );
   }
 
   const sorted = [...scores].sort((a, b) => a - b);
   const sum = scores.reduce((a, b) => a + b, 0);
   const avg = sum / scores.length;
-  const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+
+  // F15: Average the central pair for even-sized classes!
+  const mid = Math.floor(sorted.length / 2);
+  const median =
+    sorted.length % 2 === 1
+      ? (sorted[mid] ?? 0)
+      : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+
   const buckets: Record<'A' | 'B' | 'C' | 'D' | 'F', number> = { A: 0, B: 0, C: 0, D: 0, F: 0 };
   let passCount = 0;
 
@@ -353,7 +364,13 @@ export function computeGradeDistributionStats(
   }
 
   return {
+    totalRows: preview.rows.length,
     studentCount: scores.length,
+    scoredCount: preview.scoredCount,
+    missingCount: preview.missingCount,
+    invalidCount: preview.invalidCount,
+    missingPolicy,
+    scoreColumnIndex: preview.detectedScoreColumnIndex,
     averageScore: Number(avg.toFixed(2)),
     averagePercent: Number(((avg / safeMax) * 100).toFixed(1)),
     medianScore: Number(median.toFixed(2)),
@@ -374,7 +391,10 @@ export async function executeGradeReportPdf(
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly extractedText: string; readonly stats: GradeDistributionStats }> {
   onProgress(20, 'computing-grade-statistics');
-  const stats = computeGradeDistributionStats(op.marksCsvText, op.maxScore, op.passThresholdPercent);
+  const stats = computeGradeDistributionStats(op.marksCsvText, op.maxScore, op.passThresholdPercent, {
+    ...(op.scoreColumnIndex !== undefined ? { scoreColumnIndex: op.scoreColumnIndex } : {}),
+    ...(op.missingPolicy !== undefined ? { missingPolicy: op.missingPolicy } : {}),
+  });
 
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -392,7 +412,7 @@ export async function executeGradeReportPdf(
     font: bold,
     color: rgb(1, 1, 1),
   });
-  page.drawText(`Generated locally: ${getLocalIsoDate()}  •  Students: ${String(stats.studentCount)}  •  Pass Threshold: ${String(op.passThresholdPercent)}%`, {
+  page.drawText(`Generated: ${getLocalIsoDate()}  •  Scored: ${String(stats.studentCount)} (Missing: ${String(stats.missingCount)}, ${stats.missingPolicy === 'count-as-zero' ? 'counted as 0' : 'excluded'})  •  Pass: ${String(op.passThresholdPercent)}%`, {
     x: margin,
     y: height - 68,
     size: 10,
@@ -461,7 +481,7 @@ export async function executeGradeReportPdf(
 
   const saved = await doc.save({ useObjectStreams: true });
   onProgress(100, 'done');
-  const summary = `Average: ${String(stats.averageScore)}/${String(op.maxScore)} (${String(stats.averagePercent)}%) | Pass rate: ${String(stats.passRatePercent)}% | A:${String(stats.buckets.A)} B:${String(stats.buckets.B)} C:${String(stats.buckets.C)} D:${String(stats.buckets.D)} F:${String(stats.buckets.F)}`;
+  const summary = `Average: ${String(stats.averageScore)}/${String(op.maxScore)} (${String(stats.averagePercent)}%) | Median: ${String(stats.medianScore)} | Pass rate: ${String(stats.passRatePercent)}% (${String(stats.passCount)}/${String(stats.studentCount)}) | Missing: ${String(stats.missingCount)} (${stats.missingPolicy}) | Invalid: ${String(stats.invalidCount)} | A:${String(stats.buckets.A)} B:${String(stats.buckets.B)} C:${String(stats.buckets.C)} D:${String(stats.buckets.D)} F:${String(stats.buckets.F)}`;
   return {
     stats,
     extractedText: summary,
@@ -519,29 +539,33 @@ export async function executeAttendanceFromScan(
   const csvRows = ['Name,ID,Status,Ink Score'];
   const mdLines = ['# Detected Attendance Report', ''];
   let presentCount = 0;
-
-  // Signature column occupies left edge in RTL sign-in sheets (0.08..0.28) or right edge in LTR (0.72..0.92)
-  const sigX0 = op.direction === 'rtl' ? 0.09 : 0.72;
-  const sigX1 = op.direction === 'rtl' ? 0.27 : 0.91;
+  let uncertainCount = 0;
 
   try {
     for (let p = 0; p < session.numPages; p += 1) {
       const slice = roster.slice(p * rowsPerPage, (p + 1) * rowsPerPage);
       if (slice.length === 0) break;
       const rendered = session.renderPageRgba(p, 1.5);
-      // Table body starts ~15% from top and rows are ~3.1% of A4 height each (matching signin-sheet-generator)
-      const tableTopRatio = 0.155;
-      const rowHeightRatio = 0.031;
 
       slice.forEach((student, rowIdx) => {
-        const y0 = tableTopRatio + rowIdx * rowHeightRatio + 0.005;
-        const y1 = tableTopRatio + (rowIdx + 1) * rowHeightRatio - 0.005;
-        const inkRatio = measureSignatureBoxInkRatio(rendered.rgba, rendered.width, rendered.height, sigX0, y0, sigX1, y1);
-        const present = inkRatio >= 0.025;
-        if (present) presentCount += 1;
-        const status = present ? 'Present' : 'Absent';
-        csvRows.push([escapeCsvCell(student.name), escapeCsvCell(student.id), status, `${(inkRatio * 100).toFixed(1)}%`].join(','));
-        mdLines.push(`- **${student.name}** (${student.id}): ${present ? '✓ Present' : '× Absent'} (${(inkRatio * 100).toFixed(1)}% ink)`);
+        // F20: Sample exact cell coordinates shared with executeSignInSheetGenerator
+        const bounds = getSignatureCellBoundsRatio(rendered.pageWidthPt, rendered.pageHeightPt, rowIdx, op.direction);
+        const inkRatio = measureSignatureBoxInkRatio(
+          rendered.rgba,
+          rendered.width,
+          rendered.height,
+          bounds.x0,
+          bounds.y0,
+          bounds.x1,
+          bounds.y1,
+        );
+        const status: 'Present' | 'Uncertain' | 'Absent' =
+          inkRatio >= 0.015 ? 'Present' : inkRatio >= 0.004 ? 'Uncertain' : 'Absent';
+        if (status === 'Present') presentCount += 1;
+        else if (status === 'Uncertain') uncertainCount += 1;
+        const icon = status === 'Present' ? '✓ Present' : status === 'Uncertain' ? '⚠ Uncertain (inspect box)' : '× Absent';
+        csvRows.push([escapeCsvCell(student.name), escapeCsvCell(student.id), status, `${(inkRatio * 100).toFixed(2)}%`].join(','));
+        mdLines.push(`- **${student.name}** (${student.id}): ${icon} (${(inkRatio * 100).toFixed(2)}% ink)`);
       });
       onProgress(20 + Math.round(((p + 1) / Math.max(1, session.numPages)) * 75), 'detecting-signatures');
     }
@@ -549,7 +573,12 @@ export async function executeAttendanceFromScan(
     session.destroy();
   }
 
-  mdLines.splice(1, 0, `Present: **${String(presentCount)} / ${String(roster.length)}**`, '');
+  mdLines.splice(
+    1,
+    0,
+    `Present: **${String(presentCount)} / ${String(roster.length)}**${uncertainCount > 0 ? ` · Uncertain (review required): **${String(uncertainCount)}**` : ''}`,
+    '',
+  );
   const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
   onProgress(100, 'done');
   return {
@@ -573,11 +602,11 @@ export async function executeReportCardMerge(
   op: Extract<Stage6ToolOperation, { readonly tool: 'report-card-merge' }>,
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
-  const lines = op.studentsCsvText.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  const parsedRows = parseCsvRows(op.studentsCsvText);
   const records: { readonly name: string; readonly id: string; readonly mark: string; readonly comment: string }[] = [];
 
-  for (let i = 0; i < lines.length; i += 1) {
-    const parts = (lines[i] ?? '').split(/[,;\t]/).map((p) => p.replace(/^"|"$/g, '').trim());
+  for (let i = 0; i < parsedRows.length; i += 1) {
+    const parts = parsedRows[i] ?? [];
     const name = parts[0] ?? '';
     if (i === 0 && /^(?:name|student|الاسم)$/i.test(name)) continue;
     if (name.length > 0) {

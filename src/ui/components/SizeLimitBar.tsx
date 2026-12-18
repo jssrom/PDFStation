@@ -29,7 +29,7 @@ export function SizeLimitBar({ originalBytes, resultBytes, limitBytes }: SizeLim
         <span className={fits ? 'text-safe' : 'text-warn'}>
           {fits
             ? isAr ? `✓ أقل من الحد بـ ${fmtSize(Math.abs(excess))}` : `✓ ${fmtSize(Math.abs(excess))} under limit`
-            : isAr ? `⚠ يتجاوز الحد بـ ${fmtSize(excess)}` : `⚠ ${fmtSize(excess)} over limit`}
+            : isAr ? `⚠ يتجاوز الحد بـ ${fmtSize(excess)} (${excess.toLocaleString('en-US')} B)` : `⚠ ${fmtSize(excess)} (${excess.toLocaleString('en-US')} bytes) over limit`}
         </span>
       </div>
       <div className="size-limit-track" dir="ltr">

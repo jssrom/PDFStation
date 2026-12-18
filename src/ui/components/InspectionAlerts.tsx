@@ -28,6 +28,7 @@ export function InspectionAlerts({
 
   const signedReports = reports.filter((r) => r.hasDigitalSignature);
   const scriptReports = reports.filter((r) => r.hasEmbeddedScripts);
+  const unverifiedByteScriptReports = reports.filter((r) => !r.hasEmbeddedScripts && (r.unverifiedScriptByteTokens?.length ?? 0) > 0);
   const encryptedReports = reports.filter((r) => r.isEncrypted);
   const corruptedReports = reports.filter((r) => r.isCorrupted);
   const largeReports = reports.filter((r) => r.warnings.includes('LARGE_FILE_OPFS_RECOMMENDED'));
@@ -35,6 +36,7 @@ export function InspectionAlerts({
   if (
     signedReports.length === 0 &&
     scriptReports.length === 0 &&
+    unverifiedByteScriptReports.length === 0 &&
     encryptedReports.length === 0 &&
     corruptedReports.length === 0 &&
     largeReports.length === 0
@@ -74,12 +76,36 @@ export function InspectionAlerts({
           <div className="alert-content">
             <strong>
               {dict.warnings.embeddedScriptsTitle} (
-              {scriptReports.map((r) => `${r.fileName}: ${r.detectedScriptTokens.join(', ')}`).join(' | ')})
+              {scriptReports
+                .map((r) => {
+                  const objs = r.confirmedScriptObjects?.slice(0, 3).join(', ');
+                  return `${r.fileName}: ${r.detectedScriptTokens.join(', ')}${objs !== undefined && objs.length > 0 ? ` [${objs}]` : ''}`;
+                })
+                .join(' | ')})
             </strong>
             <p className="alert-body">{dict.warnings.embeddedScriptsBody}</p>
           </div>
           <button type="button" className="btn btn--sm" onClick={onJumpToFlatten}>
             {isAr ? 'فتح أداة التعقيم' : 'Open Sanitize'}
+          </button>
+        </div>
+      )}
+
+      {unverifiedByteScriptReports.length > 0 && (
+        <div className="alert-banner alert-banner--info" role="status">
+          <div className="alert-content">
+            <strong>
+              {isAr ? 'ملاحظة فحص بايتات غير مؤكدة (بدون مفاتيح سكربت في بنية PDF):' : 'Unverified raw byte token notice (no standalone script action found in parsed objects):'}{' '}
+              {unverifiedByteScriptReports.map((r) => `${r.fileName} (${(r.unverifiedScriptByteTokens ?? []).join(', ')})`).join(' | ')}
+            </strong>
+            <p className="alert-body">
+              {isAr
+                ? 'قد تظهر هذه الأنماط داخل بيانات ثنائية مضغوطة ولا تثبت وجود سكربت نشط ولا تُعد شهادة أمان — يمكنك استخدام التعقيم إذا رغبت.'
+                : 'These byte patterns can appear inside compressed streams and do not confirm an active script (nor certify the file safe). Use Sanitize if you want a flattened copy.'}
+            </p>
+          </div>
+          <button type="button" className="btn btn--sm" onClick={onJumpToFlatten}>
+            {isAr ? 'أداة التعقيم' : 'Sanitize'}
           </button>
         </div>
       )}

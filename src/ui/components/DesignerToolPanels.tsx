@@ -70,6 +70,7 @@ export interface DesignerToolPanelsProps {
   readonly onRemovePortfolioImage?: (id: string) => void;
   readonly activeDocKey?: string | null;
   readonly loadActivePdfBuffer?: () => Promise<ArrayBuffer | null>;
+  readonly activePageGeometryMm?: { readonly widthMm: number; readonly heightMm: number; readonly rotation: 0 | 90 | 180 | 270; readonly mixedSizes: boolean } | null;
 }
 
 export function DesignerToolPanels({
@@ -82,6 +83,7 @@ export function DesignerToolPanels({
   onRemovePortfolioImage,
   activeDocKey = null,
   loadActivePdfBuffer,
+  activePageGeometryMm = null,
 }: DesignerToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -89,7 +91,20 @@ export function DesignerToolPanels({
   if (activeTool === 'bleed-crop-marks') {
     return (
       <div className="tool-panel">
-        <PrintSheetDiagram widthMm={210} heightMm={297} bleedMm={designer.bleedMm} label={isAr ? 'مخطط القص والتجاوز (A4 مثال)' : 'Trim & Bleed preview (A4 scale)'} />
+        <PrintSheetDiagram
+          widthMm={activePageGeometryMm?.widthMm ?? 210}
+          heightMm={activePageGeometryMm?.heightMm ?? 297}
+          bleedMm={designer.bleedMm}
+          label={
+            activePageGeometryMm !== null
+              ? isAr
+                ? `مقاس القص الفعلي: ${String(activePageGeometryMm.widthMm)} × ${String(activePageGeometryMm.heightMm)} مم${activePageGeometryMm.rotation !== 0 ? ` (تدوير ${String(activePageGeometryMm.rotation)}°)` : ''}${activePageGeometryMm.mixedSizes ? ' — مقاسات مختلطة!' : ''}`
+                : `Actual TrimBox: ${String(activePageGeometryMm.widthMm)} × ${String(activePageGeometryMm.heightMm)} mm${activePageGeometryMm.rotation !== 0 ? ` (${String(activePageGeometryMm.rotation)}° rotated)` : ''}${activePageGeometryMm.mixedSizes ? ' — mixed page sizes!' : ''}`
+              : isAr
+                ? 'مخطط القص والتجاوز (A4 افتراضي قبل رفع ملف)'
+                : 'Trim & Bleed preview (default A4 until PDF loaded)'
+          }
+        />
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'هامش التجاوز للطباعة (مم)' : 'Bleed Margin (mm)'} <GlossaryTerm term="bleed" /></span>

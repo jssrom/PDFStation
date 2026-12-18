@@ -149,6 +149,8 @@ export interface ToolPanelProps {
   readonly isDesktopRuntime: boolean;
   readonly activeDocSizeBytes: number;
   readonly activeDocPageCount: number;
+  readonly workspaceResetCount?: number;
+  readonly activePageGeometryMm?: { readonly widthMm: number; readonly heightMm: number; readonly rotation: 0 | 90 | 180 | 270; readonly mixedSizes: boolean } | null;
 }
 
 const DESIGNER_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -319,6 +321,7 @@ export function ToolPanel(props: ToolPanelProps) {
           {...(props.onRemovePortfolioImage !== undefined ? { onRemovePortfolioImage: props.onRemovePortfolioImage } : {})}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
+          activePageGeometryMm={props.activePageGeometryMm ?? null}
         />
       );
     }
@@ -326,6 +329,7 @@ export function ToolPanel(props: ToolPanelProps) {
     if (STAGE6_TOOLS.has(activeTool)) {
       return (
         <TeacherToolPanels
+          key={`teacher-${String(props.workspaceResetCount ?? 0)}`}
           activeTool={activeTool}
           stage6={props.stage6}
           onChange={props.onStage6Change}

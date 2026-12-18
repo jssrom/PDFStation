@@ -96,8 +96,8 @@ async function buildDocumentFromPageRefs(
   const docPageOffsetMap = new Map<DocumentId, Map<number, number>>();
   const docOrderForOutline: DocumentId[] = [];
   const seenDocsForOutline = new Set<DocumentId>();
-  const collectedFieldRefs: PDFRef[] = [];
-  const seenFieldRefTags = new Set<string>();
+  const assembledOwners: { readonly page: ReturnType<PDFDocument['getPage']>; readonly ownerTag: string }[] = [];
+  const ownerIndexByDoc = new Map<DocumentId, string>();
 
   for (let i = 0; i < pages.length; i += 1) {
     const ref = pages[i];
@@ -129,24 +129,12 @@ async function buildDocumentFromPageRefs(
       copiedPage.setRotation(degrees((currentAngle + ref.rotation) % 360));
     }
 
-    const annots = copiedPage.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
-    if (annots !== undefined) {
-      for (let aIdx = 0; aIdx < annots.size(); aIdx += 1) {
-        const annotRef = annots.get(aIdx);
-        if (!(annotRef instanceof PDFRef)) continue;
-        const annotDict = outputDoc.context.lookupMaybe(annotRef, PDFDict);
-        if (annotDict === undefined) continue;
-        if (annotDict.get(PDFName.of('Subtype')) !== PDFName.of('Widget')) continue;
-        const parentRef = annotDict.get(PDFName.of('Parent'));
-        const fieldRef = parentRef instanceof PDFRef ? parentRef : annotRef;
-        const tag = fieldRef.toString();
-        if (!seenFieldRefTags.has(tag)) {
-          seenFieldRefTags.add(tag);
-          collectedFieldRefs.push(fieldRef);
-        }
-      }
+    let ownerTag = ownerIndexByDoc.get(ref.documentId);
+    if (ownerTag === undefined) {
+      ownerTag = `doc${String(ownerIndexByDoc.size + 1)}`;
+      ownerIndexByDoc.set(ref.documentId, ownerTag);
     }
-
+    assembledOwners.push({ page: copiedPage, ownerTag });
     outputDoc.addPage(copiedPage);
     onProgress(70 + Math.round(((i + 1) / pages.length) * 20), 'assembling-pages');
   }
@@ -174,12 +162,7 @@ async function buildDocumentFromPageRefs(
     if (outlineEntries.length > 0) attachRootOutlines(outputDoc, outlineEntries);
   }
 
-  if (collectedFieldRefs.length > 0) {
-    const fieldsArr = PDFArray.withContext(outputDoc.context);
-    for (const fRef of collectedFieldRefs) fieldsArr.push(fRef);
-    const acroFormDict = outputDoc.context.obj({ Fields: fieldsArr, NeedAppearances: PDFBool.True });
-    outputDoc.catalog.set(PDFName.of('AcroForm'), outputDoc.context.register(acroFormDict));
-  }
+  rebuildAcroFormForPages(outputDoc, assembledOwners, ownerIndexByDoc.size > 1);
 
   onProgress(95, 'saving-pdf');
   const savedBytes = await outputDoc.save({ useObjectStreams: true });
@@ -193,6 +176,95 @@ async function buildDocumentFromPageRefs(
       buffer: toArrayBuffer(savedBytes),
     },
   ];
+}
+
+
+function decodeFieldTitle(obj: unknown): string | null {
+  if (obj instanceof PDFString || obj instanceof PDFHexString) {
+    const t = obj.decodeText().trim();
+    return t.length > 0 ? t : null;
+  }
+  return null;
+}
+
+/**
+ * F26 & F27: Rebuilds /AcroForm /Fields for any assembled or split PDF so retained Widget
+ * annotations stay properly registered, and namespaces colliding field names across
+ * distinct merged source documents (e.g., doc1__StudentID, doc2__StudentID).
+ */
+function rebuildAcroFormForPages(
+  outputDoc: PDFDocument,
+  pageDocOwners: readonly { readonly page: ReturnType<PDFDocument['getPage']>; readonly ownerTag: string }[],
+  namespaceCollisions: boolean,
+): void {
+  const seenFieldRefTags = new Set<string>();
+  const collectedEntries: { readonly fieldRef: PDFRef; readonly fieldDict: PDFDict; readonly ownerTag: string; readonly rawName: string | null }[] = [];
+
+  for (const { page, ownerTag } of pageDocOwners) {
+    const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (annots === undefined) continue;
+    for (let aIdx = 0; aIdx < annots.size(); aIdx += 1) {
+      const annotRef = annots.get(aIdx);
+      if (!(annotRef instanceof PDFRef)) continue;
+      const annotDict = outputDoc.context.lookupMaybe(annotRef, PDFDict);
+      if (annotDict === undefined) continue;
+      if (annotDict.get(PDFName.of('Subtype')) !== PDFName.of('Widget')) continue;
+
+      const parentRef = annotDict.get(PDFName.of('Parent'));
+      const fieldRef = parentRef instanceof PDFRef ? parentRef : annotRef;
+      const fieldDict = outputDoc.context.lookupMaybe(fieldRef, PDFDict) ?? annotDict;
+      const tag = fieldRef.toString();
+      if (!seenFieldRefTags.has(tag)) {
+        seenFieldRefTags.add(tag);
+        collectedEntries.push({
+          fieldRef,
+          fieldDict,
+          ownerTag,
+          rawName: decodeFieldTitle(fieldDict.get(PDFName.of('T'))),
+        });
+      }
+    }
+  }
+
+  if (collectedEntries.length === 0) return;
+
+  if (namespaceCollisions) {
+    const ownersByName = new Map<string, Set<string>>();
+    for (const entry of collectedEntries) {
+      if (entry.rawName === null) continue;
+      const set = ownersByName.get(entry.rawName) ?? new Set<string>();
+      set.add(entry.ownerTag);
+      ownersByName.set(entry.rawName, set);
+    }
+
+    const usedNames = new Set<string>();
+    for (const entry of collectedEntries) {
+      if (entry.rawName === null) continue;
+      const owners = ownersByName.get(entry.rawName);
+      if (owners !== undefined && owners.size > 1) {
+        let nextName = `${entry.ownerTag}__${entry.rawName}`;
+        let suffix = 2;
+        while (usedNames.has(nextName)) {
+          nextName = `${entry.ownerTag}__${entry.rawName}_${String(suffix)}`;
+          suffix += 1;
+        }
+        usedNames.add(nextName);
+        entry.fieldDict.set(PDFName.of('T'), PDFString.of(nextName));
+      } else {
+        usedNames.add(entry.rawName);
+      }
+    }
+  }
+
+  const fieldsArr = PDFArray.withContext(outputDoc.context);
+  for (const entry of collectedEntries) {
+    fieldsArr.push(entry.fieldRef);
+  }
+  const acroFormDict = outputDoc.context.obj({
+    Fields: fieldsArr,
+    NeedAppearances: PDFBool.True,
+  });
+  outputDoc.catalog.set(PDFName.of('AcroForm'), outputDoc.context.register(acroFormDict));
 }
 
 async function executeSplit(
@@ -215,6 +287,11 @@ async function executeSplit(
     for (const page of copiedPages) {
       partDoc.addPage(page);
     }
+    rebuildAcroFormForPages(
+      partDoc,
+      copiedPages.map((page) => ({ page, ownerTag: 'doc1' })),
+      false,
+    );
 
     const partBytes = await partDoc.save({ useObjectStreams: true });
     const partNumber = String(i + 1).padStart(3, '0');

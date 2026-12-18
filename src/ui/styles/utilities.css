@@ -849,4 +849,86 @@
     background: var(--surface-canvas); border: 1px solid var(--border-subtle);
     font-size: 0.8rem; color: var(--text-secondary);
   }
+
+  /* R55, R56, R63: Compact 2-row mobile header (target 112-128px), primary file action above fold, hide desktop shortcuts on touch */
+  .header-desktop-only { display: inline-flex; }
+  .header-search-btn { min-inline-size: 0; }
+
+  @media (hover: none) and (pointer: coarse) {
+    .kbd-hint,
+    .header-shortcuts-btn {
+      display: none !important;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .app-shell {
+      padding-block-start: max(0.5rem, env(safe-area-inset-top));
+      padding-inline: 0.75rem;
+    }
+    .app-header {
+      padding-block: 0.35rem 0.5rem;
+      gap: 0.45rem;
+    }
+    .brand-title {
+      font-size: 1.15rem;
+    }
+    .header-desktop-only,
+    .header-shortcuts-btn {
+      display: none;
+    }
+    .header-controls {
+      flex: 1 1 auto;
+      justify-content: flex-end;
+      gap: 0.35rem;
+    }
+    .header-search-btn {
+      order: 10;
+      flex: 1 0 100%;
+      justify-content: flex-start;
+      min-block-size: 42px;
+      background: var(--surface-card);
+      border-color: var(--border-subtle);
+      color: var(--text-secondary);
+    }
+    .quick-file-hero {
+      padding: 0.75rem;
+      margin-block-start: 0.45rem;
+      flex-direction: column;
+      align-items: stretch;
+      text-align: center;
+    }
+    .quick-file-hero-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+      inline-size: 100%;
+    }
+    .quick-file-hero-actions .btn--primary {
+      min-block-size: 48px;
+      font-size: 1.02rem;
+      justify-content: center;
+    }
+  }
+
+  .welcome-role-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-block-start: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-card);
+    border: 1px solid var(--border-subtle);
+    font-size: var(--text-sm);
+  }
+  .upload-rule-box {
+    margin-block-end: 0.65rem;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-canvas);
+    border: 1px solid var(--border-subtle);
+  }
 }

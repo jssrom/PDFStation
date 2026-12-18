@@ -1,3 +1,4 @@
+import { zlibSync } from 'fflate';
 import { PdfToolboxDomainError } from '../../errors';
 import { clampCanvasDimensions } from '../../utils/securityUtils';
 import { loadMuPdfWasm, type MuPdfDocument, type MuPdfWasmRuntime } from '../wasm/wasmLoader';
@@ -193,6 +194,71 @@ export async function openMuPdfRasterSession(bytes: Uint8Array): Promise<MuPdfRa
   };
 }
 
+const PNG_CRC32_TABLE = (() => {
+  const tbl = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    tbl[n] = c >>> 0;
+  }
+  return tbl;
+})();
+
+function pngCrc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    c = (PNG_CRC32_TABLE[(c ^ (bytes[i] ?? 0)) & 0xff] ?? 0) ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makePngChunk(type4: string, data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(12 + data.length);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length, false);
+  for (let i = 0; i < 4; i += 1) out[4 + i] = type4.charCodeAt(i);
+  out.set(data, 8);
+  view.setUint32(8 + data.length, pngCrc32(out.subarray(4, 8 + data.length)), false);
+  return out;
+}
+
+/**
+ * Pure-JS RGBA -> PNG encoder fallback using fflate zlibSync so true pixel redaction
+ * works identically in Node/Vitest and headless runtimes without OffscreenCanvas.
+ */
+function encodeRgbaToPngPure(rgba: Uint8ClampedArray, width: number, height: number): Uint8Array {
+  const stride = width * 4;
+  const raw = new Uint8Array(height * (stride + 1));
+  for (let y = 0; y < height; y += 1) {
+    raw[y * (stride + 1)] = 0; // Filter type 0 (None)
+    raw.set(rgba.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  }
+  const ihdr = new Uint8Array(13);
+  const iv = new DataView(ihdr.buffer);
+  iv.setUint32(0, width, false);
+  iv.setUint32(4, height, false);
+  ihdr[8] = 8; // 8-bit depth
+  ihdr[9] = 6; // RGBA color type
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const cIhdr = makePngChunk('IHDR', ihdr);
+  const cIdat = makePngChunk('IDAT', zlibSync(raw, { level: 3 }));
+  const cIend = makePngChunk('IEND', new Uint8Array(0));
+
+  const png = new Uint8Array(sig.length + cIhdr.length + cIdat.length + cIend.length);
+  let offset = 0;
+  for (const part of [sig, cIhdr, cIdat, cIend]) {
+    png.set(part, offset);
+    offset += part.length;
+  }
+  return png;
+}
+
 export async function encodeRgbaBuffer(
   rgba: Uint8ClampedArray,
   width: number,
@@ -201,6 +267,9 @@ export async function encodeRgbaBuffer(
   quality = 0.86,
 ): Promise<Uint8Array> {
   if (typeof OffscreenCanvas === 'undefined') {
+    if (format === 'image/png') {
+      return encodeRgbaToPngPure(rgba, width, height);
+    }
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'OffscreenCanvas unavailable.');
   }
   const canvas = new OffscreenCanvas(width, height);

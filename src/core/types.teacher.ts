@@ -141,6 +141,7 @@ export type Stage6ToolOperation =
       readonly codePrefix: string;
       readonly maskTopRatio: number; // 0..0.4 from top of page 1
       readonly maskHeightRatio: number; // 0.04..0.2
+      readonly rotatedPageStrategy?: 'require-review' | 'dual-edge'; // F01: halt or mask rotated name edges
       readonly outputZipName: string;
     }
   // Teacher Expansion 5: Practice Paper Generator (Arabic handwriting, squared maths, mm graph in A4/A3)
@@ -183,6 +184,8 @@ export type Stage6ToolOperation =
       readonly courseTitle: string;
       readonly passThresholdPercent: number;
       readonly maxScore: number;
+      readonly scoreColumnIndex?: number; // F13: explicit 0-based score column override
+      readonly missingPolicy?: 'exclude-missing' | 'count-as-zero'; // F14: explicit missing/absent policy
       readonly outputFileName: string;
     }
   // Stage 6 Teacher 4: Attendance from Scanned Sign-In Sheets (ink density detection per signature row)
@@ -245,6 +248,7 @@ export type Stage6ToolOperation =
       readonly fileNamesById: Readonly<Record<DocumentId, string>>;
       readonly mappingCsvText: string; // Code,Original Student Name/File
       readonly feedbackNote: string;
+      readonly excludedCodes?: readonly string[]; // F06: deliberately excluded unmatched codes
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputZipName: string;
     }

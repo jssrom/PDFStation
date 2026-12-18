@@ -59,6 +59,8 @@ import { loadPersonalProfile, savePersonalProfile, type SavedPersonalProfile } f
 import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
 import { buildCleanOutputName, containsArabicScript, getLocalIsoDate, sanitizeFileName } from '@core/utils/securityUtils';
 import { CONFIRM_BEFORE_RUN_TOOLS, getFailureRecoveryActions } from '@core/utils/toolLimitsAndRecovery';
+import { computeFeedbackApprovalKey, parseFeedbackMappingCsv } from '@core/utils/feedbackMapping';
+import { resolveToolFromQueryString } from '@core/utils/toolDeepLink';
 import { getDestructiveCostPreview } from '@core/utils/uxIntelligence';
 import { buildPrivateProblemReportUrl } from '@core/utils/issueReportUrl';
 import {
@@ -124,7 +126,7 @@ interface LoadedDocument {
   readonly memoryBuffer?: ArrayBuffer;
 }
 
-const APP_VERSION = '5.0.0';
+const APP_VERSION = '5.1.0';
 const GENERATOR_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isGenerator === true).map((t) => t.id));
 const READ_ONLY_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isReadOnly === true).map((t) => t.id));
 const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isMultiDoc === true).map((t) => t.id));
@@ -148,7 +150,7 @@ export function App() {
   const [accentId, setAccentId] = useState<AccentPresetId>(loadAccentPreset);
   const [guardState, setGuardState] = useState<OfflineGuardState>(() => offlineGuard.getState());
   const [prefs, setPrefs] = useState<UserPreferences>(loadUserPreferences);
-  const [activeTool, setActiveTool] = useState<ActiveWorkspaceTool>('merge');
+  const [activeTool, setActiveTool] = useState<ActiveWorkspaceTool>(() => (typeof window !== 'undefined' ? resolveToolFromQueryString(window.location.search, 'merge') : 'merge'));
   const [audienceFilter, setAudienceFilter] = useState<ToolAudienceFilter>('all');
 
   const [docs, setDocs] = useState<readonly LoadedDocument[]>([]);
@@ -158,10 +160,22 @@ export function App() {
   );
 
   useEffect(() => {
-    void migrateLegacySessionBackupOnce(prefs.enableSessionBackup).then(() => {
-      if (!prefs.enableSessionBackup) setRecoverableSession([]);
-    });
+    const keepIds = prefs.enableSessionBackup ? new Set(loadRecoverableSession().map((m) => m.id)) : new Set<DocumentId>();
+    void migrateLegacySessionBackupOnce(prefs.enableSessionBackup)
+      .then(() => documentStore.purgeAbandonedTempSessions(keepIds))
+      .then(() => {
+        if (!prefs.enableSessionBackup) setRecoverableSession([]);
+      });
   }, [prefs.enableSessionBackup]);
+
+  useEffect(() => {
+    const onPopState = (): void => {
+      const next = resolveToolFromQueryString(window.location.search, 'merge');
+      setActiveTool(next);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => { window.removeEventListener('popstate', onPopState); };
+  }, []);
   const pagesHistory = useUndoRedo<readonly PageReference[]>([]);
   const workspacePages = pagesHistory.value;
 
@@ -281,6 +295,7 @@ export function App() {
   });
   const [stage5, setStage5] = useState<Stage5OptionsState>(INITIAL_STAGE5);
   const [stage6, setStage6] = useState<Stage6OptionsState>(INITIAL_STAGE6);
+  const [workspaceResetCount, setWorkspaceResetCount] = useState(0);
   const [designer, setDesigner] = useState<DesignerOptionsState>(INITIAL_DESIGNER);
 
   useEffect(() => {
@@ -390,6 +405,7 @@ export function App() {
         const root = document.documentElement.style;
         root.setProperty('--accent-primary', resolved === 'dark' ? preset.darkPrimary : preset.lightPrimary);
         root.setProperty('--accent-strong', resolved === 'dark' ? preset.darkStrong : preset.lightStrong);
+        root.setProperty('--accent-on-primary', resolved === 'dark' ? (preset.darkOnPrimary ?? '#09201e') : (preset.lightOnPrimary ?? '#ffffff'));
         root.setProperty('--accent-focus', resolved === 'dark' ? preset.darkPrimary : preset.lightStrong);
       }
       saveAccentPreset(accentId);
@@ -817,10 +833,25 @@ export function App() {
       signInRoster: '',
       roomRosterCsv: '',
       gradeMarks: [],
+      gradeStudentLabel: '',
+      gradeStudentIdForRoster: '',
+      gradeRosterCsv: '',
+      gradeRubricRows: [],
       gradeReportCsv: '',
+      gradeReportScoreCol: null,
+      gradeReportMissingPolicy: 'exclude-missing',
       attendScanRoster: '',
       reportCardCsv: '',
+      omrAnswerKeyText: '',
+      modMarkerACsv: '',
+      modMarkerBCsv: '',
+      feedbackMappingCsv: '',
+      feedbackNote: '',
+      feedbackHandoffConfirmed: false,
+      feedbackApprovalKey: '',
+      feedbackExcludedCodes: [],
     }));
+    setWorkspaceResetCount((c) => c + 1);
     setEveryday((prev) => ({ ...prev, fillItems: [], typoPatches: [] }));
   }, [clearSensitivePasswords, pagesHistory, thumbnailCache, thumbnailRenderer]);
 
@@ -1299,7 +1330,7 @@ export function App() {
         case 'compress-target-size':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
-          operation = { tool: 'compress-target-size', documentId: primaryDoc.id, targetMaxBytes: Math.round(campus.targetSizeMb * 1_000_000 * 0.97), stripMetadata: campus.targetStripMetadata, outputFileName: `under-${String(campus.targetSizeMb)}mb-${primaryDoc.report.fileName}` };
+          operation = { tool: 'compress-target-size', documentId: primaryDoc.id, targetMaxBytes: Math.round(campus.targetSizeMb * 1_000_000), stripMetadata: campus.targetStripMetadata, outputFileName: `under-${String(campus.targetSizeMb)}mb-${primaryDoc.report.fileName}` };
           break;
         case 'edit-bookmarks':
           if (primaryDoc === null) return;
@@ -1601,6 +1632,7 @@ export function App() {
             codePrefix: stage6.anonCodePrefix,
             maskTopRatio: stage6.anonMaskTopRatio,
             maskHeightRatio: stage6.anonMaskHeightRatio,
+            rotatedPageStrategy: stage6.anonRotatedStrategy,
             outputZipName: 'anonymous-marking-pack.zip',
           };
           break;
@@ -1762,6 +1794,8 @@ export function App() {
             courseTitle: stage6.gradeReportCourse,
             passThresholdPercent: stage6.gradeReportPassPct,
             maxScore: stage6.gradeReportMaxScore,
+            ...(stage6.gradeReportScoreCol !== null ? { scoreColumnIndex: stage6.gradeReportScoreCol } : {}),
+            missingPolicy: stage6.gradeReportMissingPolicy,
             outputFileName: 'department-grade-report.pdf',
           };
           break;
@@ -1813,6 +1847,20 @@ export function App() {
           break;
         case 'private-feedback-return': {
           if (docs.length === 0) return;
+          const currentKey = computeFeedbackApprovalKey(
+            docs.map((d) => ({ id: d.id, fileName: d.report.fileName })),
+            stage6.feedbackMappingCsv,
+            stage6.feedbackExcludedCodes,
+            stage6.feedbackNote,
+          );
+          if (!stage6.feedbackHandoffConfirmed || stage6.feedbackApprovalKey !== currentKey) {
+            setErrorMsg(
+              isAr
+                ? 'يرجى تأكيد مطابقة المستلمين بعد آخر تعديل قبل تصدير التغذية الراجعة.'
+                : 'Please re-confirm recipient matches after your latest edit before exporting feedback.',
+            );
+            return;
+          }
           const ids = docs.map((d) => d.id);
           await loadNeeded(ids);
           const names = {} as Record<DocumentId, string>;
@@ -1823,6 +1871,7 @@ export function App() {
             fileNamesById: names,
             mappingCsvText: stage6.feedbackMappingCsv,
             feedbackNote: stage6.feedbackNote,
+            excludedCodes: stage6.feedbackExcludedCodes,
             ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
             outputZipName: 'student-private-feedback.zip',
           };
@@ -2200,7 +2249,21 @@ export function App() {
     if (activeTool === 'report-card-merge') return stage6.reportCardCsv.trim().length > 0;
     if (activeTool === 'ministry-plan-template') return stage6.ministryRows.length > 0;
     if (activeTool === 'moderate-rubric-grading') return stage6.modMarkerACsv.trim().length > 0 && stage6.modMarkerBCsv.trim().length > 0;
-    if (activeTool === 'private-feedback-return') return docs.length > 0 && stage6.feedbackHandoffConfirmed;
+    if (activeTool === 'private-feedback-return') {
+      if (docs.length === 0 || !stage6.feedbackHandoffConfirmed) return false;
+      const metaList = docs.map((d) => ({ id: d.id, fileName: d.report.fileName }));
+      const expectedKey = computeFeedbackApprovalKey(metaList, stage6.feedbackMappingCsv, stage6.feedbackExcludedCodes, stage6.feedbackNote);
+      if (expectedKey.length === 0 || stage6.feedbackApprovalKey !== expectedKey) return false;
+      const parsed = parseFeedbackMappingCsv(stage6.feedbackMappingCsv);
+      if (parsed.duplicateCodes.length > 0) return false;
+      const excl = new Set(stage6.feedbackExcludedCodes.map((c) => c.trim().toUpperCase()));
+      const hasUnmatched = metaList.some((d) => {
+        const code = d.fileName.replace(/\.pdf$/i, '').trim().toUpperCase();
+        return !parsed.codeToRecipient.has(code) && !excl.has(code);
+      });
+      const matchedAny = metaList.some((d) => parsed.codeToRecipient.has(d.fileName.replace(/\.pdf$/i, '').trim().toUpperCase()));
+      return !hasUnmatched && matchedAny;
+    }
     if (activeTool === 'accessible-exam-variants') return stage6.qbSelectedQuestions.length > 0 && stage6.accessibleVariants.length > 0;
     if (activeTool === 'portfolio-builder') return portfolioImages.length > 0 || docs.length > 0;
     if (activeTool === 'redact-by-search') return docs.length > 0 && stage6.redactSearchPatterns.trim().length > 0;
@@ -2214,7 +2277,7 @@ export function App() {
     if (activeTool === 'office-to-pdf') return officeFile !== null;
     if (activeTool === 'passport-photo-sheet') return passportPhoto !== null;
     if (activeTool === 'letter-templates') return true;
-    if (activeTool === 'photo-to-text') return photoForOcr !== null && everyday.photoOcrAllowDownload;
+    if (activeTool === 'photo-to-text') return photoForOcr !== null;
     if (activeTool === 'pdf-attachments') return docs.length > 0 && (everyday.attachmentsMode === 'extract' || attachmentUploads.length > 0);
     if (activeTool === 'application-packet') return everyday.packetSlots.some((s) => s.assignedDocId !== null);
     if (activeTool === 'rescue-phone-photo') return rescuedPhoto !== null;
@@ -2232,8 +2295,10 @@ export function App() {
   const primaryActionLabel = useMemo(() => {
     if (activeJobId !== null) return isAr ? 'جارٍ التنفيذ...' : 'Processing...';
     const baseName = toolLabelById.get(activeTool) ?? dict.actions.process;
-    if (activeTool === 'merge' && docs.length > 1) {
-      return isAr ? `دمج ${String(docs.length)} ملفات` : `Merge ${String(docs.length)} PDFs`;
+    if (activeTool === 'merge' && docs.length > 0) {
+      return isAr
+        ? `دمج ${String(workspacePages.length)} صفحة من ${String(docs.length)} ملفات`
+        : `Merge ${String(workspacePages.length)} page(s) from ${String(docs.length)} file(s)`;
     }
     if (activeTool === 'browser-batch' && docs.length > 0) {
       return isAr ? `معالجة ${String(docs.length)} ملفات (ZIP)` : `Process ${String(docs.length)} PDFs (ZIP)`;
@@ -2241,8 +2306,12 @@ export function App() {
     if (activeTool === 'images-to-pdf' && images.length > 0) {
       return isAr ? `تحويل ${String(images.length)} صور إلى PDF` : `Convert ${String(images.length)} Image(s) to PDF`;
     }
+    if (targetDoc !== null && !GENERATOR_TOOLS.has(activeTool) && !MULTI_DOC_TOOLS.has(activeTool)) {
+      const shortFile = truncateFilenamePreserveExt(targetDoc.report.fileName, 24);
+      return `${baseName}: ${shortFile}`;
+    }
     return baseName;
-  }, [activeJobId, activeTool, dict.actions.process, docs.length, images.length, isAr, toolLabelById]);
+  }, [activeJobId, activeTool, dict.actions.process, docs.length, images.length, isAr, targetDoc, toolLabelById, workspacePages.length]);
 
   const disabledReason = useMemo(() => {
     if (canRunPrimaryAction || activeJobId !== null) return null;
@@ -2315,7 +2384,9 @@ export function App() {
         </div>
 
         <div className="header-controls">
-          <PrivacyBadge guardState={guardState} capabilities={capabilities} />
+          <span className="header-desktop-only">
+            <PrivacyBadge guardState={guardState} capabilities={capabilities} />
+          </span>
           {autoClearRemainingSec !== null && (
             <span className="badge-pill size-check-fail" title={isAr ? 'مؤقت المسح التلقائي للنسخة المحلية على جهاز مشترك' : 'Local shared-computer auto-clear timer'}>
               ⏱ {String(Math.floor(autoClearRemainingSec / 60))}:{String(autoClearRemainingSec % 60).padStart(2, '0')}
@@ -2323,7 +2394,7 @@ export function App() {
           )}
           <button
             type="button"
-            className="btn"
+            className="btn header-desktop-only"
             onClick={() => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); }}
           >
             <Icon name={prefs.uiMode === 'simple' ? 'sliders' : 'sparkles'} size={16} />
@@ -2331,20 +2402,20 @@ export function App() {
           </button>
           <button
             type="button"
-            className="btn"
-            aria-label={isAr ? 'بحث سريع' : 'Quick Search'}
+            className="btn header-search-btn"
+            aria-label={isAr ? 'بحث عن أداة أو مهمة' : 'Search for a tool or task'}
             onClick={() => { setPaletteOpen(true); }}
           >
             <Icon name="search" size={16} />
-            <span>{isAr ? 'بحث' : 'Search'}</span>
+            <span>{isAr ? 'بحث عن أداة أو مهمة' : 'Search tools or tasks'}</span>
             {getCommandShortcutHint() !== '' && <kbd className="kbd-hint">{getCommandShortcutHint()}</kbd>}
           </button>
-          <button type="button" className="btn" onClick={toggleLocale} aria-label={isAr ? 'تبديل اللغة' : 'Switch language'}>
+          <button type="button" className="btn btn--sm" onClick={toggleLocale} aria-label={isAr ? 'تبديل اللغة' : 'Switch language'}>
             {dict.app.switchLanguage}
           </button>
           <button
             type="button"
-            className="icon-btn icon-btn--lg"
+            className="icon-btn icon-btn--lg header-shortcuts-btn"
             aria-label={isAr ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}
             title="?"
             onClick={() => { setShortcutsOpen(true); }}
@@ -2370,7 +2441,7 @@ export function App() {
             >
               <Icon name="settings" size={18} />
               {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
-                <span className="menu-dot" aria-label={isAr ? 'تحديث جديد في 5.0' : 'New in 5.0'} />
+                <span className="menu-dot" aria-label={isAr ? 'تحديث جديد في 5.1' : 'New in 5.1'} />
               )}
             </button>
             {headerMenuOpen && (
@@ -2379,7 +2450,7 @@ export function App() {
                 {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
                   <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
                     <span style={{ fontSize: '0.82rem' }}>
-                      {isAr ? 'الجديد في 5.0: 131 أداة محلية تشمل قارئ OMR، تعبئة AcroForm، تصحيح منظور الصور، واستوديو المطبعة الكامل.' : 'New in 5.0: 131 local tools including OMR reader, real AcroForm filling, 4-corner photo rescue & Pro Prepress Studio.'}
+                      {isAr ? 'الجديد في 5.1: تحصين كامل لأدوات التدريس والدرجات (OMR بمحاذاة فوريّة، تصحيح مجهول آمن)، بحث وطمس عربي متطور، OCR حقيقي دون اتصال، وتصميم هاتف أسرع.' : 'New in 5.1: Hardened blind marking & fiducial-aligned OMR, Arabic-aware search redaction, true offline OCR cache, and a faster mobile-first workspace.'}
                     </span>
                     <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
                       {isAr ? 'تم' : 'OK'}
@@ -2530,6 +2601,23 @@ export function App() {
         </div>
       )}
 
+      {!hideDropzone && docs.length === 0 && (
+        <div className="quick-file-hero" role="region" aria-label={isAr ? 'بدء سريع باختيار ملف' : 'Quick file start'}>
+          <div className="quick-file-hero-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn--primary" onClick={() => { fileInputRef.current?.click(); }}>
+              <Icon name="file" size={18} />
+              <span>{isAr ? 'افتح ملفاً' : 'Open a file'}</span>
+            </button>
+            <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
+              <span>{loadingSample ? '...' : isAr ? 'جرّب ملفاً تجريبياً' : 'Try sample'}</span>
+            </button>
+          </div>
+          <span className="field-hint text-safe" style={{ margin: 0, fontWeight: 600 }}>
+            {isAr ? 'تتم المعالجة على جهازك 100% — بدون رفع أي ملف' : 'Processed 100% on your device — zero uploads'}
+          </span>
+        </div>
+      )}
+
       {prefs.onboardedRole === '' && (
         <WelcomeRoleCard
           onChooseRole={(role) => {
@@ -2538,23 +2626,6 @@ export function App() {
           }}
           onSkip={() => { setPrefs((p) => ({ ...p, onboardedRole: 'everyday' })); }}
         />
-      )}
-
-      {!hideDropzone && docs.length === 0 && (
-        <div className="quick-file-hero" role="region" aria-label={isAr ? 'بدء سريع باختيار ملف' : 'Quick file start'}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn--primary" onClick={() => { fileInputRef.current?.click(); }}>
-              <Icon name="file" size={18} />
-              <span>{isAr ? 'اختر ملفاتك' : 'Choose files'}</span>
-            </button>
-            <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
-              <span>{loadingSample ? '...' : isAr ? 'جرّب ملفاً تجريبياً' : 'Try sample'}</span>
-            </button>
-          </div>
-          <span className="field-hint" style={{ margin: 0 }}>
-            {isAr ? '100% محلي على جهازك — لا يتم رفع أي ملف' : '100% local on your device — zero uploads'}
-          </span>
-        </div>
       )}
 
       {recoverableSession.length > 0 && docs.length === 0 && (
@@ -2953,6 +3024,8 @@ export function App() {
               defaultDigits={prefs.defaultDigits}
               hasRescuedPhoto={rescuedPhoto !== null}
               onRectifiedPhotoReady={(buffer, fileName) => { setRescuedPhoto({ buffer, fileName }); }}
+              workspaceResetCount={workspaceResetCount}
+              activePageGeometryMm={targetDoc?.report.firstPageGeometryMm ?? null}
               onExtractSinglePage={(pageNum1) => {
                 updateOption('splitKind', 'ranges');
                 updateOption('splitRangeExpr', String(pageNum1));
@@ -3007,9 +3080,21 @@ export function App() {
               {disabledReason !== null && activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }} role="status">
                   <p className="field-hint" style={{ margin: 0 }}>ℹ {disabledReason}</p>
-                  {!hideDropzone && (docs.length === 0 || ((activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && docs.length < 2)) && (
+                  {!hideDropzone && (docs.length === 0 || ((activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && docs.length < 2)) ? (
                     <button type="button" className="btn btn--sm" onClick={() => { fileInputRef.current?.click(); }}>
-                      + {isAr ? 'اختر ملفاً الآن' : 'Choose file now'}
+                      + {isAr ? 'افتح ملفاً الآن' : 'Open file now'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => {
+                        const target = document.querySelector<HTMLElement>('.tool-panel input:not([disabled]), .tool-panel textarea:not([disabled]), .tool-panel select:not([disabled])');
+                        target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        target?.focus();
+                      }}
+                    >
+                      {isAr ? 'الانتقال للحقل المطلوب' : 'Jump to required input'}
                     </button>
                   )}
                 </div>

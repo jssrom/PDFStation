@@ -3,7 +3,9 @@ import { zipSync, type Zippable } from 'fflate';
 import { PDFDocument, PDFName, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
+import type { RedactionBox } from '../../types.campus';
 import type { Stage6ToolOperation } from '../../types.teacher';
+import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import {
@@ -152,10 +154,83 @@ export { restoreNamesToAnonymousMarksCsv } from '../../utils/anonymousMarksCsv';
  * Teacher 4: Anonymous Marking — masks the student name region on page 1 of every submission
  * with an opaque badge stamped with a blind code (e.g. ANON-001) and exports a ZIP + private mapping CSV.
  */
+
+export interface RotatedPageNotice {
+  readonly pageNumber: number; // 1-based
+  readonly rotation: 90 | 180 | 270;
+}
+
+/**
+ * Pure helper (F01): computes visual-upright redaction boxes for every page,
+ * adding rotation-mapped edge bands whenever a page carries non-zero /Rotate metadata
+ * so student headers authored at the unrotated top edge cannot survive sideways.
+ */
+export function buildAnonymousMaskBoxesForPages(
+  pageRotationsDeg: readonly number[],
+  maskTopRatio: number,
+  maskHeightRatio: number,
+  rotatedPageStrategy: 'require-review' | 'dual-edge' = 'require-review',
+): { readonly boxes: readonly RedactionBox[]; readonly rotatedPages: readonly RotatedPageNotice[] } {
+  const clampedTop = Math.max(0, Math.min(0.4, maskTopRatio));
+  const clampedHeight = Math.max(0.04, Math.min(0.25, maskHeightRatio));
+  const boxes: RedactionBox[] = [];
+  const rotatedPages: RotatedPageNotice[] = [];
+
+  for (let pIdx = 0; pIdx < pageRotationsDeg.length; pIdx += 1) {
+    const raw = pageRotationsDeg[pIdx] ?? 0;
+    const norm = ((raw % 360) + 360) % 360;
+    const rot: 0 | 90 | 180 | 270 = norm === 90 ? 90 : norm === 180 ? 180 : norm === 270 ? 270 : 0;
+
+    // Always mask the visual upright top band across the full page width
+    boxes.push({
+      pageIndex: pIdx,
+      xRatio: 0,
+      yRatio: clampedTop,
+      widthRatio: 1,
+      heightRatio: clampedHeight,
+    });
+
+    if (rot !== 0) {
+      rotatedPages.push({ pageNumber: pIdx + 1, rotation: rot });
+      if (rotatedPageStrategy === 'dual-edge') {
+        if (rot === 90 || rot === 270) {
+          // Guard both left and right visual edges against rotated headers
+          boxes.push({
+            pageIndex: pIdx,
+            xRatio: clampedTop,
+            yRatio: 0,
+            widthRatio: Math.min(1, clampedHeight),
+            heightRatio: 1,
+          });
+          boxes.push({
+            pageIndex: pIdx,
+            xRatio: Math.max(0, 1 - clampedTop - clampedHeight),
+            yRatio: 0,
+            widthRatio: Math.min(1, clampedHeight),
+            heightRatio: 1,
+          });
+        } else {
+          // 180 deg: unrotated top edge sits along the visual bottom edge
+          boxes.push({
+            pageIndex: pIdx,
+            xRatio: 0,
+            yRatio: Math.max(0, 1 - clampedTop - clampedHeight),
+            widthRatio: 1,
+            heightRatio: Math.min(1, clampedHeight),
+          });
+        }
+      }
+    }
+  }
+
+  return { boxes, rotatedPages };
+}
+
 export async function executeAnonymousMarking(
   op: Extract<Stage6ToolOperation, { readonly tool: 'anonymous-marking' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
+  redactorOverride?: typeof executeTrueRedaction,
 ): Promise<readonly OutputArtifact[]> {
   if (op.documentIds.length === 0) {
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Load at least one student submission PDF for anonymous marking.');
@@ -172,38 +247,48 @@ export async function executeAnonymousMarking(
     const origName = op.fileNamesById[docId] ?? `submission_${String(i + 1)}.pdf`;
     const blindCode = `${prefix}-${String(i + 1).padStart(3, '0')}`;
 
-    // F02 (P0): Physically destroy the student name band on EVERY page (handles headers repeated on page 2+)
-    // and wipe ALL identifying metadata (Title, Author, Subject, Keywords, Creator, Producer & XMP /Metadata).
+    // F01 (P0) & F02 (P0): Detect mixed/rotated page orientations and fail closed on any redaction error!
     const clampedTop = Math.max(0, Math.min(0.4, op.maskTopRatio));
     const clampedHeight = Math.max(0.04, Math.min(0.25, op.maskHeightRatio));
     const probeDoc = await PDFDocument.load(getBytes(sourceBuffers, docId), { updateMetadata: false });
-    const srcPageCount = probeDoc.getPageCount();
-    const allPageBoxes = Array.from({ length: Math.max(1, srcPageCount) }, (_, pIdx) => ({
-      pageIndex: pIdx,
-      xRatio: 0.01,
-      yRatio: clampedTop,
-      widthRatio: 0.98,
-      heightRatio: clampedHeight,
-    }));
+    const pageRotations = probeDoc.getPages().map((pg) => pg.getRotation().angle);
+    const strategy = op.rotatedPageStrategy ?? 'require-review';
+    const { boxes: allPageBoxes, rotatedPages } = buildAnonymousMaskBoxesForPages(
+      pageRotations,
+      clampedTop,
+      clampedHeight,
+      strategy,
+    );
 
-    let workingBytes: Uint8Array;
-    try {
-      const redactedArtifacts = await executeTrueRedaction(
-        {
-          tool: 'true-redaction',
-          documentId: docId,
-          boxes: allPageBoxes,
-          dpi: 150,
-          outputFileName: `${blindCode}.pdf`,
-        },
-        sourceBuffers,
-        () => {},
+    if (rotatedPages.length > 0 && strategy === 'require-review') {
+      const details = rotatedPages.map((rp) => `p.${String(rp.pageNumber)} (${String(rp.rotation)}°)`).join(', ');
+      throw new PdfToolboxDomainError(
+        'UNKNOWN_PROCESSING_ERROR',
+        `Anonymous marking halted for "${origName}": rotated page(s) detected [${details}]. Switch rotated-page handling to "Mask top & rotated edges (dual-edge)" or normalize rotations first so student names cannot remain visible sideways.`,
       );
-      const firstBuf = redactedArtifacts[0]?.buffer;
-      workingBytes = firstBuf !== undefined ? new Uint8Array(firstBuf) : getBytes(sourceBuffers, docId);
-    } catch {
-      workingBytes = getBytes(sourceBuffers, docId);
     }
+
+    // Fail closed (F02): never fall back to original bytes if redaction throws or returns empty output.
+    const runRedactor = redactorOverride ?? executeTrueRedaction;
+    const redactedArtifacts = await runRedactor(
+      {
+        tool: 'true-redaction',
+        documentId: docId,
+        boxes: allPageBoxes,
+        dpi: 150,
+        outputFileName: `${blindCode}.pdf`,
+      },
+      sourceBuffers,
+      () => {},
+    );
+    const firstBuf = redactedArtifacts[0]?.buffer;
+    if (firstBuf === undefined || firstBuf.byteLength === 0) {
+      throw new PdfToolboxDomainError(
+        'UNKNOWN_PROCESSING_ERROR',
+        `Redaction produced an empty output for "${origName}". Anonymous marking aborted to protect student identities.`,
+      );
+    }
+    const workingBytes = new Uint8Array(firstBuf);
 
     const doc = await PDFDocument.load(workingBytes, { updateMetadata: false });
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -305,17 +390,34 @@ export async function executePracticePaper(
           ? 'Squared Mathematics Paper (5 mm)'
           : 'Millimeter Graph Paper (1 mm / 5 mm / 10 mm)');
 
-    const safeHeader = fmt(rawHeader);
-    const isArTitle = hasUnicode && containsArabicScript(rawHeader);
-    const hw = measureBiDiTextWidth(safeHeader, bold, 13, isArTitle ? 'rtl' : 'ltr');
-    drawBiDiText(page, safeHeader, {
-      x: isArTitle ? Math.max(margin, width - margin - hw) : margin,
-      y: height - margin - 8,
-      size: 13,
-      font: bold,
-      color: rgb(0.12, 0.2, 0.36),
-      baseDir: isArTitle ? 'rtl' : 'ltr',
-    });
+    const hasArabicHeader = containsArabicScript(rawHeader);
+    let drewCanvasHeader = false;
+    if (!hasUnicode && hasArabicHeader) {
+      drewCanvasHeader = await drawArabicCanvasFallback(doc, page, rawHeader, {
+        align: 'right',
+        anchorX: width - margin,
+        baselineY: height - margin - 8,
+        fontSizePt: 13,
+        colorHex: '#1f335c',
+        bold: true,
+        maxWidthPt: width - margin * 2,
+      });
+    }
+    if (!drewCanvasHeader) {
+      const safeHeader = fmt(rawHeader);
+      if (safeHeader.trim().length > 0) {
+        const isArTitle = hasUnicode && hasArabicHeader;
+        const hw = measureBiDiTextWidth(safeHeader, bold, 13, isArTitle ? 'rtl' : 'ltr');
+        drawBiDiText(page, safeHeader, {
+          x: isArTitle ? Math.max(margin, width - margin - hw) : margin,
+          y: height - margin - 8,
+          size: 13,
+          font: bold,
+          color: rgb(0.12, 0.2, 0.36),
+          baseDir: isArTitle ? 'rtl' : 'ltr',
+        });
+      }
+    }
 
     if (op.kind === 'arabic-handwriting') {
       // 4-line Arabic calligraphy band: ascender (dashed), mid-line (dashed), solid baseline, descender (light)
@@ -351,8 +453,26 @@ export async function executePracticePaper(
             });
           }
         } else {
-          for (let gx = width - margin - 26; gx > margin + 20; gx -= 40) {
-            page.drawCircle({ x: gx, y: baseY + 4, size: 3.5, borderColor: rgb(0.76, 0.82, 0.9), borderWidth: 0.5, borderDashArray: [1.5, 1.5] });
+          const letter = sampleLetters[rowIdx % sampleLetters.length] ?? 'ب';
+          let usedCanvasLetters = false;
+          for (let gx = width - margin - 14; gx > margin + 24; gx -= 44) {
+            const drew = await drawArabicCanvasFallback(doc, page, letter, {
+              align: 'right',
+              anchorX: gx,
+              baselineY: baseY + 2,
+              fontSizePt: 16,
+              colorHex: '#c7d1e0',
+            });
+            if (drew) {
+              usedCanvasLetters = true;
+            } else {
+              break;
+            }
+          }
+          if (!usedCanvasLetters) {
+            for (let gx = width - margin - 26; gx > margin + 20; gx -= 40) {
+              page.drawCircle({ x: gx, y: baseY + 4, size: 3.5, borderColor: rgb(0.76, 0.82, 0.9), borderWidth: 0.5, borderDashArray: [1.5, 1.5] });
+            }
           }
         }
         rowIdx += 1;

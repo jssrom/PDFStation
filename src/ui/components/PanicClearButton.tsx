@@ -8,12 +8,38 @@ export interface PanicClearButtonProps {
 }
 
 const OWNED_STORAGE_PREFIXES = ['pdftoolbox.', 'bayanpdf.'] as const;
-const OWNED_CACHE_PREFIXES = ['pdftoolbox', 'bayanpdf', 'workbox'] as const;
-const OWNED_IDB_PREFIXES = ['pdftoolbox', 'bayanpdf', 'tesseract', 'keyval'] as const;
+const OWNED_CACHE_EXACT_PREFIXES = ['pdftoolbox-', 'bayanpdf-', 'tesseract-ocr-'] as const;
+const OWNED_IDB_EXACT_NAMES = new Set(['pdftoolbox-session-v1', 'bayanpdf-session-v1', 'tesseract-ocr-cache']);
+const OWNED_IDB_EXACT_PREFIXES = ['pdftoolbox-', 'pdftoolbox.', 'bayanpdf-'] as const;
 
 export function isOwnedStorageKey(key: string): boolean {
   const lower = key.toLowerCase();
   return OWNED_STORAGE_PREFIXES.some((pref) => lower.startsWith(pref));
+}
+
+/**
+ * F09: Strict Cache API ownership matcher — matches ONLY PDF Studio owned cache namespaces
+ * or Workbox precache scoped specifically to this app's pathname (never otherapp-workbox-*).
+ */
+export function isOwnedCacheName(cacheName: string, appPathScope = '/PDFToolbox-WASM/'): boolean {
+  const lower = cacheName.toLowerCase();
+  if (OWNED_CACHE_EXACT_PREFIXES.some((pref) => lower.startsWith(pref))) return true;
+  if (lower.startsWith('workbox-precache-')) {
+    const cleanScope = appPathScope.toLowerCase().replace(/^\/+|\/+$/g, '');
+    return cleanScope.length > 0 && lower.includes(`/${cleanScope}/`);
+  }
+  return false;
+}
+
+/**
+ * F09: Strict IndexedDB ownership matcher — matches ONLY exact owned database names or
+ * app-prefixed DBs (never unrelated same-origin stores like otherapp-keyval-v9).
+ */
+export function isOwnedIdbName(dbName: string): boolean {
+  const lower = dbName.toLowerCase().trim();
+  if (lower.length === 0) return false;
+  if (OWNED_IDB_EXACT_NAMES.has(lower)) return true;
+  return OWNED_IDB_EXACT_PREFIXES.some((pref) => lower.startsWith(pref));
 }
 
 export function clearOwnedStorageEntries(storage: Storage): number {
@@ -49,19 +75,14 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
       }
       if (alsoClearAppCache && 'caches' in window) {
         const keys = await window.caches.keys();
-        const ownedCaches = keys.filter((k) => {
-          const lower = k.toLowerCase();
-          return OWNED_CACHE_PREFIXES.some((p) => lower.includes(p));
-        });
+        const appScope = window.location.pathname.endsWith('/') ? window.location.pathname : `${window.location.pathname}/`;
+        const ownedCaches = keys.filter((k) => isOwnedCacheName(k, appScope));
         await Promise.all(ownedCaches.map((k) => window.caches.delete(k)));
       }
       if ('indexedDB' in window && typeof window.indexedDB.databases === 'function') {
         try {
           const dbs = await window.indexedDB.databases();
-          const ownedDbs = dbs.filter((db) => {
-            const name = db.name?.toLowerCase() ?? '';
-            return name.length > 0 && OWNED_IDB_PREFIXES.some((p) => name.includes(p));
-          });
+          const ownedDbs = dbs.filter((db) => db.name !== undefined && isOwnedIdbName(db.name));
           await Promise.all(
             ownedDbs.map(
               (db) =>

@@ -1,12 +1,23 @@
 import fontkit from '@pdf-lib/fontkit';
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
+import {
+  PDFDict,
+  PDFDocument,
+  PDFHexString,
+  PDFName,
+  PDFOperator,
+  PDFOperatorNames,
+  StandardFonts,
+  rgb,
+  type PDFFont,
+  type PDFPage,
+} from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
-import { drawBiDiText } from '../../utils/bidiPdfDraw';
-import { prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { containsArabicScript, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+import { prepareLocalOcrWorkerOptions } from './ocrAssetCache';
 
 interface TesseractLineLike {
   readonly text: string;
@@ -18,6 +29,7 @@ interface TesseractWorkerOptions {
   readonly corePath?: string;
   readonly langPath?: string;
   readonly workerBlobURL?: boolean;
+  readonly cacheMethod?: 'write' | 'readOnly' | 'refresh' | 'none';
 }
 
 interface TesseractWorkerLike {
@@ -41,19 +53,51 @@ function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
-function resolveLocalOcrBaseUrl(): string {
-  const base = import.meta.env.BASE_URL || '/';
-  const normalized = base.endsWith('/') ? base : `${base}/`;
-  return new URL(`${normalized}ocr/`, self.location.origin).href;
+/**
+ * F21: Draws an invisible OCR text layer in LOGICAL Unicode order (never visually reversed)
+ * wrapped in `/Span << /ActualText <UTF-16BE> >> BDC ... EMC` so both Poppler (`pdftotext`)
+ * and PDF.js / Acrobat search & copy Arabic phrases like "التربية" in exact logical order.
+ */
+export function drawLogicalInvisibleOcrLine(
+  page: PDFPage,
+  logicalText: string,
+  font: PDFFont,
+  x: number,
+  y: number,
+  size: number,
+): void {
+  const clean = prepareArabicPdfText(logicalText).trim();
+  if (clean.length === 0) return;
+
+  const propsDict = page.doc.context.obj({
+    ActualText: PDFHexString.fromText(clean),
+  });
+  const resDict = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ?? page.doc.context.obj({});
+  page.node.set(PDFName.of('Resources'), resDict);
+  const propertiesDict = resDict.lookupMaybe(PDFName.of('Properties'), PDFDict) ?? page.doc.context.obj({});
+  resDict.set(PDFName.of('Properties'), propertiesDict);
+  const propKey = PDFName.of(`OCR${String(propertiesDict.entries().length)}`);
+  propertiesDict.set(propKey, page.doc.context.register(propsDict));
+
+  page.pushOperators(PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [PDFName.of('Span'), propKey]));
+  page.drawText(clean, {
+    x,
+    y,
+    size,
+    font,
+    color: rgb(0, 0, 0),
+    opacity: 0.001,
+  });
+  page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent, []));
 }
 
 /**
- * Critical 6: Privacy-first Offline OCR.
- * - By default (allowRemoteModelDownload !== true), looks strictly in same-origin `/ocr/` and fails
- *   with a localized `OCR_MODELS_NOT_INSTALLED` prompt rather than silently contacting a CDN.
- * - When the user explicitly enables the one-time download toggle, Tesseract downloads and caches
- *   the language pack in IndexedDB for future offline use.
- * - Embeds a Unicode font when provided so Arabic recognized text is searchable & copyable!
+ * Privacy-first Offline OCR (F21 & F22):
+ * - F21: Requires an Arabic TTF/OTF font when OCR language includes Arabic (`ara`) so the app
+ *   never silently strips Arabic from a PDF labeled "searchable"; embeds invisible text in
+ *   strict logical Unicode order with `/ActualText` for Poppler & PDF.js search fidelity.
+ * - F22: Loads worker, core JS, core WASM, and language traineddata from a single versioned
+ *   local cache (`pdftoolbox-ocr-pack-v1`) so cold offline relaunches succeed with zero network!
  */
 export async function executeOfflineOcr(
   op: Extract<CampusToolOperation, { readonly tool: 'offline-ocr' }>,
@@ -65,36 +109,38 @@ export async function executeOfflineOcr(
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   }
 
+  const unicodeBytes =
+    op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0
+      ? op.arabicFontBytes
+      : null;
+  const requestsArabic = op.language.toLowerCase().includes('ara');
+
+  // F21: Never produce a "searchable" Arabic PDF with zero embedded Arabic characters!
+  if (requestsArabic && unicodeBytes === null) {
+    throw new PdfToolboxDomainError(
+      'ARABIC_FONT_REQUIRED',
+      'Arabic searchable PDF requires attaching an Arabic TTF/OTF font so recognized Arabic text is searchable in PDF readers (or use Photo-to-Text for TXT-only extraction).',
+    );
+  }
+
   onProgress(5, 'loading-ocr-engine');
-  const ocrBase = resolveLocalOcrBaseUrl();
+  const prepared = await prepareLocalOcrWorkerOptions(op.language, op.allowRemoteModelDownload === true);
   let tesseractWorker: TesseractWorkerLike;
 
   try {
     const tesseract = (await import('tesseract.js')) as unknown as TesseractModuleLike;
-    if (op.allowRemoteModelDownload === true) {
-      tesseractWorker = await tesseract.createWorker(op.language, 1);
-    } else {
-      tesseractWorker = await tesseract.createWorker(op.language, 1, {
-        workerPath: `${ocrBase}worker.min.js`,
-        corePath: `${ocrBase}tesseract-core.wasm.js`,
-        langPath: ocrBase,
-        workerBlobURL: false,
-      });
-    }
+    tesseractWorker = await tesseract.createWorker(op.language, 1, prepared.workerOptions);
   } catch (err) {
+    prepared.revokeBlobUrls();
     throw new PdfToolboxDomainError(
       'OCR_MODELS_NOT_INSTALLED',
-      'Local OCR language pack is not installed yet.',
+      'Local OCR language pack could not be initialized offline.',
       err instanceof Error ? err.message : 'OCR assets unavailable',
     );
   }
 
   const session = await openMuPdfRasterSession(new Uint8Array(buf));
   const outDoc = await PDFDocument.create();
-  const unicodeBytes =
-    op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0
-      ? op.arabicFontBytes
-      : null;
   let hiddenFont: PDFFont;
   if (unicodeBytes !== null) {
     outDoc.registerFontkit(fontkit);
@@ -107,6 +153,8 @@ export async function executeOfflineOcr(
   }
 
   const transcripts: string[] = [];
+  let embeddedArabicChars = 0;
+  let embeddedTotalChars = 0;
   const scale = op.dpi / 72;
 
   try {
@@ -137,17 +185,14 @@ export async function executeOfflineOcr(
               ? prepareArabicPdfText(line.text.trim())
               : sanitizeForWinAnsi(line.text);
           if (safeLine.length === 0) continue;
+          embeddedTotalChars += safeLine.length;
+          if (containsArabicScript(safeLine)) {
+            embeddedArabicChars += (safeLine.match(/[\u0600-\u06FF]/g) ?? []).length;
+          }
           const lx = Math.max(4, line.bbox.x0 / scale);
           const ly = Math.max(4, pngRendered.pageHeightPt - line.bbox.y1 / scale);
           const lh = Math.max(6, Math.min(28, (line.bbox.y1 - line.bbox.y0) / scale));
-          drawBiDiText(outPage, safeLine, {
-            x: lx,
-            y: ly,
-            size: lh * 0.78,
-            font: hiddenFont,
-            color: rgb(0, 0, 0),
-            opacity: 0.001,
-          });
+          drawLogicalInvisibleOcrLine(outPage, safeLine, hiddenFont, lx, ly, lh * 0.78);
         }
       } else {
         const safeFallback =
@@ -155,14 +200,11 @@ export async function executeOfflineOcr(
             ? prepareArabicPdfText(pageText)
             : sanitizeForWinAnsi(pageText);
         if (safeFallback.length > 0) {
-          drawBiDiText(outPage, safeFallback.slice(0, 1200), {
-            x: 12,
-            y: pngRendered.pageHeightPt - 24,
-            size: 6,
-            font: hiddenFont,
-            color: rgb(0, 0, 0),
-            opacity: 0.001,
-          });
+          embeddedTotalChars += safeFallback.length;
+          if (containsArabicScript(safeFallback)) {
+            embeddedArabicChars += (safeFallback.match(/[\u0600-\u06FF]/g) ?? []).length;
+          }
+          drawLogicalInvisibleOcrLine(outPage, safeFallback.slice(0, 1200), hiddenFont, 12, pngRendered.pageHeightPt - 24, 6);
         }
       }
       onProgress(15 + Math.round(((i + 1) / Math.max(1, session.numPages)) * 80), 'recognizing-text');
@@ -170,10 +212,15 @@ export async function executeOfflineOcr(
   } finally {
     session.destroy();
     await tesseractWorker.terminate();
+    prepared.revokeBlobUrls();
   }
 
   const savedPdf = await outDoc.save({ useObjectStreams: true });
-  const fullTranscript = transcripts.join('\n\n');
+  const cacheSummary = prepared.servedFromLocalCache
+    ? 'OCR runtime & models served 100% from local offline cache (0 network requests).'
+    : `Downloaded & cached locally for offline use: ${prepared.downloadedAssets.join(', ')}${prepared.downloadedBytes > 0 ? ` (${(prepared.downloadedBytes / 1_000_000).toFixed(2)} MB)` : ''}.`;
+  const layerSummary = `Searchable PDF layer embedded: ${String(embeddedTotalChars)} chars (${String(embeddedArabicChars)} Arabic chars) in logical Unicode order.`;
+  const fullTranscript = `[OCR Audit] ${cacheSummary}\n[OCR Audit] ${layerSummary}\n\n${transcripts.join('\n\n')}`;
   const txtBytes = new TextEncoder().encode(`\uFEFF${fullTranscript}`);
   onProgress(100, 'done');
 

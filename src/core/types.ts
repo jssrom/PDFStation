@@ -51,7 +51,16 @@ export interface PdfInspectionReport {
   readonly signatureFieldCount: number;
   readonly hasEmbeddedScripts: boolean;
   readonly detectedScriptTokens: readonly ('/JS' | '/JavaScript' | '/OpenAction' | '/AA')[];
+  readonly confirmedScriptTokens?: readonly ('/JS' | '/JavaScript' | '/OpenAction' | '/AA')[];
+  readonly confirmedScriptObjects?: readonly string[];
+  readonly unverifiedScriptByteTokens?: readonly ('/JS' | '/JavaScript' | '/OpenAction' | '/AA')[];
   readonly hasFormFields: boolean;
+  readonly firstPageGeometryMm?: {
+    readonly widthMm: number;
+    readonly heightMm: number;
+    readonly rotation: 0 | 90 | 180 | 270;
+    readonly mixedSizes: boolean;
+  };
   readonly metadata: PdfMetadata;
   readonly warnings: readonly InspectionWarningCode[];
   readonly existingBookmarks?: readonly { readonly title: string; readonly pageNumber: number }[];
@@ -177,7 +186,8 @@ export interface CompressionReport {
   readonly savedPercent: number;
   readonly keptOriginal: boolean;
   readonly reason: 'SAVED_SPACE' | 'NO_SIGNIFICANT_GAIN' | 'COMPRESSED_WAS_LARGER';
-  readonly targetBytes?: number;
+  readonly targetBytes?: number; // Exact user-requested decimal cap in bytes (F25)
+  readonly internalTargetBytes?: number; // Internal compression stop margin
   readonly targetMet?: boolean;
 }
 

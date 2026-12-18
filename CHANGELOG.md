@@ -1,5 +1,26 @@
 # Changelog
 
+## [5.1.0] — 2026-12-18
+
+Full remediation of the `v5.0.0` Product & Security Audit (`F01`–`F31`) plus `NOW` visual, Arabic, and UX upgrades (`R01`, `R27`–`R28`, `R32`–`R33`, `R37`–`R40`, `R55`–`R59`, `R62`–`R64`).
+
+### Stage A — Classroom Identity, Grading & OMR Blockers (`F01`–`F06`, `F13`–`F20`)
+- **Anonymous Marking (`F01`, `F02`):** Halts on rotated pages under default `require-review` (or guards rotated edges under `dual-edge`), fails closed with zero output on any redaction error, and includes a pure-TS PNG encoder fallback in `encodeRgbaBuffer`.
+- **Private Feedback & CSVs (`F03`–`F06`):** Keys ZIP entries uniquely by `Recipient__CODE_feedback.pdf` with input/manifest/ZIP count reconciliation; binds handoff confirmation to `computeFeedbackApprovalKey` and wipes all private teacher fields on **Clear All**; switches to RFC 4180 quoting-aware `parseCsvRows`, rejecting duplicate codes and blocking unmatched files unless explicitly excluded.
+- **Grade Report, Moderation, OMR & Attendance (`F13`–`F20`):** Normalizes Arabic/Persian scores while preserving leading-zero IDs, adds selectable missing-mark policy (`exclude-missing` / `count-as-zero`), fixes even-count median averaging, exports the full moderation union (`MISSING_A` / `MISSING_B`), registers OMR sheets via 4-corner fiducial homography + template/ring validation with strict `AMBIGUOUS → REVIEW` precedence, and synchronizes Sign-In Sheet & Attendance Scan cell geometry (`SIGNIN_SHEET_LAYOUT`) with 3-tier `Present / Uncertain / Absent` detection.
+
+### Stage B — Privacy, Storage, Downloads, AcroForm & Prepress (`F07`–`F12`, `F25`–`F31`)
+- **Downloads & Storage (`F07`–`F11`):** **Save again** re-downloads the exact artifact index; OPFS separates per-tab temp folders with heartbeat leases & startup orphan cleanup from opt-in backups; Panic Clear scopes strictly to owned PDF Studio namespaces; Problem Report defaults to safe error codes with local draft review and Unicode/DOCX filename scrubbing; disabled unbacked `share_target` POST.
+- **PDF Structure, Redaction Proof & Prepress (`F12`, `F25`–`F31`):** Separated confirmed parsed-object scripts from unverified byte matches; unified decimal MB caps and excess-byte warnings; rebuilt `/AcroForm` `/Fields` on Split and namespaced colliding field names on Merge; wired opaque redaction proof directly to the page canvas; drove Bleed preview from real TrimBox geometry; added honest sRGB ink estimate labels & strict `/GTS_PDFX` / RGB image checks; added `?tool=` deep-link routing.
+
+### Stage C — Arabic Text, Search Redaction & Offline OCR (`F21`–`F24`)
+- **Searchable Arabic OCR & Offline Cache (`F21`, `F22`):** Blocks Arabic searchable PDFs without an Arabic font, embeds logical Unicode `/ActualText` layers, and pins worker/WASM/traineddata under one Cache API store (`pdftoolbox-ocr-pack-v1`) so cold offline relaunches succeed with zero network requests.
+- **Arabic Search Redaction & Text Repair (`F23`, `F24`):** Added line-indexed Arabic normalization (`arabicSearchIndex.ts`) matching split runs, Presentation Forms, diacritics, and visual-RTL text; upgraded `reconstructLinesByCoordinates` for gap-aware word boundaries, logical RTL headings, 2-column segmentation, control-code stripping, low-confidence line flags, and companion raw text exports.
+
+### Stage D — Mobile-First Visual System & UX Polish (`R01`, `R27`–`R28`, `R32`, `R37`, `R55`–`R60`, `R62`–`R63`)
+- Adopted the `#090F1D` / `#121D30` / `#69DECF` (with `#09201E` dark text) palette and `#F3F6FA` / `#00695F` light hierarchy, compressed mobile headers to 2 rows, moved **Open a file / افتح ملفاً** above compact inline role personalization, hid desktop `Ctrl+K` hints on touch devices, added file-scoped primary action labels, jump-to-field disabled helpers, and a **Paste Portal Upload Rule** parser (`parseUploadRuleText` / `evaluatePdfAgainstUploadRule`).
+- Also fixed Arabic titles & traceable letters on Practice Papers, OMR Bubble Sheets, and Type & Fill via automatic 4× `OffscreenCanvas` Arabic rendering when no custom `.ttf` is uploaded.
+
 ## [5.0.0] — 2026-12-18
 
 Built directly on top of the audit-hardened `v4.0.0` foundation (all 28 audit findings `F01`–`F28` resolved, including conservative full-run Redact by Search, multi-page Anonymous Marking, scoped Panic Clear, per-document metadata drafts, enforced password confirmation, and ESLint/Playwright CI hardening), delivering all **97 product, design, role, and mobile-store recommendations** across 6 cumulative stages.

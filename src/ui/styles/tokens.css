@@ -9,7 +9,7 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
 
-  --font-sans: system-ui, -apple-system, 'Segoe UI', 'Geeza Pro', 'Noto Sans Arabic', 'Tahoma', Roboto, sans-serif;
+  --font-sans: 'Noto Sans Arabic', 'Inter', system-ui, -apple-system, 'Segoe UI', 'Geeza Pro', 'Tahoma', Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --text-xs: 0.8125rem;
   --text-sm: 0.875rem;
@@ -18,40 +18,44 @@
   --text-xl: 1.35rem;
   --text-2xl: 1.5rem;
 
+  /* R57: Deliberate navy palette */
   --bg-app: #090f1d;
-  --surface-card: #111b2e;
-  --surface-elevated: #1b2944;
-  --surface-canvas: #0d1526;
+  --surface-card: #121d30;
+  --surface-elevated: #192842;
+  --surface-canvas: #0d1628;
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
-  --border-subtle: #475569;
-  --accent-primary: #38bdf8;
-  --accent-strong: #0369a1;
-  --accent-focus: #38bdf8;
+  --border-subtle: #243652;
+  /* R58: Single crisp primary accent (#69DECF with dark #09201E text -> WCAG AAA ~12.4:1) */
+  --accent-primary: #69decf;
+  --accent-strong: #69decf;
+  --accent-on-primary: #09201e;
+  --accent-focus: #69decf;
 
-  --status-safe: #34d399;
+  /* R59: Consistent outcome colors paired with icons & text */
+  --status-safe: #72dfab;
   --status-safe-bg: #072920;
-  --status-safe-border: #10b981;
+  --status-safe-border: #1e6b4d;
   --status-info: #7dd3fc;
-  --status-info-bg: #082438;
-  --status-info-border: #0284c7;
+  --status-info-bg: #0a243a;
+  --status-info-border: #1b5c8a;
   --status-notice: #7dd3fc;
-  --status-notice-bg: #082438;
-  --status-notice-border: #0284c7;
-  --status-warn: #fcd34d;
-  --status-warn-bg: #2e2005;
-  --status-warn-border: #d97706;
-  --status-danger: #fca5a5;
-  --status-danger-bg: #361015;
-  --status-danger-border: #ef4444;
+  --status-notice-bg: #0a243a;
+  --status-notice-border: #1b5c8a;
+  --status-warn: #ffd17a;
+  --status-warn-bg: #2e2208;
+  --status-warn-border: #9a6c16;
+  --status-danger: #ff929b;
+  --status-danger-bg: #361219;
+  --status-danger-border: #b83244;
 
-  --group-tint-combine: #38bdf8;
-  --group-tint-compress: #34d399;
+  --group-tint-combine: #69decf;
+  --group-tint-compress: #72dfab;
   --group-tint-sign: #a78bfa;
-  --group-tint-convert: #fbbf24;
-  --group-tint-protect: #f87171;
-  --group-tint-arabic: #2dd4bf;
-  --group-tint-edu: #60a5fa;
+  --group-tint-convert: #ffd17a;
+  --group-tint-protect: #ff929b;
+  --group-tint-arabic: #69decf;
+  --group-tint-edu: #7dd3fc;
 
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
@@ -62,16 +66,18 @@
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg-app: #f4f7fb;
+  /* R60: Dedicated light hierarchy */
+  --bg-app: #f3f6fa;
   --surface-card: #ffffff;
-  --surface-elevated: #edf2f7;
-  --surface-canvas: #e8eef6;
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --border-subtle: #cbd5e1;
-  --accent-primary: #0369a1;
-  --accent-strong: #0369a1;
-  --accent-focus: #0369a1;
+  --surface-elevated: #eaf0f7;
+  --surface-canvas: #e5edf6;
+  --text-primary: #17253c;
+  --text-secondary: #3b4c66;
+  --border-subtle: #c8d4e3;
+  --accent-primary: #00695f;
+  --accent-strong: #00695f;
+  --accent-on-primary: #ffffff;
+  --accent-focus: #00695f;
 
   --status-safe: #065f46;
   --status-safe-bg: #ecfdf5;
@@ -89,12 +95,12 @@
   --status-danger-bg: #fef2f2;
   --status-danger-border: #dc2626;
 
-  --group-tint-combine: #0369a1;
+  --group-tint-combine: #00695f;
   --group-tint-compress: #047857;
   --group-tint-sign: #6d28d9;
   --group-tint-convert: #b45309;
   --group-tint-protect: #b91c1c;
-  --group-tint-arabic: #0f766e;
+  --group-tint-arabic: #00695f;
   --group-tint-edu: #1d4ed8;
 
   --card-shadow: none;
@@ -102,6 +108,6 @@
 }
 
 @media (prefers-contrast: more) {
-  :root, [data-theme='dark'] { --border-subtle: #94a3b8; --text-secondary: #e2e8f0; }
+  :root, [data-theme='dark'] { --border-subtle: #64748b; --text-secondary: #e2e8f0; }
   [data-theme='light'] { --border-subtle: #475569; --text-secondary: #0f172a; }
 }

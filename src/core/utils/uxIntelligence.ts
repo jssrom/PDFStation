@@ -1,6 +1,7 @@
 import { parseRangeExpression } from '../engines/structural/pageRangeParser';
 import type { PipelineStepKind } from '../types.campus';
 import type { ActiveWorkspaceTool } from '../types.unified';
+import { normalizeLocalizedDigits } from './csvUtils';
 import { normalizeForSearch } from './i18nHelpers';
 import type { PreferredDigitStyle } from './preferencesStore';
 
@@ -280,4 +281,119 @@ export function describePageRangeSentence(
       sentenceAr: `أدخل أرقام صفحات بين ١ و ${maxFmt} (مثال: 1-3، 5).`,
     };
   }
+}
+
+export interface ParsedUploadRule {
+  readonly rawText: string;
+  readonly maxSizeMb: number | null;
+  readonly requireA4: boolean;
+  readonly requireUnencrypted: boolean;
+  readonly singleFileOnly: boolean;
+}
+
+export interface UploadRuleCheckItem {
+  readonly id: 'size' | 'a4' | 'password' | 'single-file';
+  readonly passed: boolean;
+  readonly labelEn: string;
+  readonly labelAr: string;
+}
+
+/**
+ * R01: Parses natural-language portal upload instructions (English or Arabic, Western or Arabic-Indic digits)
+ * such as "one PDF under 2 MB, A4, no password" or "ملف واحد تحت ٢ ميجا A4 بدون كلمة مرور"
+ * into editable, verifiable checks.
+ */
+export function parseUploadRuleText(raw: string): ParsedUploadRule {
+  const norm = normalizeLocalizedDigits(raw).trim();
+  const lower = norm.toLowerCase();
+
+  let maxSizeMb: number | null = null;
+  const mbMatch = /(\d+(?:\.\d+)?)\s*(?:mb|m\b|megabytes?|ميجا|ميغا)/i.exec(norm);
+  if (mbMatch !== null) {
+    const val = Number.parseFloat(mbMatch[1] ?? '');
+    if (Number.isFinite(val) && val > 0 && val <= 500) maxSizeMb = val;
+  } else {
+    const kbMatch = /(\d+(?:\.\d+)?)\s*(?:kb|كيلو)/i.exec(norm);
+    if (kbMatch !== null) {
+      const val = Number.parseFloat(kbMatch[1] ?? '');
+      if (Number.isFinite(val) && val > 0) maxSizeMb = Number((val / 1000).toFixed(3));
+    }
+  }
+
+  const requireA4 = /\ba4\b/i.test(norm);
+  const requireUnencrypted =
+    /\b(?:no\s+password|unencrypted|not\s+encrypted|unlocked|without\s+password)\b/i.test(lower) ||
+    /(?:بدون\s+كلمة\s+(?:مرور|سر)|غير\s+مشفر|بلا\s+حماية)/.test(norm);
+  const singleFileOnly =
+    /\b(?:one\s+pdf|single\s+pdf|one\s+file|single\s+file|1\s+pdf)\b/i.test(lower) ||
+    /(?:ملف\s+واحد|pdf\s+واحد)/.test(norm);
+
+  return {
+    rawText: raw,
+    maxSizeMb,
+    requireA4,
+    requireUnencrypted,
+    singleFileOnly,
+  };
+}
+
+/**
+ * R01: Evaluates a candidate PDF against a parsed upload rule without silently altering protection.
+ */
+export function evaluatePdfAgainstUploadRule(
+  rule: ParsedUploadRule,
+  docInfo: {
+    readonly fileSizeBytes: number;
+    readonly isEncrypted: boolean;
+    readonly isUniformA4: boolean;
+    readonly fileCount: number;
+  },
+): { readonly allPassed: boolean; readonly checks: readonly UploadRuleCheckItem[] } {
+  const checks: UploadRuleCheckItem[] = [];
+  if (rule.singleFileOnly) {
+    const ok = docInfo.fileCount === 1;
+    checks.push({
+      id: 'single-file',
+      passed: ok,
+      labelEn: ok ? 'Single PDF file (1 file)' : `Expected 1 PDF file (currently ${String(docInfo.fileCount)} loaded)`,
+      labelAr: ok ? 'ملف PDF واحد فقط' : `مطلوب ملف واحد فقط (المحمّل حالياً ${String(docInfo.fileCount)})`,
+    });
+  }
+  if (rule.maxSizeMb !== null) {
+    const limitBytes = Math.round(rule.maxSizeMb * 1_000_000);
+    const ok = docInfo.fileSizeBytes <= limitBytes;
+    const excess = Math.max(0, docInfo.fileSizeBytes - limitBytes);
+    checks.push({
+      id: 'size',
+      passed: ok,
+      labelEn: ok
+        ? `Under ${String(rule.maxSizeMb)} MB (${(docInfo.fileSizeBytes / 1_000_000).toFixed(2)} MB)`
+        : `Exceeds ${String(rule.maxSizeMb)} MB by ${excess.toLocaleString('en-US')} bytes`,
+      labelAr: ok
+        ? `أقل من ${String(rule.maxSizeMb)} MB (${(docInfo.fileSizeBytes / 1_000_000).toFixed(2)} MB)`
+        : `يتجاوز حد ${String(rule.maxSizeMb)} MB بمقدار ${excess.toLocaleString('en-US')} بايت`,
+    });
+  }
+  if (rule.requireA4) {
+    checks.push({
+      id: 'a4',
+      passed: docInfo.isUniformA4,
+      labelEn: docInfo.isUniformA4 ? 'Uniform A4 pages' : 'Contains non-A4 pages (run Normalize to A4)',
+      labelAr: docInfo.isUniformA4 ? 'جميع الصفحات بمقاس A4' : 'يحتوي على صفحات غير A4 (شغّل توحيد المقاس)',
+    });
+  }
+  if (rule.requireUnencrypted) {
+    const ok = !docInfo.isEncrypted;
+    checks.push({
+      id: 'password',
+      passed: ok,
+      labelEn: ok ? 'Unencrypted (no open password)' : 'Password-protected PDF (unlock explicitly with permission first)',
+      labelAr: ok ? 'غير مشفّر (بدون كلمة مرور)' : 'الملف محمي بكلمة مرور (افتحه صراحة بإذنك أولاً)',
+    });
+  }
+
+  return {
+    allPassed: checks.every((c) => c.passed),
+    checks,
+  };
 }

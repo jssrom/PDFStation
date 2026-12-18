@@ -1,7 +1,7 @@
 {
   "schema": "apple-app-intents-v1",
   "appBundleId": "org.pdftoolbox.wasm.studio",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "filesAppExtension": {
     "displayNameEn": "Quick PDF Studio Action",
     "displayNameAr": "إجراء سريع عبر استوديو PDF",

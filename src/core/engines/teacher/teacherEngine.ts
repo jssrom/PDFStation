@@ -14,8 +14,12 @@ import { asDocumentId, type DocumentId, type OutputArtifact } from '../../types'
 import type { RedactionBox } from '../../types.campus';
 import type { Stage6ToolOperation } from '../../types.teacher';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
+import { findNormalizedRedactionMatches, pageMatchesAnyNormalizedPattern, type SearchMatchPreview } from '../../utils/arabicSearchIndex';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { parseCsvRows } from '../../utils/csvUtils';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
+import { SIGNIN_SHEET_LAYOUT } from '../../utils/signinSheetLayout';
 import {
   containsArabicScript,
   getLocalIsoDate,
@@ -115,33 +119,12 @@ export interface ParsedRosterStudent {
   readonly id: string;
 }
 
-function parseCsvFields(line: string): readonly string[] {
-  let delimiter = ',';
-  if (!line.includes(',') && line.includes(';')) delimiter = ';';
-  else if (!line.includes(',') && line.includes('\t')) delimiter = '\t';
-  const fields: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i] ?? '';
-    if (inQuotes) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') { current += '"'; i += 1; }
-        else inQuotes = false;
-      } else current += ch;
-    } else if (ch === '"') inQuotes = true;
-    else if (ch === delimiter) { fields.push(current.trim()); current = ''; }
-    else current += ch;
-  }
-  fields.push(current.trim());
-  return fields;
-}
 
 export function parseClassRosterText(raw: string): readonly ParsedRosterStudent[] {
-  const lines = raw.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+  const rows = parseCsvRows(raw);
   const out: ParsedRosterStudent[] = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    const parts = parseCsvFields(lines[i] ?? '');
+  for (let i = 0; i < rows.length; i += 1) {
+    const parts = rows[i] ?? [];
     const first = parts[0] ?? '';
     const second = parts[1] ?? '';
     if (i === 0 && /^(?:name|student|student\s*name|الاسم)$/i.test(first) && /^(?:id|student.?id|الرقم)/i.test(second)) continue;
@@ -618,11 +601,26 @@ export async function executeBubbleAnswerSheet(
   }
 
   const rawTitle = op.examTitle.trim() || 'OMR Bubble Answer Sheet';
-  const titleText = hasUnicode ? prepareArabicPdfText(rawTitle) : sanitizeForWinAnsi(rawTitle) || 'OMR Bubble Answer Sheet';
-  const isArabicTitle = hasUnicode && containsArabicScript(rawTitle);
-  const titleW = measureBiDiTextWidth(titleText, titleFont, 16, isArabicTitle ? 'rtl' : 'ltr');
+  const hasArabicTitle = containsArabicScript(rawTitle);
   const qrReserve = op.qrPayload.trim().length > 0 ? 72 : 0;
-  drawBiDiText(page, titleText, { x: isArabicTitle ? Math.max(48, width - 48 - qrReserve - titleW) : 48, y: height - 58, size: 16, font: titleFont, color: rgb(0.06, 0.14, 0.3), baseDir: isArabicTitle ? 'rtl' : 'ltr' });
+  let drewCanvasTitle = false;
+  if (!hasUnicode && hasArabicTitle) {
+    drewCanvasTitle = await drawArabicCanvasFallback(doc, page, rawTitle, {
+      align: 'right',
+      anchorX: width - 48 - qrReserve,
+      baselineY: height - 58,
+      fontSizePt: 16,
+      colorHex: '#0f244d',
+      bold: true,
+      maxWidthPt: width - 96 - qrReserve,
+    });
+  }
+  if (!drewCanvasTitle) {
+    const titleText = hasUnicode ? prepareArabicPdfText(rawTitle) : sanitizeForWinAnsi(rawTitle) || 'OMR Bubble Answer Sheet';
+    const isArabicTitle = hasUnicode && hasArabicTitle;
+    const titleW = measureBiDiTextWidth(titleText, titleFont, 16, isArabicTitle ? 'rtl' : 'ltr');
+    drawBiDiText(page, titleText, { x: isArabicTitle ? Math.max(48, width - 48 - qrReserve - titleW) : 48, y: height - 58, size: 16, font: titleFont, color: rgb(0.06, 0.14, 0.3), baseDir: isArabicTitle ? 'rtl' : 'ltr' });
+  }
 
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   page.drawText('Name: ____________________________________   Student ID: ___________________', { x: 48, y: height - 82, size: 10, font, color: rgb(0.2, 0.24, 0.32) });
@@ -662,6 +660,8 @@ export async function executeBubbleAnswerSheet(
     });
   }
 
+  doc.setSubject(`OMR-TEMPLATE:v1;Q=${String(qCount)};C=${String(choices.length)};PAGE=A4`);
+  doc.setKeywords(['OMR-TEMPLATE:v1', `Q:${String(qCount)}`, `C:${String(choices.length)}`]);
   const saved = await doc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
@@ -728,7 +728,7 @@ export async function executeRedactBySearch(
   op: Extract<Stage6ToolOperation, { readonly tool: 'redact-by-search' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
-): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly matchCount: number }> {
+): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly matchCount: number; readonly extractedText: string }> {
   const rawTerms = op.patternsText
     .replace(/\r\n/g, '\n')
     .split('\n')
@@ -738,18 +738,11 @@ export async function executeRedactBySearch(
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Enter at least one word or regex pattern to redact.');
   }
 
-  const regexes: RegExp[] = rawTerms.map((term) => {
-    if (term.startsWith('/') && term.endsWith('/') && term.length > 2) {
-      return new RegExp(term.slice(1, -1), op.caseSensitive ? 'g' : 'gi');
-    }
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(escaped, op.caseSensitive ? 'g' : 'gi');
-  });
-
   onProgress(10, 'searching-text-coordinates');
   const bytes = getBytes(sourceBuffers, op.documentId);
   const pdfJsDoc = await openLocalPdfJsDocument(bytes);
   const boxes: RedactionBox[] = [];
+  const allPreviews: SearchMatchPreview[] = [];
 
   try {
     for (let i = 0; i < pdfJsDoc.numPages; i += 1) {
@@ -757,70 +750,10 @@ export async function executeRedactBySearch(
       try {
         const vp = page.getViewport({ scale: 1 });
         const tc = await page.getTextContent();
-        for (const item of tc.items) {
-          const str = item.str ?? '';
-          const tr = item.transform;
-          if (str.length === 0 || tr === undefined) continue;
-
-          const a = tr[0] ?? 12;
-          const b = tr[1] ?? 0;
-          const c = tr[2] ?? 0;
-          const d = tr[3] ?? 12;
-          const tx = tr[4] ?? 0;
-          const ty = tr[5] ?? 0;
-          const fontH = Math.max(8, Math.hypot(c, d));
-          const fullW = typeof item.width === 'number' && item.width > 0 ? item.width : Math.max(12, str.length * fontH * 0.55);
-          const baselineLen = Math.hypot(a, b);
-          const ux = baselineLen > 0 ? a / baselineLen : 1;
-          const uy = baselineLen > 0 ? b / baselineLen : 0;
-          const upLen = Math.hypot(c, d);
-          const vxUp = upLen > 0 ? c / upLen : 0;
-          const vyUp = upLen > 0 ? d / upLen : 1;
-
-          for (const rx of regexes) {
-            rx.lastIndex = 0;
-            let m = rx.exec(str);
-            while (m !== null) {
-              const matchedText = m[0];
-              if (matchedText.length === 0) {
-                rx.lastIndex += 1;
-                m = rx.exec(str);
-                continue;
-              }
-              // F01 (P0): Mask the ENTIRE matching text run with conservative padding rather than
-              // proportional character-index slicing (which leaks characters in variable-width fonts or Arabic).
-              const s0 = -4;
-              const s1 = fullW + 4;
-              const desc = -fontH * 0.35;
-              const asc = fontH * 1.15;
-
-              const corners: readonly (readonly [number, number])[] = [
-                [tx + ux * s0 + vxUp * desc, ty + uy * s0 + vyUp * desc],
-                [tx + ux * s1 + vxUp * desc, ty + uy * s1 + vyUp * desc],
-                [tx + ux * s0 + vxUp * asc, ty + uy * s0 + vyUp * asc],
-                [tx + ux * s1 + vxUp * asc, ty + uy * s1 + vyUp * asc],
-              ];
-              const pdfX0 = Math.min(...corners.map((pt) => pt[0]));
-              const pdfY0 = Math.min(...corners.map((pt) => pt[1]));
-              const pdfX1 = Math.max(...corners.map((pt) => pt[0]));
-              const pdfY1 = Math.max(...corners.map((pt) => pt[1]));
-
-              // Critical 4: Convert PDF user-space rect through viewport (natively handles offset CropBox & /Rotate!)
-              const [vr0, vr1, vr2, vr3] = vp.convertToViewportRectangle([pdfX0, pdfY0, pdfX1, pdfY1]);
-              const vxMin = Math.min(vr0, vr2);
-              const vxMax = Math.max(vr0, vr2);
-              const vyMin = Math.min(vr1, vr3);
-              const vyMax = Math.max(vr1, vr3);
-
-              const xRatio = Math.max(0, Math.min(0.995, vxMin / Math.max(1, vp.width)));
-              const yRatio = Math.max(0, Math.min(0.995, vyMin / Math.max(1, vp.height)));
-              const widthRatio = Math.max(0.01, Math.min(1 - xRatio, (vxMax - vxMin) / Math.max(1, vp.width)));
-              const heightRatio = Math.max(0.01, Math.min(1 - yRatio, (vyMax - vyMin) / Math.max(1, vp.height)));
-              boxes.push({ pageIndex: i, xRatio, yRatio, widthRatio, heightRatio });
-              break;
-            }
-          }
-        }
+        // F23: Normalized line-level search index handles split runs, Presentation Forms, diacritics & RTL visual order
+        const found = findNormalizedRedactionMatches(tc.items, vp, i, rawTerms, op.caseSensitive);
+        boxes.push(...found.boxes);
+        allPreviews.push(...found.previews);
       } finally {
         page.cleanup();
       }
@@ -831,7 +764,10 @@ export async function executeRedactBySearch(
   }
 
   if (boxes.length === 0) {
-    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No matching text was found for the given search pattern(s).');
+    throw new PdfToolboxDomainError(
+      'EMPTY_PAGE_SELECTION',
+      'No matching text was found for the given search pattern(s). If this PDF is a scanned image without a text layer, run Offline OCR first.',
+    );
   }
 
   const artifacts = await executeTrueRedaction(
@@ -846,7 +782,7 @@ export async function executeRedactBySearch(
     (pct, stage) => { onProgress(40 + Math.round(pct * 0.45), stage); },
   );
 
-  // Critical 4 + Logic 1: Post-redaction verification — re-extract text and fail loudly if ANY match remains!
+  // Post-redaction verification using the exact same Arabic-aware normalized line matcher
   onProgress(88, 'verifying-redaction');
   const redactedBuf = artifacts[0]?.buffer;
   if (redactedBuf !== undefined) {
@@ -856,15 +792,11 @@ export async function executeRedactBySearch(
         const vPage = await verifyDoc.getPage(i + 1);
         try {
           const tc = await vPage.getTextContent();
-          const pageStr = tc.items.map((it) => it.str ?? '').join(' ');
-          for (const rx of regexes) {
-            rx.lastIndex = 0;
-            if (rx.test(pageStr)) {
-              throw new PdfToolboxDomainError(
-                'UNKNOWN_PROCESSING_ERROR',
-                `Redaction verification failed: matched text still present on page ${String(i + 1)}. Output aborted for safety.`,
-              );
-            }
+          if (pageMatchesAnyNormalizedPattern(tc.items, rawTerms, op.caseSensitive)) {
+            throw new PdfToolboxDomainError(
+              'UNKNOWN_PROCESSING_ERROR',
+              `Redaction verification failed: matched text still present on page ${String(i + 1)}. Output aborted for safety.`,
+            );
           }
         } finally {
           vPage.cleanup();
@@ -875,8 +807,16 @@ export async function executeRedactBySearch(
     }
   }
 
+  const previewLines = [
+    `# Search Redaction Summary (${String(boxes.length)} matched region(s) permanently redacted & verified)`,
+    '',
+    ...allPreviews.slice(0, 40).map(
+      (pv, idx) => `- #${String(idx + 1)} **Page ${String(pv.pageNumber)}:** \`${pv.matchedText}\``,
+    ),
+  ];
+
   onProgress(100, 'done');
-  return { artifacts, matchCount: boxes.length };
+  return { artifacts, matchCount: boxes.length, extractedText: previewLines.join('\n') };
 }
 
 /**
@@ -941,13 +881,13 @@ export async function executeSignInSheetGenerator(
   const fmt = (t: string): string => (hasUnicode ? prepareArabicPdfText(t) : sanitizeForWinAnsi(t));
   const isRtl = op.direction === 'rtl' && hasUnicode;
 
-  const rowsPerPage = 24;
+  const rowsPerPage = SIGNIN_SHEET_LAYOUT.defaultRowsPerPage;
   const totalPages = Math.ceil(roster.length / rowsPerPage);
 
   for (let p = 0; p < totalPages; p += 1) {
     const page = doc.addPage(PageSizes.A4);
     const { width, height } = page.getSize();
-    const margin = 42;
+    const margin = SIGNIN_SHEET_LAYOUT.marginPt;
     const tableW = width - margin * 2;
 
     const titleStr = fmt(op.title.trim() || (isRtl ? 'كشف الحضور والتوقيع' : 'Class Attendance Sign-In Sheet'));
@@ -959,11 +899,12 @@ export async function executeSignInSheetGenerator(
     drawBiDiText(page, titleStr, { x: isRtl ? Math.max(margin, width - margin - titleW) : margin, y: height - 56, size: 16, font: bold, color: rgb(0.06, 0.18, 0.38), baseDir: sheetDir });
     drawBiDiText(page, dateStr, { x: isRtl ? Math.max(margin, width - margin - dateW) : margin, y: height - 76, size: 10.5, font: regular, color: rgb(0.35, 0.4, 0.48), baseDir: sheetDir });
 
-    const nameColW = tableW - 36 - 100 - 140;
-    const colWidths = isRtl ? ([140, nameColW, 100, 36] as const) : ([36, 100, nameColW, 140] as const);
+    const { numColWidthPt, idColWidthPt, sigColWidthPt, headerYBaselineFromTopPt, rowHeightPt } = SIGNIN_SHEET_LAYOUT;
+    const nameColW = tableW - numColWidthPt - idColWidthPt - sigColWidthPt;
+    const colWidths = isRtl ? ([sigColWidthPt, nameColW, idColWidthPt, numColWidthPt] as const) : ([numColWidthPt, idColWidthPt, nameColW, sigColWidthPt] as const);
     const headers = isRtl ? (['التوقيع', 'اسم الطالب', 'الرقم الجامعي', 'م'] as const) : (['#', 'Student ID', 'Student Name', 'Signature'] as const);
-    let y = height - 106;
-    const rowH = 26;
+    let y = height - headerYBaselineFromTopPt;
+    const rowH = rowHeightPt;
     page.drawRectangle({ x: margin, y: y - rowH + 6, width: tableW, height: rowH, color: rgb(0.9, 0.94, 0.99), borderColor: rgb(0.65, 0.72, 0.84), borderWidth: 0.8 });
     let cx = margin;
     headers.forEach((h, idx) => {

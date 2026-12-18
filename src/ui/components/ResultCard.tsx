@@ -7,9 +7,9 @@ import { triggerArtifactDownload } from '@ui/utils/safeDownload';
 import { SizeLimitBar } from './SizeLimitBar';
 
 function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${String(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes < 1_000) return `${String(bytes)} B`;
+  if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(1)} KB`;
+  return `${(bytes / 1_000_000).toFixed(2)} MB`;
 }
 
 function getSendReadyBadges(bytes: number, isAr: boolean): readonly { readonly label: string; readonly ok: boolean }[] {
@@ -59,7 +59,7 @@ export interface ResultCardProps {
 }
 
 export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver }: ResultCardProps) {
-  const [downloadedName, setDownloadedName] = useState<string | null>(null);
+  const [downloadedItem, setDownloadedItem] = useState<{ readonly index: number; readonly fileName: string } | null>(null);
   const [feedbackGiven, setFeedbackGiven] = useState<'yes' | 'no' | null>(null);
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
@@ -67,6 +67,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
   const [customNames, setCustomNames] = useState<Readonly<Record<number, string>>>({});
 
   useEffect(() => {
+    setDownloadedItem(null);
     setFeedbackGiven(null);
     const init: Record<number, string> = {};
     result.artifacts.forEach((a, idx) => { init[idx] = a.fileName; });
@@ -110,9 +111,13 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         const whatsappReady = first.byteLength <= 100_000_000;
         const plainSentence =
           report !== undefined && !report.keptOriginal
-            ? isAr
-              ? `أصبح حجم ملفك الآن ${sizeLabel} (كان ${formatBytes(report.originalBytes)}) — ${whatsappReady ? 'جاهز للإرسال عبر واتساب والبوابات.' : 'تم ضغطه بأقصى درجة ممكنة.'}`
-              : `Your file is now ${sizeLabel} (was ${formatBytes(report.originalBytes)}) — ${whatsappReady ? 'small enough for WhatsApp and portals.' : 'compressed cleanly.'}`
+            ? report.targetMet === false && report.targetBytes !== undefined
+              ? isAr
+                ? `أصبح حجم ملفك ${sizeLabel} (كان ${formatBytes(report.originalBytes)}) — لا يزال أكبر من الحد المطلوب (${formatBytes(report.targetBytes)}) بمقدار ${String(Math.max(0, first.byteLength - report.targetBytes))} بايت.`
+                : `Your file is now ${sizeLabel} (was ${formatBytes(report.originalBytes)}) — still ${String(Math.max(0, first.byteLength - report.targetBytes))} bytes over your ${formatBytes(report.targetBytes)} limit.`
+              : isAr
+                ? `أصبح حجم ملفك الآن ${sizeLabel} (كان ${formatBytes(report.originalBytes)}) — ${whatsappReady ? 'جاهز للإرسال عبر واتساب والبوابات.' : 'تم ضغطه بأقصى درجة ممكنة.'}`
+                : `Your file is now ${sizeLabel} (was ${formatBytes(report.originalBytes)}) — ${whatsappReady ? 'small enough for WhatsApp and portals.' : 'compressed cleanly.'}`
             : isAr
               ? `ملفك جاهز بحجم ${sizeLabel} (${String(result.artifacts.length)} ملف) — نُفّذ بالكامل داخل جهازك.`
               : `Your output is ready at ${sizeLabel} (${String(result.artifacts.length)} file${result.artifacts.length > 1 ? 's' : ''}) — processed 100% locally.`;
@@ -124,8 +129,8 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
           {report.targetMet === false && report.targetBytes !== undefined && (
             <p className="alert-body text-warn">
               ⚠ {isAr
-                ? `لم يتمكن الضغط من الوصول للحد المطلوب (${formatBytes(report.targetBytes)}) دون تشويه النص؛ تم حفظ أصغر نسخة ممكنة.`
-                : `Could not reach the target size (${formatBytes(report.targetBytes)}) without destroying readability; saved the smallest achievable copy.`}
+                ? `لم يتمكن الضغط من الوصول للحد المطلوب (${formatBytes(report.targetBytes)}): يتجاوز الناتج الحد بـ ${String(Math.max(0, report.compressedBytes - report.targetBytes))} بايت؛ تم حفظ أصغر نسخة ممكنة.`
+                : `Could not reach your ${formatBytes(report.targetBytes)} limit (${String(Math.max(0, report.compressedBytes - report.targetBytes))} bytes over cap); saved the smallest achievable copy.`}
             </p>
           )}
           {report.keptOriginal ? (
@@ -260,7 +265,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         return (
           <div key={`${artifact.fileName}-${String(idx)}`} className="artifact-row">
             <div className="actions-row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedName(safeFinalName); onArtifactDownloaded?.(safeFinalName); }}>
+              <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedItem({ index: idx, fileName: safeFinalName }); onArtifactDownloaded?.(safeFinalName); }}>
                 ⬇ {dict.actions.download} ({formatBytes(artifact.byteLength)})
               </button>
               {isPdf && (
@@ -325,22 +330,22 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         );
       })}
 
-      {downloadedName !== null && (
+      {downloadedItem !== null && (
         <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem', flexDirection: 'column', alignItems: 'stretch' }} role="status">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span>
               ✓ {isAr
-                ? `طُلب تنزيل "${downloadedName}" من المتصفح. إذا ألغيت الحفظ أو لم تجده، تبقى النتيجة جاهزة أعلاه.`
-                : `Download requested for "${downloadedName}". If you cancelled saving, your output remains ready above.`}
+                ? `طُلب تنزيل "${downloadedItem.fileName}" من المتصفح. إذا ألغيت الحفظ أو لم تجده، تبقى النتيجة جاهزة أعلاه.`
+                : `Download requested for "${downloadedItem.fileName}". If you cancelled saving, your output remains ready above.`}
             </span>
             <div className="actions-row" style={{ marginBlockStart: 0 }}>
-              {result.artifacts[0] !== undefined && (
+              {result.artifacts[downloadedItem.index] !== undefined && (
                 <button
                   type="button"
                   className="btn btn--sm btn--primary"
                   onClick={() => {
-                    const firstArt = result.artifacts[0];
-                    if (firstArt !== undefined) triggerArtifactDownload({ ...firstArt, fileName: downloadedName });
+                    const exactArt = result.artifacts[downloadedItem.index];
+                    if (exactArt !== undefined) triggerArtifactDownload({ ...exactArt, fileName: downloadedItem.fileName });
                   }}
                 >
                   ⬇ {isAr ? 'حفظ مجدداً' : 'Save again'}
@@ -359,7 +364,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         </div>
       )}
 
-      {downloadedName !== null && (
+      {downloadedItem !== null && (
         <div className="feedback-row" aria-label={isAr ? 'تقييم النتيجة محلياً' : 'Local result feedback'}>
           <span>{isAr ? 'هل عملت النتيجة كما توقعت؟' : 'Did this work as expected?'}</span>
           {feedbackGiven === null ? (

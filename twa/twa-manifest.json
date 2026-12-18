@@ -20,8 +20,8 @@
     "path": "./android.keystore",
     "alias": "pdfstudio-upload"
   },
-  "appVersionName": "5.0.0",
-  "appVersionCode": 50000,
+  "appVersionName": "5.1.0",
+  "appVersionCode": 50100,
   "shortcuts": [
     {
       "name": "Compress PDF",

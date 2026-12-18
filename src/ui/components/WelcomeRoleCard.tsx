@@ -11,32 +11,21 @@ export function WelcomeRoleCard({ onChooseRole, onSkip }: WelcomeRoleCardProps) 
   const isAr = locale === 'ar';
 
   return (
-    <section className="card welcome-role-card" aria-label={isAr ? 'تخصيص تجربتك' : 'Personalize your workspace'}>
-      <div className="unified-frame-title-row">
-        <div>
-          <strong style={{ fontSize: '1.05rem' }}>
-            {isAr ? 'ما نوع استخدامك الغالب لملفات PDF؟' : 'What do you mostly do with PDFs?'}
-          </strong>
-          <p className="field-hint" style={{ margin: '0.2rem 0 0' }}>
-            {isAr
-              ? 'سنرتّب لك الأدوات المناسبة مباشرة ويمكنك تغيير الفلتر في أي وقت.'
-              : 'We’ll highlight the right tools for you — you can switch anytime.'}
-          </p>
-        </div>
-        <button type="button" className="btn btn--sm" onClick={onSkip}>
-          {isAr ? 'تخطي' : 'Skip'}
+    <section className="welcome-role-inline" aria-label={isAr ? 'تخصيص الأدوات حسب الاستخدام' : 'Personalize tools by use'}>
+      <span style={{ fontWeight: 600 }}>
+        {isAr ? 'تخصيص الأدوات حسب الاستخدام:' : 'Tailor tools by role:'}
+      </span>
+      <div className="actions-row" style={{ marginBlockStart: 0, gap: '0.35rem' }}>
+        <button type="button" className="btn btn--sm" onClick={() => { onChooseRole('everyday'); }}>
+          {isAr ? 'مهام يومية' : 'Everyday'}
         </button>
-      </div>
-      <div className="actions-row" style={{ marginBlockStart: '0.65rem' }}>
-        <button type="button" className="btn btn--primary" onClick={() => { onChooseRole('everyday'); }}>
-          {isAr ? 'مهام يومية (دمج، ضغط، توقيع)' : 'Everyday tasks (merge, shrink, sign)'}
+        <button type="button" className="btn btn--sm" onClick={() => { onChooseRole('student'); }}>
+          {isAr ? 'الدراسة' : 'Student'}
         </button>
-        <button type="button" className="btn" onClick={() => { onChooseRole('student'); }}>
-          {isAr ? 'الدراسة والجامعة (رسائل، مراجع، ملاحظات)' : 'Studying (theses, citations, notes)'}
+        <button type="button" className="btn btn--sm" onClick={() => { onChooseRole('teacher'); }}>
+          {isAr ? 'التدريس' : 'Teacher'}
         </button>
-        <button type="button" className="btn" onClick={() => { onChooseRole('teacher'); }}>
-          {isAr ? 'التدريس (اختبارات، تصحيح، كشوف)' : 'Teaching (exams, grading, rosters)'}
-        </button>
+        <button type="button" className="icon-btn" aria-label={isAr ? 'إخفاء' : 'Dismiss'} onClick={onSkip}>×</button>
       </div>
     </section>
   );

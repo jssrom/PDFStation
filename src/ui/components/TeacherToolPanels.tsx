@@ -1,6 +1,8 @@
 import { useState, type ChangeEvent } from 'react';
 import type { FormFillOverlayItem } from '@core/types.everyday';
+import { parseGradeReportRows } from '@core/utils/gradeCsvParser';
 import { restoreNamesToAnonymousMarksCsv } from '@core/utils/anonymousMarksCsv';
+import { computeFeedbackApprovalKey, parseFeedbackMappingCsv } from '@core/utils/feedbackMapping';
 import type {
   AccessibleVariantKind,
   GradeMarkItem,
@@ -61,6 +63,7 @@ export interface Stage6OptionsState {
   readonly anonCodePrefix: string;
   readonly anonMaskTopRatio: number;
   readonly anonMaskHeightRatio: number;
+  readonly anonRotatedStrategy: 'require-review' | 'dual-edge';
   readonly practiceKind: PracticePaperKind;
   readonly practicePaperSize: 'A4' | 'A3';
   readonly practicePageCount: number;
@@ -81,6 +84,8 @@ export interface Stage6OptionsState {
   readonly gradeReportCourse: string;
   readonly gradeReportMaxScore: number;
   readonly gradeReportPassPct: number;
+  readonly gradeReportScoreCol: number | null;
+  readonly gradeReportMissingPolicy: 'exclude-missing' | 'count-as-zero';
   readonly attendScanRoster: string;
   readonly attendScanRowsPerPage: number;
   readonly attendScanDirection: 'rtl' | 'ltr';
@@ -109,6 +114,8 @@ export interface Stage6OptionsState {
   readonly feedbackMappingCsv: string;
   readonly feedbackNote: string;
   readonly feedbackHandoffConfirmed: boolean;
+  readonly feedbackApprovalKey: string;
+  readonly feedbackExcludedCodes: readonly string[];
   readonly verifySplitExpectedCount: number;
   readonly verifySplitExpectedPages: number;
   readonly verifySplitCodePrefix: string;
@@ -466,6 +473,11 @@ export function TeacherToolPanels({
             </select>
           </label>
         </div>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'يطابق النص العربي عبر المقاطع المنقسمة وأشكال العرض والتشكيل والترتيب البصري، ويعرض قائمة المواضع المطموسة بعد التحقق.'
+            : 'Matches Arabic across split PDF runs, Presentation Forms, diacritics, and visual RTL order, then verifies removal.'}
+        </p>
       </div>
     );
   }
@@ -524,6 +536,15 @@ export function TeacherToolPanels({
           <label className="field"><span>{isAr ? 'موقع غطاء الاسم من الأعلى (%)' : 'Mask Top Offset (%)'}</span><input type="number" min={0} max={40} className="text-input" value={Math.round(stage6.anonMaskTopRatio * 100)} onChange={(e) => { onChange('anonMaskTopRatio', Math.min(0.4, Math.max(0, (Number(e.target.value) || 0) / 100))); }} /></label>
           <label className="field"><span>{isAr ? 'ارتفاع غطاء الاسم (%)' : 'Mask Height (%)'}</span><input type="number" min={4} max={20} className="text-input" value={Math.round(stage6.anonMaskHeightRatio * 100)} onChange={(e) => { onChange('anonMaskHeightRatio', Math.min(0.2, Math.max(0.04, (Number(e.target.value) || 8) / 100))); }} /></label>
         </div>
+        <SegmentedControl
+          label={isAr ? 'معالجة الصفحات المدوّرة (90°/180°/270°)' : 'Rotated page handling'}
+          value={stage6.anonRotatedStrategy}
+          onChange={(val) => { onChange('anonRotatedStrategy', val); }}
+          options={[
+            { value: 'require-review', label: isAr ? 'إيقاف وطلب المراجعة (الأكثر أماناً)' : 'Halt & require review (safest)' },
+            { value: 'dual-edge', label: isAr ? 'طمس الحافة العلوية والحواف الجانبية' : 'Mask top & rotated edges (dual-edge)' },
+          ]}
+        />
 
         <details style={{ marginBlockStart: '0.5rem' }}>
           <summary style={{ cursor: 'pointer', fontWeight: 700 }}>
@@ -569,7 +590,7 @@ export function TeacherToolPanels({
           />
           <label className="field"><span>{isAr ? 'عدد الصفحات (1–20)' : 'Pages (1–20)'}</span><input type="number" min={1} max={20} className="text-input" value={stage6.practicePageCount} onChange={(e) => { onChange('practicePageCount', Math.min(20, Math.max(1, Number(e.target.value) || 1))); }} /></label>
           <label className="field"><span>{isAr ? 'عنوان الورقة (اختياري)' : 'Header Title (Optional)'}</span><input type="text" className="text-input" value={stage6.practiceTitle} onChange={(e) => { onChange('practiceTitle', e.target.value); }} /></label>
-          <label className="field"><span>{isAr ? 'خط عربي لأحرف التدريب المنقّطة (اختياري)' : 'Arabic Font for Traceable Letters (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <label className="field"><span>{isAr ? 'خط عربي مخصص .ttf (اختياري — يُرسم العربي تلقائياً بخط الجهاز)' : 'Custom Arabic .ttf Font (Optional — uses device Arabic font automatically)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
         </div>
       </div>
     );
@@ -626,8 +647,8 @@ export function TeacherToolPanels({
         </label>
         <p className="field-hint" style={{ margin: 0 }}>
           {isAr
-            ? 'الدوائر المزدوجة أو الباهتة تُعزل تلقائياً في قائمة مراجعة المعلم قبل اعتماد الدرجات النهائية.'
-            : 'Double marks and faint marks are automatically routed to a teacher review queue before finalizing grades.'}
+            ? 'تتحقق الأداة من علامات المحاذاة الأربع وبنية القالب قبل القراءة، وتصحّح الإزاحة تلقائياً، وتعزل الإجابات الملتبسة كـ REVIEW دون احتسابها خطأ.'
+            : 'Validates all 4 corner fiducial markers and template metadata before reading, compensates shifts automatically, and holds ambiguous marks as REVIEW (never scored WRONG).'}
         </p>
       </div>
     );
@@ -659,47 +680,155 @@ export function TeacherToolPanels({
             <textarea className="text-input" rows={5} value={stage6.modMarkerBCsv} onChange={(e) => { onChange('modMarkerBCsv', e.target.value); }} placeholder={'Code,Criterion,Score\nANON-001,Analysis,14\nANON-001,Clarity,9'} />
           </label>
         </div>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'تُصدَّر جميع السجلات غير المتطابقة بحالة MISSING_A أو MISSING_B للمراجعة ولا تُحذف بصمت.'
+            : 'Unpaired entries missing one marker are kept in the report as MISSING_A / MISSING_B for reconciliation.'}
+        </p>
       </div>
     );
   }
 
   if (activeTool === 'private-feedback-return') {
-    const codeMap = new Map<string, string>();
-    stage6.feedbackMappingCsv.replace(/\r\n/g, '\n').split('\n').forEach((line, idx) => {
-      const parts = line.split(/[,;\t]/).map((p) => p.replace(/^"|"$/g, '').trim());
-      const c = parts[0] ?? '';
-      const r = parts[1] ?? '';
-      if (idx === 0 && /^code$/i.test(c)) return;
-      if (c.length > 0 && r.length > 0) codeMap.set(c.toUpperCase(), r);
+    const parsedMap = parseFeedbackMappingCsv(stage6.feedbackMappingCsv);
+    const codeMap = parsedMap.codeToRecipient;
+    const excludedSet = new Set(stage6.feedbackExcludedCodes.map((c) => c.trim().toUpperCase()));
+    const currentApprovalKey = computeFeedbackApprovalKey(
+      loadedDocsMeta,
+      stage6.feedbackMappingCsv,
+      stage6.feedbackExcludedCodes,
+      stage6.feedbackNote,
+    );
+    const isApprovalCurrent =
+      stage6.feedbackHandoffConfirmed &&
+      currentApprovalKey.length > 0 &&
+      stage6.feedbackApprovalKey === currentApprovalKey;
+
+    const invalidateApproval = (): void => {
+      if (stage6.feedbackHandoffConfirmed || stage6.feedbackApprovalKey.length > 0) {
+        onChange('feedbackHandoffConfirmed', false);
+        onChange('feedbackApprovalKey', '');
+      }
+    };
+
+    const toggleExcludeCode = (code: string): void => {
+      const upper = code.trim().toUpperCase();
+      const next = excludedSet.has(upper)
+        ? stage6.feedbackExcludedCodes.filter((c) => c.trim().toUpperCase() !== upper)
+        : [...stage6.feedbackExcludedCodes, upper];
+      onChange('feedbackExcludedCodes', next);
+      invalidateApproval();
+    };
+
+    const unmatchedActive = loadedDocsMeta.filter((d) => {
+      const code = d.fileName.replace(/\.pdf$/i, '').trim().toUpperCase();
+      return !codeMap.has(code) && !excludedSet.has(code);
     });
+    const matchedCount = loadedDocsMeta.filter((d) => {
+      const code = d.fileName.replace(/\.pdf$/i, '').trim().toUpperCase();
+      return codeMap.has(code);
+    }).length;
+    const canConfirm =
+      parsedMap.duplicateCodes.length === 0 &&
+      unmatchedActive.length === 0 &&
+      matchedCount > 0;
+
     return (
       <div className="tool-panel">
         <label className="field">
           <span>{isAr ? 'جدول مطابقة الأكواد المحلي CSV (الكود، اسم الطالب)' : 'Local Anonymous Mapping CSV (Code,Student Name)'}</span>
-          <textarea className="text-input" rows={4} value={stage6.feedbackMappingCsv} onChange={(e) => { onChange('feedbackMappingCsv', e.target.value); }} placeholder={'Code,Original File\nANON-001,Noor Al-Balushi\nANON-002,Ahmed Al-Harthi'} />
+          <textarea
+            className="text-input"
+            rows={4}
+            value={stage6.feedbackMappingCsv}
+            onChange={(e) => {
+              onChange('feedbackMappingCsv', e.target.value);
+              invalidateApproval();
+            }}
+            placeholder={'Code,Original File\nANON-001,"Al-Harthi, Noor"\nANON-002,Ahmed Al-Balushi'}
+          />
         </label>
+        {parsedMap.duplicateCodes.length > 0 && (
+          <div className="alert-banner alert-banner--danger" role="alert">
+            <span>
+              ⚠ {isAr
+                ? `أكواد مكررة في الجدول (يجب إصلاحها قبل التصدير): ${parsedMap.duplicateCodes.join('، ')}`
+                : `Duplicate blind code(s) in CSV (must be fixed before export): ${parsedMap.duplicateCodes.join(', ')}`}
+            </span>
+          </div>
+        )}
         <div className="form-grid">
-          <label className="field"><span>{isAr ? 'رسالة التغذية الراجعة المرفقة' : 'Instructor cover note'}</span><input type="text" className="text-input" value={stage6.feedbackNote} onChange={(e) => { onChange('feedbackNote', e.target.value); }} placeholder={isAr ? 'مرفق ورقتك المصححة مع الدرجات والملاحظات.' : 'Attached is your graded paper with instructor comments.'} /></label>
+          <label className="field">
+            <span>{isAr ? 'رسالة التغذية الراجعة المرفقة' : 'Instructor cover note'}</span>
+            <input
+              type="text"
+              className="text-input"
+              value={stage6.feedbackNote}
+              onChange={(e) => {
+                onChange('feedbackNote', e.target.value);
+                invalidateApproval();
+              }}
+              placeholder={isAr ? 'مرفق ورقتك المصححة مع الدرجات والملاحظات.' : 'Attached is your graded paper with instructor comments.'}
+            />
+          </label>
           <label className="field"><span>{isAr ? 'خط عربي للأسماء العربية (اختياري)' : 'Arabic font (optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
         </div>
         {loadedDocsMeta.length > 0 && (
           <div className="cost-preview-banner" role="region" aria-label={isAr ? 'مراجعة المستلمين قبل التسليم' : 'Verify recipients before handoff'}>
-            <strong>🛡 {isAr ? 'تأكيد مطابقة المستلمين قبل التصدير:' : 'Verify recipient + paper match before handoff:'}</strong>
+            <strong>🛡 {isAr ? 'تأكيد مطابقة المستلمين قبل التصدير (يُبطَل عند أي تعديل):' : 'Verify recipient + paper match before handoff (resets on any edit):'}</strong>
             <ul className="doc-list" style={{ marginBlockStart: '0.4rem' }}>
               {loadedDocsMeta.map((d) => {
                 const code = d.fileName.replace(/\.pdf$/i, '').trim().toUpperCase();
                 const matchedName = codeMap.get(code);
+                const isExcluded = excludedSet.has(code);
                 return (
-                  <li key={d.id} className="doc-item">
-                    <span><strong><bdi>{d.fileName}</bdi></strong> → {matchedName !== undefined ? <strong className="text-safe">{matchedName}</strong> : <span className="text-warn">{isAr ? 'غير مطابق في الجدول' : 'Unmatched in CSV'}</span>}</span>
+                  <li key={d.id} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.4rem' }}>
+                    <span>
+                      <strong><bdi>{d.fileName}</bdi></strong> →{' '}
+                      {matchedName !== undefined ? (
+                        <strong className="text-safe">{matchedName}</strong>
+                      ) : isExcluded ? (
+                        <span className="field-hint" style={{ margin: 0 }}>{isAr ? 'مستبعد عمداً' : 'Explicitly excluded'}</span>
+                      ) : (
+                        <span className="text-warn">{isAr ? 'غير مطابق (يمنع التصدير)' : 'Unmatched (blocks export)'}</span>
+                      )}
+                    </span>
+                    {matchedName === undefined && (
+                      <label className="checkbox-label" style={{ marginInlineStart: 'auto' }}>
+                        <input type="checkbox" checked={isExcluded} onChange={() => { toggleExcludeCode(code); }} />
+                        <span>{isAr ? 'استبعاد هذا الملف' : 'Exclude'}</span>
+                      </label>
+                    )}
                   </li>
                 );
               })}
             </ul>
             <label className="checkbox-label" style={{ marginBlockStart: '0.45rem' }}>
-              <input type="checkbox" checked={stage6.feedbackHandoffConfirmed} onChange={(e) => { onChange('feedbackHandoffConfirmed', e.target.checked); }} />
-              <span>{isAr ? 'أؤكد مراجعة أسماء المستلمين ومطابقتها للأوراق المصححة قبل التصدير' : 'I verified every recipient name matches its graded paper before handoff'}</span>
+              <input
+                type="checkbox"
+                checked={isApprovalCurrent}
+                disabled={!canConfirm}
+                onChange={(e) => {
+                  const checked = e.target.checked && canConfirm;
+                  onChange('feedbackHandoffConfirmed', checked);
+                  onChange('feedbackApprovalKey', checked ? currentApprovalKey : '');
+                }}
+              />
+              <span>
+                {isAr
+                  ? `أؤكد مراجعة ${String(matchedCount)} مستلم/مستلمين ومطابقتهم للأوراق المصححة قبل التصدير`
+                  : `I verified all ${String(matchedCount)} matched recipient(s) against their graded papers`}
+              </span>
             </label>
+            {!canConfirm && (
+              <p className="field-hint text-warn" style={{ margin: '0.25rem 0 0' }}>
+                {parsedMap.duplicateCodes.length > 0
+                  ? isAr ? 'أزل الأكواد المكررة لتفعيل التأكيد.' : 'Remove duplicate codes to enable confirmation.'
+                  : unmatchedActive.length > 0
+                    ? isAr ? 'أضف الأكواد غير المطابقة للجدول أو استبعدها صراحة لتفعيل التأكيد.' : 'Match or explicitly exclude every unmatched file to enable confirmation.'
+                    : isAr ? 'يجب وجود ملف مطابق واحد على الأقل للتصدير.' : 'At least one matched submission is required to export.'}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -830,17 +959,70 @@ export function TeacherToolPanels({
   }
 
   if (activeTool === 'grade-report-pdf') {
+    const preview = parseGradeReportRows(
+      stage6.gradeReportCsv,
+      stage6.gradeReportMaxScore,
+      stage6.gradeReportScoreCol ?? undefined,
+    );
     return (
       <div className="tool-panel">
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'اسم المقرر والقسم' : 'Course & department title'}</span><input type="text" className="text-input" value={stage6.gradeReportCourse} onChange={(e) => { onChange('gradeReportCourse', e.target.value); }} placeholder="CS 201 — Midterm Report" /></label>
           <label className="field"><span>{isAr ? 'الدرجة العظمى' : 'Maximum score'}</span><input type="number" min={1} max={1000} className="text-input" value={stage6.gradeReportMaxScore} onChange={(e) => { onChange('gradeReportMaxScore', Math.max(1, Number(e.target.value) || 100)); }} /></label>
           <label className="field"><span>{isAr ? 'نسبة النجاح (%)' : 'Pass threshold (%)'}</span><input type="number" min={10} max={100} className="text-input" value={stage6.gradeReportPassPct} onChange={(e) => { onChange('gradeReportPassPct', Math.min(100, Math.max(10, Number(e.target.value) || 60))); }} /></label>
+          <label className="field">
+            <span>{isAr ? 'عمود الدرجة' : 'Score column'}</span>
+            <select
+              className="select-input"
+              value={stage6.gradeReportScoreCol === null ? 'auto' : String(stage6.gradeReportScoreCol)}
+              onChange={(e) => {
+                const v = e.target.value;
+                onChange('gradeReportScoreCol', v === 'auto' ? null : Number(v));
+              }}
+            >
+              <option value="auto">{isAr ? `تلقائي (${preview.headers[preview.detectedScoreColumnIndex] ?? 'الأخير'})` : `Auto (${preview.headers[preview.detectedScoreColumnIndex] ?? 'last'})`}</option>
+              {preview.headers.map((h, idx) => (
+                <option key={`col-${String(idx)}`} value={String(idx)}>{h}</option>
+              ))}
+            </select>
+          </label>
         </div>
+        <SegmentedControl
+          label={isAr ? 'معاملة الدرجات الفارغة (الغياب)' : 'Blank / missing mark handling'}
+          value={stage6.gradeReportMissingPolicy}
+          onChange={(val) => { onChange('gradeReportMissingPolicy', val); }}
+          options={[
+            { value: 'exclude-missing', label: isAr ? 'استبعاد من المتوسط والوسيط' : 'Exclude from average & pass rate' },
+            { value: 'count-as-zero', label: isAr ? 'احتساب الغياب صفراً (0)' : 'Count missing as 0' },
+          ]}
+        />
         <label className="field">
-          <span>{isAr ? 'بيانات الدرجات CSV (الاسم، الرقم، الدرجة)' : 'Marks CSV (Name,ID,Score)'}</span>
-          <textarea className="text-input" rows={6} value={stage6.gradeReportCsv} onChange={(e) => { onChange('gradeReportCsv', e.target.value); }} placeholder={'Name,ID,Score\nAhmed,104201,92\nFatima,104202,84\nSalim,104203,55'} />
+          <span>{isAr ? 'بيانات الدرجات CSV (الاسم، الرقم، الدرجة — يدعم الأرقام العربية والفارسية)' : 'Marks CSV (Name,ID,Score — supports Arabic/Persian numerals)'}</span>
+          <textarea className="text-input" rows={5} value={stage6.gradeReportCsv} onChange={(e) => { onChange('gradeReportCsv', e.target.value); }} placeholder={'Name,ID,Score\nAli,012,۹۰\nFatma,013,۸۰'} />
         </label>
+        {preview.rows.length > 0 && (
+          <div className="cost-preview-banner" role="region" aria-label={isAr ? 'معاينة قراءة الدرجات' : 'Parsed grade preview'}>
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBlockEnd: '0.35rem' }}>
+              <span className="text-safe">✓ {isAr ? `مقروء: ${String(preview.scoredCount)}` : `Scored: ${String(preview.scoredCount)}`}</span>
+              {preview.missingCount > 0 && <span className="text-warn">○ {isAr ? `ناقص/غائب: ${String(preview.missingCount)}` : `Missing: ${String(preview.missingCount)}`}</span>}
+              {preview.invalidCount > 0 && <span className="text-warn">⚠ {isAr ? `غير صالح: ${String(preview.invalidCount)}` : `Invalid: ${String(preview.invalidCount)}`}</span>}
+            </div>
+            <ul className="doc-list" style={{ margin: 0, maxBlockSize: '150px', overflowY: 'auto' }}>
+              {preview.rows.slice(0, 12).map((row) => (
+                <li key={`gr-${String(row.rowNumber)}`} className="doc-item" style={{ fontSize: '0.82rem', paddingBlock: '0.25rem' }}>
+                  <span><strong>{row.name}</strong>{row.studentId.length > 0 ? ` (${row.studentId})` : ''}</span>
+                  <span className={row.status === 'scored' ? 'text-safe' : 'text-warn'}>
+                    {row.status === 'scored'
+                      ? `${String(row.parsedScore ?? 0)} / ${String(stage6.gradeReportMaxScore)}`
+                      : row.status === 'missing'
+                        ? (isAr ? 'غائب / فارغ' : 'MISSING')
+                        : (isAr ? `قيمة غير صالحة (${row.rawScoreText})` : `INVALID (${row.rawScoreText})`)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     );
   }

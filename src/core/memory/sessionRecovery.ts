@@ -71,11 +71,8 @@ export async function persistSessionBackup(
 
   for (const entry of entries) {
     try {
-      let persistedInOpfs = entry.alreadyInOpfs;
-      if (!persistedInOpfs) {
-        const written = await documentStore.writeFromBlob(entry.id, entry.blob);
-        persistedInOpfs = written.backend === 'opfs';
-      }
+      const written = await documentStore.writeFromBlob(entry.id, entry.blob, 'backup');
+      const persistedInOpfs = written.backend === 'opfs';
       if (persistedInOpfs) {
         byId.set(entry.id, {
           id: entry.id,
@@ -111,7 +108,7 @@ export async function restoreFilesFromSession(
   const files: File[] = [];
   for (const meta of metas) {
     try {
-      const buffer = await documentStore.readAsArrayBuffer(meta.id);
+      const buffer = await documentStore.readAsArrayBuffer(meta.id, 'backup');
       files.push(new File([buffer], meta.fileName, { type: 'application/pdf' }));
       await documentStore.remove(meta.id);
     } catch {

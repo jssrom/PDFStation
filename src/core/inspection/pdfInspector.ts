@@ -1,5 +1,6 @@
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { extractRootOutlines } from '../engines/structural/outlineBuilder';
+import { getVisualPageGeometry } from '../utils/pageGeometry';
 import type {
   DocumentId,
   InspectionWarningCode,
@@ -109,21 +110,23 @@ export async function inspectPdfBuffer(
   const hasByteRange = containsBytePattern(bytes, '/ByteRange');
   let hasDigitalSignature = sigCount > 0 || (hasByteRange && containsBytePattern(bytes, '/Sig'));
 
-  const tokenSet = new Set<ScriptToken>();
+  const rawByteTokenSet = new Set<ScriptToken>();
   for (const token of RAW_UNCONDITIONAL_SCRIPT_TOKENS) {
     if (containsBytePattern(bytes, token)) {
-      tokenSet.add(token);
+      rawByteTokenSet.add(token);
     }
   }
-  // Only flag raw /OpenAction if raw JS/Launch is also present (avoids false positives on benign "open at page 1")
   if (
     containsBytePattern(bytes, '/OpenAction') &&
     (containsBytePattern(bytes, '/JS') ||
       containsBytePattern(bytes, '/JavaScript') ||
       containsBytePattern(bytes, '/Launch'))
   ) {
-    tokenSet.add('/OpenAction');
+    rawByteTokenSet.add('/OpenAction');
   }
+  const confirmedTokenSet = new Set<ScriptToken>();
+  const confirmedScriptObjects: string[] = [];
+  let firstPageGeometryMm: PdfInspectionReport['firstPageGeometryMm'] = undefined;
 
   const hasEncryptDict = containsBytePattern(bytes, '/Encrypt');
   let pageCount = 0;
@@ -144,17 +147,45 @@ export async function inspectPdfBuffer(
     pageCount = pdfDoc.getPageCount();
     existingBookmarks = extractRootOutlines(pdfDoc).map((b) => ({ title: b.title, pageNumber: b.targetPageIndex + 1 }));
 
-    // Check Catalog /OpenAction semantically: arrays like [pageRef /Fit] or /S /GoTo are benign navigation!
+    // F29: Measure real first-page TrimBox/CropBox geometry in mm & detect mixed page sizes
+    const parsedPages = pdfDoc.getPages();
+    const firstPg = parsedPages[0];
+    if (firstPg !== undefined) {
+      const ptToMm = 25.4 / 72;
+      const g0 = getVisualPageGeometry(firstPg);
+      const trim0 = firstPg.getTrimBox();
+      const swapped0 = g0.rotation === 90 || g0.rotation === 270;
+      const w0Mm = Number(((swapped0 ? trim0.height : trim0.width) * ptToMm).toFixed(1));
+      const h0Mm = Number(((swapped0 ? trim0.width : trim0.height) * ptToMm).toFixed(1));
+      let mixedSizes = false;
+      for (let piIdx = 1; piIdx < parsedPages.length; piIdx += 1) {
+        const pg = parsedPages[piIdx];
+        if (pg === undefined) continue;
+        const g = getVisualPageGeometry(pg);
+        const tr = pg.getTrimBox();
+        const sw = g.rotation === 90 || g.rotation === 270;
+        const wMm = Number(((sw ? tr.height : tr.width) * ptToMm).toFixed(1));
+        const hMm = Number(((sw ? tr.width : tr.height) * ptToMm).toFixed(1));
+        if (Math.abs(wMm - w0Mm) > 1.5 || Math.abs(hMm - h0Mm) > 1.5) {
+          mixedSizes = true;
+          break;
+        }
+      }
+      firstPageGeometryMm = { widthMm: w0Mm, heightMm: h0Mm, rotation: g0.rotation, mixedSizes };
+    }
+
+    // F12: Check Catalog /OpenAction semantically & record confirmed object IDs
     const openActionDict = pdfDoc.catalog.lookupMaybe(PDFName.of('OpenAction'), PDFDict);
     if (openActionDict !== undefined) {
       const subtype = openActionDict.get(PDFName.of('S'));
       const subtypeName = subtype instanceof PDFName ? subtype.decodeText() : '';
       if (DANGEROUS_ACTION_SUBTYPES.has(subtypeName) || openActionDict.has(PDFName.of('JS'))) {
-        tokenSet.add('/OpenAction');
+        confirmedTokenSet.add('/OpenAction');
+        confirmedScriptObjects.push(`Catalog /OpenAction (/${subtypeName || 'JS'})`);
       }
     }
 
-    for (const [, obj] of pdfDoc.context.enumerateIndirectObjects()) {
+    for (const [ref, obj] of pdfDoc.context.enumerateIndirectObjects()) {
       if (!(obj instanceof PDFDict)) continue;
 
       const typeVal = obj.get(PDFName.of('Type'));
@@ -166,11 +197,17 @@ export async function inspectPdfBuffer(
       for (const [keyObj, valObj] of obj.entries()) {
         const keyName = `/${keyObj.decodeText()}`;
         const mappedKey = DANGEROUS_DICT_KEYS.get(keyName);
-        if (mappedKey !== undefined) tokenSet.add(mappedKey);
+        if (mappedKey !== undefined) {
+          confirmedTokenSet.add(mappedKey);
+          confirmedScriptObjects.push(`obj ${ref.toString()} (${keyName})`);
+        }
         if (valObj instanceof PDFName) {
           const valName = `/${valObj.decodeText()}`;
           const mappedVal = DANGEROUS_DICT_KEYS.get(valName);
-          if (mappedVal !== undefined) tokenSet.add(mappedVal);
+          if (mappedVal !== undefined) {
+            confirmedTokenSet.add(mappedVal);
+            confirmedScriptObjects.push(`obj ${ref.toString()} (${keyName} ${valName})`);
+          }
         }
       }
     }
@@ -201,7 +238,11 @@ export async function inspectPdfBuffer(
     isCorrupted = true;
   }
 
-  const detectedScriptTokens = Array.from(tokenSet);
+  // F12: Separate confirmed parsed-object scripts from unverified raw byte matches.
+  // If parsing failed (isCorrupted), fall back conservatively to raw byte matches.
+  const confirmedScriptTokens = Array.from(confirmedTokenSet);
+  const unverifiedScriptByteTokens = Array.from(rawByteTokenSet).filter((t) => !confirmedTokenSet.has(t));
+  const detectedScriptTokens = isCorrupted ? Array.from(new Set([...confirmedScriptTokens, ...unverifiedScriptByteTokens])) : confirmedScriptTokens;
   const hasEmbeddedScripts = detectedScriptTokens.length > 0;
 
   const warnings: InspectionWarningCode[] = [];
@@ -223,7 +264,11 @@ export async function inspectPdfBuffer(
     signatureFieldCount: Math.max(sigCount, hasDigitalSignature ? 1 : 0),
     hasEmbeddedScripts,
     detectedScriptTokens,
+    confirmedScriptTokens,
+    ...(confirmedScriptObjects.length > 0 ? { confirmedScriptObjects: confirmedScriptObjects.slice(0, 12) } : {}),
+    ...(unverifiedScriptByteTokens.length > 0 ? { unverifiedScriptByteTokens } : {}),
     hasFormFields,
+    ...(firstPageGeometryMm !== undefined ? { firstPageGeometryMm } : {}),
     metadata,
     warnings,
     ...(existingBookmarks.length > 0 ? { existingBookmarks } : {}),

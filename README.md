@@ -1,9 +1,9 @@
-# PDF Studio (`PDFToolbox-WASM`) — v5.0.0
+# PDF Studio (`PDFToolbox-WASM`) — v5.1.0
 
 **100% offline, zero-upload Arabic & English PDF Studio powered by WebAssembly and Web Workers.**  
 Everything runs locally inside your browser, desktop app, or mobile device — no accounts, no file uploads, and no tracking.
 
-## Highlights in v5.0.0 (131 Registered Tools · 87 Clean Sidebar Entries)
+## Highlights in v5.1.0 (131 Registered Tools · 87 Clean Sidebar Entries)
 
 - **Quiet Visual & Bilingual Design:** Above-the-fold `Choose files` + `Try sample` hero bar, single-row compressed header, What's New menu dot, balanced `4×2` home cards that collapse into an active-job breadcrumb, quiet light (`#F4F7FB`) & neutral dark (`#090F1D`) surfaces, paper-proportioned thumbnails with rotation badges and source-doc letter/colour tabs (`A`, `B`, `C`), size-vs-limit visual charts, synchronized Zoom/Pan & Side-by-Side Before/After comparison, and Redaction Proof review.
 - **UI, UX & Ease of Use:** Explicit paired `Slot A / Slot B + Swap` inputs, everyday & Gulf Arabic question search inside `Ctrl/⌘+K`, destructive-cost impact previews before Flatten/Rasterize/Redaction, fast 2-candidate Page 1 compression proofs, Pipeline Dry-Run validation, tool-matched sample PDFs, page-range sentence previews, localized keyboard-complete page grid, and Easy Mode (125% text, large buttons, zero decorative motion).

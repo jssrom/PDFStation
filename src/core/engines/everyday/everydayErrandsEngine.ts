@@ -32,6 +32,7 @@ import {
   sanitizeZipEntryName,
 } from '../../utils/securityUtils';
 import { executeTargetSizeCompress } from '../campus/academicEngine';
+import { prepareLocalOcrWorkerOptions } from '../campus/ocrAssetCache';
 import { executeNormalizePages } from '../campus/studyEngine';
 import { executeStructuralOperation, type ProgressCallback } from '../structural/structuralEngine';
 import { executeGrayscalePdf } from './everydayEngine';
@@ -429,15 +430,11 @@ export async function executePhotoToText(
   op: Extract<EverydayToolOperation, { readonly tool: 'photo-to-text' }>,
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly extractedText: string }> {
-  if (op.allowRemoteModelDownload !== true) {
-    throw new PdfToolboxDomainError(
-      'OCR_MODELS_NOT_INSTALLED',
-      'OCR requires enabling the one-time local language pack download first.',
-    );
-  }
-  onProgress(15, 'loading-ocr-for-photo');
+  onProgress(10, 'loading-ocr-for-photo');
+  const prepared = await prepareLocalOcrWorkerOptions(op.language, op.allowRemoteModelDownload === true);
   const { createWorker } = await import('tesseract.js');
   const worker = await createWorker(op.language, 1, {
+    ...prepared.workerOptions,
     logger: (m: { readonly progress?: number }) => {
       if (typeof m.progress === 'number') onProgress(20 + Math.round(m.progress * 70), 'reading-photo-text');
     },
@@ -446,7 +443,7 @@ export async function executePhotoToText(
     const blob = new Blob([op.photoBuffer], { type: op.photoMimeType });
     const res = await worker.recognize(blob);
     const text = res.data.text.trim();
-    const txtBytes = new TextEncoder().encode(`\uFEFF${text}`);
+    const txtBytes = new TextEncoder().encode(`﻿${text}`);
     onProgress(100, 'done');
     return {
       extractedText: text || '(No text detected in this photo)',
@@ -461,6 +458,7 @@ export async function executePhotoToText(
     };
   } finally {
     await worker.terminate();
+    prepared.revokeBlobUrls();
   }
 }
 

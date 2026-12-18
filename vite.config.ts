@@ -44,7 +44,7 @@ export default defineConfig({
         navigateFallback: 'index.html',
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/.*(?:tesseract|tessdata)/i,
+            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/(?:npm\/(?:@?tesseract\.js[^/]*)|gh\/naptha\/tessdata)/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'pdftoolbox-ocr-pack-v1',
@@ -80,21 +80,8 @@ export default defineConfig({
             },
           },
         ],
-        share_target: {
-          action: './?share-target=1',
-          method: 'POST',
-          enctype: 'multipart/form-data',
-          params: {
-            title: 'title',
-            text: 'text',
-            files: [
-              {
-                name: 'shared_files',
-                accept: ['application/pdf', '.pdf', 'image/jpeg', 'image/png', 'image/webp'],
-              },
-            ],
-          },
-        },
+        // F11: share_target POST disabled until a dedicated local Service Worker POST receiver
+        // is verified offline on a signed device (prevents OS shares reaching the host).
       },
     }),
   ],

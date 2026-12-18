@@ -149,7 +149,7 @@ export async function executeInkCoverageCheck(
       // Legend badge at bottom
       page.drawRectangle({ x: 10, y: 8, width: Math.min(rendered.pageWidthPt - 20, 340), height: 18, color: rgb(0.98, 0.99, 1), borderColor: rgb(0.7, 0.75, 0.82), borderWidth: 0.6 });
       page.drawText(
-        `Page ${String(i + 1)}: Peak ~${String(heat.peakTacPercent)}% | Over ${String(limit)}%: ${String(heat.overLimitPercent)}% (Red = Over Limit)`,
+        `ESTIMATE p.${String(i + 1)}: ~${String(heat.peakTacPercent)}% peak | >${String(limit)}%: ${String(heat.overLimitPercent)}% (sRGB approx., not RIP)`,
         { x: 16, y: 13, size: 8, font, color: heat.overLimitPercent > 0 ? rgb(0.75, 0.08, 0.16) : rgb(0.04, 0.45, 0.28) },
       );
 
@@ -585,10 +585,31 @@ export async function executePdfXPreflight(
   if (doc.isEncrypted) failedRules.push('Document is encrypted (prohibited by PDF/X).');
   else passedRules.push('Unencrypted PDF (required).');
 
-  // 2. OutputIntent required
+  // 2. OutputIntent required (F30: verify /S /GTS_PDFX and ICC /DestOutputProfile or /OutputConditionIdentifier)
   const outputIntents = doc.catalog.lookupMaybe(PDFName.of('OutputIntents'), PDFArray);
-  if (outputIntents !== undefined && outputIntents.size() > 0) passedRules.push('CMYK /OutputIntents entry present in catalog.');
-  else failedRules.push('Missing /OutputIntents ICC output condition in catalog.');
+  let hasValidPdfXIntent = false;
+  let hasOutputProfile = false;
+  if (outputIntents !== undefined) {
+    for (let oiIdx = 0; oiIdx < outputIntents.size(); oiIdx += 1) {
+      const oiDict = outputIntents.lookupMaybe(oiIdx, PDFDict);
+      if (oiDict === undefined) continue;
+      if (oiDict.get(PDFName.of('S')) === PDFName.of('GTS_PDFX')) {
+        if (oiDict.has(PDFName.of('DestOutputProfile'))) hasOutputProfile = true;
+        if (oiDict.has(PDFName.of('OutputConditionIdentifier')) || oiDict.has(PDFName.of('DestOutputProfile'))) {
+          hasValidPdfXIntent = true;
+        }
+      }
+    }
+  }
+  if (hasValidPdfXIntent) {
+    passedRules.push(
+      hasOutputProfile
+        ? 'Valid /GTS_PDFX OutputIntent with embedded /DestOutputProfile found.'
+        : 'Valid /GTS_PDFX OutputIntent identifier found (ICC profile embedding unverified).',
+    );
+  } else {
+    failedRules.push('Missing valid /GTS_PDFX /OutputIntents entry with ICC output condition in catalog.');
+  }
 
   // 3. TrimBox or ArtBox required on every page
   const missingTrimCount = pages.filter((p) => !p.node.has(PDFName.of('TrimBox')) && !p.node.has(PDFName.of('ArtBox'))).length;
@@ -619,13 +640,37 @@ export async function executePdfXPreflight(
     if (liveTransPages === 0) passedRules.push('No live transparency detected (PDF/X-1a compliant).');
     else failedRules.push(`Live transparency found on ${String(liveTransPages)} page(s) (prohibited in PDF/X-1a; use PDF/X-4 or flatten).`);
 
-    let rgbCount = 0;
+    let rgbVectorPages = 0;
     for (const p of pages) {
       const stream = getPageStreamText(doc, p);
-      if (/\b(?:rg|RG)\b/.test(stream)) rgbCount += 1;
+      if (/\b(?:rg|RG)\b/.test(stream)) rgbVectorPages += 1;
     }
-    if (rgbCount === 0) passedRules.push('No DeviceRGB vector operators found (PDF/X-1a compliant).');
-    else failedRules.push(`DeviceRGB operators detected on ${String(rgbCount)} page(s) (PDF/X-1a requires CMYK/Spot/Gray only).`);
+    let rgbImageCount = 0;
+    let rgbFormCount = 0;
+    for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFRawStream)) continue;
+      const sub = obj.dict.get(PDFName.of('Subtype'));
+      if (sub === PDFName.of('Image')) {
+        const cs = obj.dict.get(PDFName.of('ColorSpace'));
+        if (cs === PDFName.of('DeviceRGB')) rgbImageCount += 1;
+        else if (cs instanceof PDFArray && cs.size() > 0 && cs.get(0) === PDFName.of('ICCBased')) {
+          const prof = doc.context.lookup(cs.get(1));
+          if (prof instanceof PDFRawStream) {
+            const nObj = prof.dict.get(PDFName.of('N'));
+            if (nObj instanceof PDFNumber && nObj.asNumber() === 3) rgbImageCount += 1;
+          }
+        }
+      } else if (sub === PDFName.of('Form')) {
+        if (/\b(?:rg|RG)\b/.test(decodeContentStream(obj))) rgbFormCount += 1;
+      }
+    }
+    if (rgbVectorPages === 0 && rgbImageCount === 0 && rgbFormCount === 0) {
+      passedRules.push('No DeviceRGB page vectors, nested Form RGB operators, or RGB images detected.');
+    } else {
+      failedRules.push(
+        `RGB color content detected (${String(rgbVectorPages)} page stream(s), ${String(rgbFormCount)} Form XObject(s), ${String(rgbImageCount)} RGB image(s)) — PDF/X-1a requires CMYK/Spot/Gray only.`,
+      );
+    }
   }
 
   const compliance: PdfXComplianceCheck = {
@@ -635,7 +680,8 @@ export async function executePdfXPreflight(
     failedRules,
   };
   const mdLines = [
-    `# ${op.targetStandard} Compliance Check — ${compliance.compliant ? '✓ COMPLIANT' : '❌ NON-COMPLIANT'}`,
+    `# ${op.targetStandard} Structural Check (Prepress Estimate) — ${compliance.compliant ? '✓ STRUCTURAL CHECKS PASSED' : '❌ NON-COMPLIANT'}`,
+    '> ℹ Note: Browser preflight checks structural PDF/X rules (encryption, /GTS_PDFX OutputIntent, TrimBox, font embedding, RGB images/streams, transparency). Final press certification requires a dedicated ICC/RIP preflight tool.',
     '',
     '## Failed Requirements',
     ...(failedRules.length > 0 ? failedRules.map((f) => `- ❌ ${f}`) : ['- None']),

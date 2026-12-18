@@ -21,7 +21,7 @@ export interface UserPreferences {
   readonly documentDirection: DocumentDirectionPref;
 }
 
-export const CURRENT_WHATS_NEW_VERSION = '5.0.0';
+export const CURRENT_WHATS_NEW_VERSION = '5.1.0';
 
 export const DEFAULT_PREFS: UserPreferences = {
   uiMode: 'simple',
@@ -115,15 +115,17 @@ export interface AccentPresetSpec {
   readonly labelAr: string;
   readonly darkPrimary: string;
   readonly darkStrong: string;
+  readonly darkOnPrimary?: string;
   readonly lightPrimary: string;
   readonly lightStrong: string;
+  readonly lightOnPrimary?: string;
 }
 
 export const ACCENT_PRESETS: readonly AccentPresetSpec[] = [
-  { id: 'ocean', labelEn: 'Ocean Blue', labelAr: 'أزرق محيطي', darkPrimary: '#38bdf8', darkStrong: '#0369a1', lightPrimary: '#0369a1', lightStrong: '#0369a1' },
-  { id: 'emerald', labelEn: 'Emerald Teal', labelAr: 'زمردي هادئ', darkPrimary: '#34d399', darkStrong: '#047857', lightPrimary: '#047857', lightStrong: '#047857' },
-  { id: 'indigo', labelEn: 'Royal Indigo', labelAr: 'نيلي ملكي', darkPrimary: '#a5b4fc', darkStrong: '#4338ca', lightPrimary: '#4338ca', lightStrong: '#4338ca' },
-  { id: 'terracotta', labelEn: 'Warm Terracotta', labelAr: 'عقيقي دافئ', darkPrimary: '#fdba74', darkStrong: '#b45309', lightPrimary: '#9a3412', lightStrong: '#9a3412' },
+  { id: 'ocean', labelEn: 'Mint Teal (Default)', labelAr: 'فيروزي هادئ (افتراضي)', darkPrimary: '#69decf', darkStrong: '#69decf', darkOnPrimary: '#09201e', lightPrimary: '#00695f', lightStrong: '#00695f', lightOnPrimary: '#ffffff' },
+  { id: 'emerald', labelEn: 'Emerald Green', labelAr: 'زمردي هادئ', darkPrimary: '#72dfab', darkStrong: '#72dfab', darkOnPrimary: '#06281c', lightPrimary: '#047857', lightStrong: '#047857', lightOnPrimary: '#ffffff' },
+  { id: 'indigo', labelEn: 'Royal Indigo', labelAr: 'نيلي ملكي', darkPrimary: '#a5b4fc', darkStrong: '#4338ca', darkOnPrimary: '#ffffff', lightPrimary: '#4338ca', lightStrong: '#4338ca', lightOnPrimary: '#ffffff' },
+  { id: 'terracotta', labelEn: 'Warm Terracotta', labelAr: 'عقيقي دافئ', darkPrimary: '#ffd17a', darkStrong: '#b45309', darkOnPrimary: '#ffffff', lightPrimary: '#9a3412', lightStrong: '#9a3412', lightOnPrimary: '#ffffff' },
 ];
 
 const THEME_MODE_KEY = 'pdftoolbox.theme.mode.v1';

@@ -10,6 +10,7 @@ export interface InteractivePageCanvasProps {
   readonly loadPdfBuffer: () => Promise<ArrayBuffer | null>;
   readonly docKey: string | null;
   readonly boxes?: readonly RedactionBox[];
+  readonly opaqueBoxes?: boolean;
   readonly onAddBox?: (box: RedactionBox) => void;
   readonly fillItems?: readonly FormFillOverlayItem[];
   readonly onPickPoint?: (pageNumber: number, xRatio: number, yRatio: number) => void;
@@ -20,6 +21,7 @@ export function InteractivePageCanvas({
   loadPdfBuffer,
   docKey,
   boxes,
+  opaqueBoxes = false,
   onAddBox,
   fillItems,
   onPickPoint,
@@ -150,7 +152,7 @@ export function InteractivePageCanvas({
       <div className="interactive-stage" dir="ltr" onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}>
         <canvas ref={canvasRef} className="interactive-canvas" />
         {pageBoxes.map((box, idx) => (
-          <div key={`rb-${String(idx)}`} className="overlay-redaction-box" style={{ left: `${String(box.xRatio * 100)}%`, top: `${String(box.yRatio * 100)}%`, width: `${String(box.widthRatio * 100)}%`, height: `${String(box.heightRatio * 100)}%` }} />
+          <div key={`rb-${String(idx)}`} className={opaqueBoxes ? 'overlay-redaction-box overlay-redaction-box--opaque' : 'overlay-redaction-box'} data-opaque={opaqueBoxes ? 'true' : 'false'} style={{ left: `${String(box.xRatio * 100)}%`, top: `${String(box.yRatio * 100)}%`, width: `${String(box.widthRatio * 100)}%`, height: `${String(box.heightRatio * 100)}%` }} />
         ))}
         {previewRect !== null && (
           <div className="overlay-redaction-box overlay-redaction-box--draft" style={{ left: `${String(previewRect.left)}%`, top: `${String(previewRect.top)}%`, width: `${String(previewRect.width)}%`, height: `${String(previewRect.height)}%` }} />
