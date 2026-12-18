@@ -99,7 +99,7 @@ describe('v4.0 Pre-Push Audit Hardening Suite (F02, F06, F08, F10, F12, F14, F16
     expect(loaded.getSubject() ?? '').toBe('');
   });
 
-  it('F10: Panic Clear key filter targets only owned PDF Studio keys and protects unrelated origin apps', () => {
+  it('F10: Panic Clear key filter targets only owned PDF Station keys and protects unrelated origin apps', () => {
     expect(isOwnedStorageKey('pdftoolbox.user.prefs.v1')).toBe(true);
     expect(isOwnedStorageKey('bayanpdf.draft.v1')).toBe(true);
     expect(isOwnedStorageKey('other_app_sentinel')).toBe(false);

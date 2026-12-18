@@ -2594,7 +2594,7 @@ export function App() {
 
       {swUpdateReady && (
         <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.75rem' }} role="status">
-          <span>🔄 {isAr ? 'يتوفر إصدار جديد من استوديو PDF.' : 'A new version of PDF Studio is ready.'}</span>
+          <span>🔄 {isAr ? 'يتوفر إصدار جديد من محطة PDF.' : 'A new version of PDF Station is ready.'}</span>
           <button type="button" className="btn btn--sm btn--primary" onClick={() => { window.location.reload(); }}>
             {isAr ? 'تحديث الآن' : 'Reload'}
           </button>

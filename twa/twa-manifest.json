@@ -1,24 +1,24 @@
 {
-  "packageId": "org.pdftoolbox.wasm.studio",
+  "packageId": "org.pdfstation.app",
   "host": "jssrom.github.io",
-  "name": "PDF Studio",
-  "launcherName": "PDF Studio",
+  "name": "PDF Station",
+  "launcherName": "PDF Station",
   "display": "standalone",
-  "themeColor": "#070B14",
-  "themeColorDark": "#070B14",
-  "navigationColor": "#070B14",
-  "navigationColorDark": "#070B14",
+  "themeColor": "#090F1D",
+  "themeColorDark": "#090F1D",
+  "navigationColor": "#090F1D",
+  "navigationColorDark": "#090F1D",
   "navigationDividerColor": "#131F36",
   "navigationDividerColorDark": "#131F36",
-  "backgroundColor": "#070B14",
+  "backgroundColor": "#090F1D",
   "enableNotifications": false,
-  "startUrl": "/PDFToolbox-WASM/",
-  "iconUrl": "https://jssrom.github.io/PDFToolbox-WASM/icons/icon-512.png",
-  "maskableIconUrl": "https://jssrom.github.io/PDFToolbox-WASM/icons/icon-maskable-512.png",
+  "startUrl": "/PDFStation/",
+  "iconUrl": "https://jssrom.github.io/PDFStation/icons/icon-512.png",
+  "maskableIconUrl": "https://jssrom.github.io/PDFStation/icons/icon-maskable-512.png",
   "splashScreenFadeOutDuration": 250,
   "signingKey": {
     "path": "./android.keystore",
-    "alias": "pdfstudio-upload"
+    "alias": "pdfstation-upload"
   },
   "appVersionName": "5.1.0",
   "appVersionCode": 50100,
@@ -26,18 +26,18 @@
     {
       "name": "Compress PDF",
       "shortName": "Compress",
-      "url": "/PDFToolbox-WASM/?tool=compress",
-      "chosenIconUrl": "https://jssrom.github.io/PDFToolbox-WASM/icons/icon-192.png"
+      "url": "/PDFStation/?tool=compress",
+      "chosenIconUrl": "https://jssrom.github.io/PDFStation/icons/icon-192.png"
     },
     {
       "name": "Merge PDFs",
       "shortName": "Merge",
-      "url": "/PDFToolbox-WASM/?tool=merge",
-      "chosenIconUrl": "https://jssrom.github.io/PDFToolbox-WASM/icons/icon-192.png"
+      "url": "/PDFStation/?tool=merge",
+      "chosenIconUrl": "https://jssrom.github.io/PDFStation/icons/icon-192.png"
     }
   ],
   "generatorApp": "bubblewrap-cli",
-  "webManifestUrl": "https://jssrom.github.io/PDFToolbox-WASM/manifest.webmanifest",
+  "webManifestUrl": "https://jssrom.github.io/PDFStation/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {
     "playBilling": {
@@ -50,7 +50,7 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://jssrom.github.io/PDFToolbox-WASM/",
+  "fullScopeUrl": "https://jssrom.github.io/PDFStation/",
   "minSdkVersion": 26,
   "targetSdkVersion": 36,
   "compileSdkVersion": 36,

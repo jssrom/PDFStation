@@ -41,7 +41,7 @@ export function AppFooter({
         <div className="brand-lockup">
           <BrandLogo size={22} />
           <span>
-            <strong>{isAr ? 'استوديو PDF' : 'PDF Studio'}</strong> · v{appVersion} · MIT (App) + AGPL-3.0 (MuPDF WASM)
+            <strong>{isAr ? 'محطة PDF' : 'PDF Station'}</strong> · v{appVersion} · MIT (App) + AGPL-3.0 (MuPDF WASM)
           </span>
         </div>
 
@@ -52,10 +52,10 @@ export function AppFooter({
           <button type="button" className="btn btn--sm" onClick={() => { setReportOpen(true); }}>
             {isAr ? 'الإبلاغ عن مشكلة (بخصوصية)' : 'Report a Problem'}
           </button>
-          <a href="https://github.com/jssrom/PDFToolbox-WASM" target="_blank" rel="noopener noreferrer">
+          <a href="https://github.com/jssrom/PDFStation" target="_blank" rel="noopener noreferrer">
             GitHub
           </a>
-          <a href="https://github.com/jssrom/PDFToolbox-WASM/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">
+          <a href="https://github.com/jssrom/PDFStation/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">
             {isAr ? 'الأمان' : 'Security'}
           </a>
         </nav>
@@ -66,7 +66,7 @@ export function AppFooter({
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label={isAr ? 'عن استوديو PDF' : 'About PDF Studio'}
+          aria-label={isAr ? 'عن محطة PDF' : 'About PDF Station'}
           onClick={() => { setAboutOpen(false); }}
         >
           <div ref={aboutRef} className="modal-card" onClick={(e) => { e.stopPropagation(); }}>
@@ -81,8 +81,8 @@ export function AppFooter({
             <div className="tool-panel">
               <p style={{ margin: 0 }}>
                 {isAr
-                  ? 'يعمل استوديو PDF (PDFToolbox-WASM) بالكامل داخل ذاكرة متصفحك باستخدام WebAssembly (MuPDF) وـ pdf-lib وـ PDF.js. لا يوجد خادم خلفي ولا قاعدة بيانات ولا رفع لأي ملف.'
-                  : 'PDF Studio (PDFToolbox-WASM) runs entirely inside your browser using WebAssembly (MuPDF), pdf-lib, and PDF.js. There is no backend server, no database, and zero file uploads.'}
+                  ? 'تعمل محطة PDF (PDF Station) بالكامل داخل ذاكرة متصفحك باستخدام WebAssembly (MuPDF) وـ pdf-lib وـ PDF.js. لا يوجد خادم خلفي ولا قاعدة بيانات ولا رفع لأي ملف.'
+                  : 'PDF Station runs entirely inside your browser using WebAssembly (MuPDF), pdf-lib, and PDF.js. There is no backend server, no database, and zero file uploads.'}
               </p>
               <ul style={{ margin: 0, paddingInlineStart: '1.25rem' }}>
                 <li>{isAr ? 'يعمل في وضع الطيران بعد الزيارة الأولى عبر ذاكرة التطبيق (PWA).' : 'Works in airplane mode after your first visit via the local PWA cache.'}</li>

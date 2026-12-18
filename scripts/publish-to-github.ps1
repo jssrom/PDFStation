@@ -1,5 +1,5 @@
 param(
-  [string]$RepoName = "PDFToolbox-WASM",
+  [string]$RepoName = "PDFStation",
   [ValidateSet("public", "private")]
   [string]$Visibility = "public"
 )
@@ -13,7 +13,7 @@ if (-not (Test-Path ".git")) {
 git add -A
 git diff --cached --quiet
 if ($LASTEXITCODE -ne 0) {
-  git commit -m "feat: initial production release of PDFToolbox-WASM (Phases 1-6)"
+  git commit -m "feat: initial production release of PDFStation (Phases 1-6)"
 }
 
 if (Get-Command gh -ErrorAction SilentlyContinue) {

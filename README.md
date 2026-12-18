@@ -1,6 +1,6 @@
-# PDF Studio (`PDFToolbox-WASM`) — v5.1.0
+# PDF Station — محطة PDF (`PDFStation`) — v5.1.0
 
-**100% offline, zero-upload Arabic & English PDF Studio powered by WebAssembly and Web Workers.**  
+**All-in-one 100% offline, zero-upload Arabic & English PDF workspace (130+ tools) powered by WebAssembly and Web Workers.**  
 Everything runs locally inside your browser, desktop app, or mobile device — no accounts, no file uploads, and no tracking.
 
 ## Highlights in v5.1.0 (131 Registered Tools · 87 Clean Sidebar Entries)

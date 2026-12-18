@@ -41,11 +41,11 @@ describe('v4.0 Stage 8 Mobile Store, Tauri 2, TWA & Release Alignment Suite', ()
     };
     expect(meta.privacyHeadline).toContain('Data Not Collected');
     expect(meta.locales['ar-SA'].keywords).toContain('دمج PDF');
-    expect(meta.locales['en-US'].name).toContain('PDF Studio');
+    expect(meta.locales['en-US'].name).toContain('PDF Station');
 
     const assetlinks = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, 'public/.well-known/assetlinks.json'), 'utf8'),
     ) as readonly { target: { package_name: string } }[];
-    expect(assetlinks[0]?.target.package_name).toBe('org.pdftoolbox.wasm.studio');
+    expect(assetlinks[0]?.target.package_name).toBe('org.pdfstation.app');
   });
 });

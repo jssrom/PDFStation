@@ -3,7 +3,7 @@ import { PDFDocument, PDFName, PDFString, PageSizes, StandardFonts, rgb } from '
 export async function generateBuiltInSamplePdf(): Promise<File> {
   const doc = await PDFDocument.create();
   doc.setTitle('CS301 Algorithms — Lecture & Lab Sample');
-  doc.setAuthor('PDFToolbox-WASM Campus Demo');
+  doc.setAuthor('PDF Station Demo');
   doc.setSubject('Sample document for testing local WebAssembly tools');
   doc.setKeywords(['algorithms', 'campus', 'pdf', 'wasm']);
 
@@ -13,7 +13,7 @@ export async function generateBuiltInSamplePdf(): Promise<File> {
   // Page 1: Rich Academic Cover & Feature Checklist
   const p1 = doc.addPage(PageSizes.A4);
   p1.drawRectangle({ x: 0, y: 720, width: 595, height: 122, color: rgb(0.06, 0.14, 0.28) });
-  p1.drawText('PDFToolbox-WASM — Interactive Sample PDF', {
+  p1.drawText('PDF Station — Interactive Sample PDF', {
     x: 48,
     y: 778,
     size: 20,

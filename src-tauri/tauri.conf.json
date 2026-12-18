@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PDF Studio",
+  "productName": "PDF Station",
   "version": "5.1.0",
-  "identifier": "org.pdftoolbox.wasm.studio",
+  "identifier": "org.pdfstation.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
@@ -12,7 +12,7 @@
   "bundle": {
     "active": true,
     "category": "Productivity",
-    "shortDescription": "100% offline local-first Arabic & English PDF Studio powered by WebAssembly.",
+    "shortDescription": "PDF Station (محطة PDF) — 100% offline all-in-one Arabic & English PDF workspace powered by WebAssembly.",
     "fileAssociations": [
       {
         "ext": ["pdf"],
@@ -32,7 +32,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "PDF Studio — Offline PDF Workspace",
+        "title": "PDF Station — محطة PDF (Offline Workspace)",
         "width": 1280,
         "height": 840,
         "minWidth": 768,

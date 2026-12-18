@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- App Store 2: Native "Open in PDF Studio" from Files and Mail -->
+  <!-- App Store 2: Native "Open in PDF Station" from Files and Mail -->
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
   <key>UIFileSharingEnabled</key>
@@ -23,7 +23,7 @@
 
   <!-- App Store 2: Camera permission for Document & Notebook Scanner -->
   <key>NSCameraUsageDescription</key>
-  <string>PDF Studio uses the camera strictly on your device to scan documents, notebooks, and ID cards into PDFs without uploading any photos.</string>
+  <string>PDF Station uses the camera strictly on your device to scan documents, notebooks, and ID cards into PDFs without uploading any photos.</string>
 
   <!-- App Store 4: Honest export compliance for bundled AES-256 PDF encryption -->
   <key>ITSAppUsesNonExemptEncryption</key>

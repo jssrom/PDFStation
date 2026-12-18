@@ -47,12 +47,13 @@ async function makeFormPdf(fieldValue: string, extraPage = true): Promise<ArrayB
 }
 
 describe('v5.0.3 Stage B Privacy, Storage, Structure & Prepress Audit Suite (F07–F12, F25–F31)', () => {
-  it('F08 & F09: expires abandoned tab leases and scopes Panic Clear strictly to PDF Studio stores', () => {
+  it('F08 & F09: expires abandoned tab leases and scopes Panic Clear strictly to PDF Station stores', () => {
     expect(isTabLeaseExpired(null, 100_000)).toBe(true);
     expect(isTabLeaseExpired(90_000, 100_000, 60_000)).toBe(false);
     expect(isTabLeaseExpired(10_000, 100_000, 60_000)).toBe(true);
 
     expect(isOwnedStorageKey('pdftoolbox.prefs.v1')).toBe(true);
+    expect(isOwnedStorageKey('pdfstation.prefs.v1')).toBe(true);
     expect(isOwnedStorageKey('otherapp.prefs.v1')).toBe(false);
 
     // Exact audit reproduction: unrelated same-origin stores MUST survive Panic Clear
@@ -60,10 +61,11 @@ describe('v5.0.3 Stage B Privacy, Storage, Structure & Prepress Audit Suite (F07
     expect(isOwnedIdbName('keyval-store')).toBe(false);
     expect(isOwnedIdbName('pdftoolbox-session-v1')).toBe(true);
 
-    expect(isOwnedCacheName('otherapp-workbox-v9', '/PDFToolbox-WASM/')).toBe(false);
-    expect(isOwnedCacheName('workbox-precache-v2-https://jssrom.github.io/otherapp/', '/PDFToolbox-WASM/')).toBe(false);
-    expect(isOwnedCacheName('workbox-precache-v2-https://jssrom.github.io/PDFToolbox-WASM/', '/PDFToolbox-WASM/')).toBe(true);
-    expect(isOwnedCacheName('pdftoolbox-wasm-v1', '/PDFToolbox-WASM/')).toBe(true);
+    expect(isOwnedCacheName('otherapp-workbox-v9', '/PDFStation/')).toBe(false);
+    expect(isOwnedCacheName('workbox-precache-v2-https://jssrom.github.io/otherapp/', '/PDFStation/')).toBe(false);
+    expect(isOwnedCacheName('workbox-precache-v2-https://jssrom.github.io/PDFStation/', '/PDFStation/')).toBe(true);
+    expect(isOwnedCacheName('pdftoolbox-wasm-v1', '/PDFStation/')).toBe(true);
+    expect(isOwnedCacheName('pdfstation-cache-v1', '/PDFStation/')).toBe(true);
   });
 
   it('F10 & F11: scrubs Arabic/DOCX/spaced filenames from issue URLs by default and disables unbacked share_target POST', () => {

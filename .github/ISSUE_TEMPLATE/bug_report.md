@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report a reproducible bug in PDFToolbox-WASM
+about: Report a reproducible bug in PDF Station (PDFStation)
 labels: bug
 ---
 

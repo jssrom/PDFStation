@@ -271,7 +271,7 @@ export function detectOmrCornerFiducials(
     if (bl === null) missing.push('bottom-left');
     return {
       ok: false,
-      reason: `Missing OMR corner alignment marker(s): ${missing.join(', ')}. Verify this PDF is a PDF Studio OMR bubble sheet.`,
+      reason: `Missing OMR corner alignment marker(s): ${missing.join(', ')}. Verify this PDF is a PDF Station OMR bubble sheet.`,
     };
   }
 
@@ -292,7 +292,7 @@ export function detectOmrCornerFiducials(
   const expectedRatio = Math.max(1, pageWidthPt - 52) / Math.max(1, pageHeightPt - 52);
   const detectedRatio = (avgH / scaleX) / Math.max(1, avgV / scaleY);
   if (Math.abs(detectedRatio - expectedRatio) / expectedRatio > 0.14) {
-    return { ok: false, reason: 'Corner marker aspect ratio does not match an A4 PDF Studio OMR template.' };
+    return { ok: false, reason: 'Corner marker aspect ratio does not match an A4 PDF Station OMR template.' };
   }
 
   const shiftDxPt = Number((((tl.x - expTL.x) + (tr.x - expTR.x) + (br.x - expBR.x) + (bl.x - expBL.x)) / (4 * scaleX)).toFixed(1));

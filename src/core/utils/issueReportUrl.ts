@@ -16,7 +16,7 @@ export interface PrivateProblemReportDraft {
   readonly url: string;
 }
 
-const REPO_ISSUES_BASE = 'https://github.com/jssrom/PDFToolbox-WASM/issues/new';
+const REPO_ISSUES_BASE = 'https://github.com/jssrom/PDFStation/issues/new';
 const FILE_EXT_GROUP = '(?:pdf|docx?|xlsx?|pptx?|png|jpe?g|webp|csv|zip|txt|md|svg|ttf|otf|json|bin)';
 
 /**

@@ -37,7 +37,7 @@ async function makePdf(pages: number, withLink = false): Promise<ArrayBuffer> {
 
 describe('Everyday User Features (1-20) Unit Suite', () => {
   it('generates valid offline QR code matrix and stamps it onto a PDF (Feature 10)', async () => {
-    const qr = generateQrMatrix('https://github.com/jssrom/PDFToolbox-WASM');
+    const qr = generateQrMatrix('https://github.com/jssrom/PDFStation');
     expect(qr.size).toBeGreaterThanOrEqual(21);
     expect(qr.modules[0]?.[0]).toBe(true); // top-left finder corner is always dark
 

@@ -521,7 +521,7 @@ export async function executePdfAttachments(
       if (item === undefined) continue;
       await doc.attach(new Uint8Array(item.buffer), item.fileName, {
         mimeType: item.mimeType || 'application/octet-stream',
-        description: `Attached locally via PDF Studio (${item.fileName})`,
+        description: `Attached locally via PDF Station (${item.fileName})`,
       });
       onProgress(20 + Math.round(((i + 1) / toAdd.length) * 70), 'embedding-attachments');
     }

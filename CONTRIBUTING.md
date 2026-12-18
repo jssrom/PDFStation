@@ -1,4 +1,4 @@
-# Contributing to PDFToolbox-WASM
+# Contributing to PDF Station (`PDFStation`)
 
 ## Engineering Standards
 1. **Strict TypeScript Only:** Zero `any` types (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`).

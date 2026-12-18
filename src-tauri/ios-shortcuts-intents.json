@@ -3,8 +3,8 @@
   "appBundleId": "org.pdftoolbox.wasm.studio",
   "version": "5.1.0",
   "filesAppExtension": {
-    "displayNameEn": "Quick PDF Studio Action",
-    "displayNameAr": "إجراء سريع عبر استوديو PDF",
+    "displayNameEn": "Quick PDF Station Action",
+    "displayNameAr": "إجراء سريع عبر محطة PDF",
     "supportedUTIs": ["com.adobe.pdf", "public.jpeg", "public.png"],
     "returnsCopyToSourceFolder": true
   },

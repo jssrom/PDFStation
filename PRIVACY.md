@@ -1,7 +1,7 @@
-# Privacy Policy — PDF Studio (`PDFToolbox-WASM`)
+# Privacy Policy — PDF Station (`PDFStation`)
 
 **Effective Date:** December 18, 2026  
-**Summary:** **Data Not Collected.** PDF Studio processes all PDFs, images, Office files, signatures, grades, and rosters **100% locally on your device** inside WebAssembly and browser Web Workers.
+**Summary:** **Data Not Collected.** PDF Station processes all PDFs, images, Office files, signatures, grades, and rosters **100% locally on your device** inside WebAssembly and browser Web Workers.
 
 ## 1. Zero Document Uploads
 - Your files are **never uploaded** to any server owned by us or any third party.
@@ -9,7 +9,7 @@
 - Optional session recovery and saved preferences (such as theme, language, pinned tools, or local Question Bank) are stored strictly in your own device storage (`localStorage` / OPFS) and can be wiped instantly using **Panic Clear**.
 
 ## 2. Optional One-Time OCR Language Download
-- By default, PDF Studio makes **0 external network requests**.
+- By default, PDF Station makes **0 external network requests**.
 - If you explicitly opt in to **OCR (Searchable PDF / Photo to Text)**, the app downloads the requested Tesseract language pack once and caches it locally on your device so subsequent OCR runs work offline. Your images and PDFs are still never uploaded.
 
 ## 3. Private Problem Reports
@@ -17,7 +17,7 @@
 
 ---
 
-# سياسة الخصوصية — استوديو PDF (`PDFToolbox-WASM`)
+# سياسة الخصوصية — محطة PDF (`PDFStation`)
 
 **ملخص السياسة:** **لا يتم جمع أي بيانات.** تتم جميع عمليات معالجة ملفات PDF والصور وملفات Office والتوقيعات والدرجات **محلياً بنسبة 100% داخل جهازك** عبر WebAssembly دون رفع أي ملف لأي خادم.
 

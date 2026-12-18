@@ -4,11 +4,11 @@
 
 1. **Unified Codebase & Files App Action Extension (`52`):**
    - Initialize iOS from `src-tauri/`: `npx tauri ios init`.
-   - Merge `src-tauri/Info.ios.plist` for native **Open in PDF Studio** (`com.adobe.pdf`), Camera scanning, and AES-256 export compliance.
+   - Merge `src-tauri/Info.ios.plist` for native **Open in PDF Station** (`com.adobe.pdf`), Camera scanning, and AES-256 export compliance.
    - Implement the Files App Action Extension defined in `src-tauri/ios-shortcuts-intents.json` so users can invoke Merge / Compress / Make Handout directly from Apple Files and return a copy to the chosen folder.
 2. **Apple Pencil & iPad Multi-Window / Split View (`53`, `55`):**
    - `SignaturePad` supports pressure-sensitive `pointerType === 'pen'` strokes with a dedicated **Palm Rejection** toggle alongside an accessible non-stylus path.
-   - Responsive iPad Split View CSS (`768px–1180px`) preserves undo history across window resizing and supports drag-and-drop between Files and PDF Studio.
+   - Responsive iPad Split View CSS (`768px–1180px`) preserves undo history across window resizing and supports drag-and-drop between Files and PDF Station.
 3. **Siri Shortcuts / App Intents (`54`):**
    - Expose the 3 local intents specified in `src-tauri/ios-shortcuts-intents.json` (`MergePdfsIntent`, `CompressToTargetSizeIntent`, `MakeHandoutIntent`) returning files and structured error codes for chained automations.
 4. **Accessibility Verification Before Claims (`56`):**

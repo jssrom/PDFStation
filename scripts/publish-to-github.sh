@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_NAME="${1:-PDFToolbox-WASM}"
+REPO_NAME="${1:-PDFStation}"
 VISIBILITY="${2:-public}"
 
 if ! command -v git >/dev/null 2>&1; then
@@ -15,7 +15,7 @@ fi
 
 git add -A
 if ! git diff --cached --quiet; then
-  git commit -m "feat: initial production release of PDFToolbox-WASM (Phases 1-6)"
+  git commit -m "feat: initial production release of PDFStation (Phases 1-6)"
 fi
 
 if command -v gh >/dev/null 2>&1; then

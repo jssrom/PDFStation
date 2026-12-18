@@ -1,6 +1,6 @@
 {
   "version": "5.1.0",
-  "bundleId": "org.pdftoolbox.wasm.studio",
+  "bundleId": "org.pdfstation.app",
   "primaryCategory": "Productivity",
   "secondaryCategory": "Education",
   "privacyHeadline": "Data Not Collected — 100% On-Device PDF Processing",
@@ -22,16 +22,16 @@
   },
   "locales": {
     "ar-SA": {
-      "name": "استوديو PDF — محلي وآمن",
-      "subtitle": "دمج وضغط وتوقيع PDF دون إنترنت",
+      "name": "محطة PDF — PDF Station",
+      "subtitle": "دمج، ضغط، تعديل، توقيع وOCR محلي",
       "keywords": "دمج PDF,ضغط PDF,توقيع PDF,تحويل وورد,مسح ضوئي,عربي,اختبارات,فهرس,مطبعة,دون نت",
-      "shortDescription": "أكثر من 100 أداة PDF تعمل 100% داخل جهازك دون رفع ملفاتك — للطلاب والمعلمين والمصممين."
+      "shortDescription": "محطة PDF الشاملة: أكثر من 130 أداة PDF تعمل 100% داخل جهازك دون رفع ملفاتك — للعمل اليومي والطلاب والمعلمين والمصممين."
     },
     "en-US": {
-      "name": "PDF Studio — Offline & Private",
-      "subtitle": "Merge, Compress, Sign & Prepress",
+      "name": "PDF Station — Offline PDF Tools",
+      "subtitle": "Merge, Compress, Sign & Local OCR",
       "keywords": "pdf merge,compress pdf,sign pdf,offline pdf,arabic pdf,ocr,student thesis,teacher grading,prepress,cmyk",
-      "shortDescription": "100+ local-first PDF tools running 100% on your device with zero uploads — for everyday tasks, study, teaching, and print."
+      "shortDescription": "All-in-one local-first PDF workspace with 130+ tools running 100% on your device with zero uploads — everyday, study, teaching, and print."
     }
   }
 }

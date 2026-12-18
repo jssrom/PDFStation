@@ -51,7 +51,7 @@ describe('Stage 4 WCAG Contrast Tokens & Private UX Polish', () => {
       locale: 'ar',
       errorSummary: 'Failed to read secret_contract_2026.pdf cleanly',
     });
-    expect(url).toContain('github.com/jssrom/PDFToolbox-WASM/issues/new');
+    expect(url).toContain('github.com/jssrom/PDFStation/issues/new');
     expect(url).toContain('compress');
     expect(url).toContain('3.0.0');
     expect(url).not.toContain('secret_contract_2026.pdf');

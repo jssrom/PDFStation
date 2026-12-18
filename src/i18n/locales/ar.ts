@@ -2,8 +2,8 @@ import type { I18nDictionary } from '../types';
 
 export const arDictionary: I18nDictionary = {
   app: {
-    title: 'استوديو PDF',
-    subtitle: 'معالجة ملفات PDF محلياً داخل جهازك دون رفع أي ملف',
+    title: 'محطة PDF',
+    subtitle: 'محطة PDF الشاملة — أكثر من 130 أداة تعمل محلياً 100% دون رفع أي ملف',
     privacyBadge: 'محلي 100% — صفر طلبات شبكة',
     offlineActive: 'وضع عدم الاتصال نشط',
     dropHint: 'اسحب ملفات PDF أو الصور هنا، أو اضغط للاختيار من جهازك',

@@ -130,7 +130,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     // Switch to full Airplane Mode before running local PDF processing
     await context.setOffline(true);
 
-    await page.getByRole('button', { name: /بدء المعالجة|Process Locally|دمج ملفات|Merge PDFs/i }).click();
+    await page.getByRole('button', { name: /بدء المعالجة|Process Locally|Start Processing|دمج\s+\d+|دمج ملفات|Merge\s+\d+|Merge PDFs/i }).click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 15_000 });
 
     expect(externalOrUploadRequests).toEqual([]);
@@ -150,7 +150,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
 
     await expect(page.locator('.doc-item', { hasText: 'offline-test.pdf' }).first()).toBeVisible({ timeout: 15_000 });
     await context.setOffline(true);
-    await page.getByRole('button', { name: /بدء المعالجة|Start Processing|دمج ملفات|Merge PDFs/i }).click();
+    await page.getByRole('button', { name: /بدء المعالجة|Start Processing|دمج\s+\d+|دمج ملفات|Merge\s+\d+|Merge PDFs/i }).click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 20_000 });
     await context.setOffline(false);
   });

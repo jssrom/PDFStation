@@ -228,5 +228,5 @@ pub fn run() {
             write_local_file_bytes
         ])
         .run(tauri::generate_context!())
-        .expect("error while running PDFToolbox Desktop Pro");
+        .expect("error while running PDF Station Desktop");
 }

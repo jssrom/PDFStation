@@ -7,10 +7,10 @@ export interface PanicClearButtonProps {
   readonly onBeforeReload: () => Promise<void>;
 }
 
-const OWNED_STORAGE_PREFIXES = ['pdftoolbox.', 'bayanpdf.'] as const;
-const OWNED_CACHE_EXACT_PREFIXES = ['pdftoolbox-', 'bayanpdf-', 'tesseract-ocr-'] as const;
+const OWNED_STORAGE_PREFIXES = ['pdftoolbox.', 'pdfstation.', 'bayanpdf.'] as const;
+const OWNED_CACHE_EXACT_PREFIXES = ['pdftoolbox-', 'pdfstation-', 'bayanpdf-', 'tesseract-ocr-'] as const;
 const OWNED_IDB_EXACT_NAMES = new Set(['pdftoolbox-session-v1', 'bayanpdf-session-v1', 'tesseract-ocr-cache']);
-const OWNED_IDB_EXACT_PREFIXES = ['pdftoolbox-', 'pdftoolbox.', 'bayanpdf-'] as const;
+const OWNED_IDB_EXACT_PREFIXES = ['pdftoolbox-', 'pdftoolbox.', 'pdfstation-', 'pdfstation.', 'bayanpdf-'] as const;
 
 export function isOwnedStorageKey(key: string): boolean {
   const lower = key.toLowerCase();
@@ -18,10 +18,10 @@ export function isOwnedStorageKey(key: string): boolean {
 }
 
 /**
- * F09: Strict Cache API ownership matcher — matches ONLY PDF Studio owned cache namespaces
+ * F09: Strict Cache API ownership matcher — matches ONLY PDF Station owned cache namespaces
  * or Workbox precache scoped specifically to this app's pathname (never otherapp-workbox-*).
  */
-export function isOwnedCacheName(cacheName: string, appPathScope = '/PDFToolbox-WASM/'): boolean {
+export function isOwnedCacheName(cacheName: string, appPathScope = '/PDFStation/'): boolean {
   const lower = cacheName.toLowerCase();
   if (OWNED_CACHE_EXACT_PREFIXES.some((pref) => lower.startsWith(pref))) return true;
   if (lower.startsWith('workbox-precache-')) {
@@ -130,8 +130,8 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
             </header>
             <p className="alert-body" style={{ marginBlockEnd: '0.75rem' }}>
               {isAr
-                ? 'سيتم مسح ملفاتك وإعدادات استوديو PDF المحفوظة على هذا الجهاز فقط دون التأثير على أي تطبيقات أخرى.'
-                : 'This clears PDF Studio files, drafts, and settings stored on this device without affecting any other apps.'}
+                ? 'سيتم مسح ملفاتك وإعدادات محطة PDF المحفوظة على هذا الجهاز فقط دون التأثير على أي تطبيقات أخرى.'
+                : 'This clears PDF Station files, drafts, and settings stored on this device without affecting any other apps.'}
             </p>
             <label className="checkbox-label" style={{ marginBlockEnd: '0.85rem' }}>
               <input

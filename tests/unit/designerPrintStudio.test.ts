@@ -16,7 +16,7 @@ async function makeCardPdf(): Promise<ArrayBuffer> {
   // Standard business card: 85 mm x 55 mm (~241 x 156 pt)
   const p = doc.addPage([241, 156]);
   p.drawRectangle({ x: 0, y: 0, width: 241, height: 156, color: rgb(0.05, 0.35, 0.65) });
-  p.drawText('PDF Studio Card', { x: 24, y: 74, size: 16, font, color: rgb(1, 1, 1) });
+  p.drawText('PDF Station Card', { x: 24, y: 74, size: 16, font, color: rgb(1, 1, 1) });
   const bytes = await doc.save();
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);

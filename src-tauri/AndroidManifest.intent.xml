@@ -1,5 +1,5 @@
 <!-- Merge inside <activity android:name=".MainActivity"> when running `npx tauri android init` -->
-<!-- Registers native "Open with PDF Studio" & Share Sheet handling without broad storage permissions -->
+<!-- Registers native "Open with PDF Station" & Share Sheet handling without broad storage permissions -->
 <intent-filter>
   <action android:name="android.intent.action.VIEW" />
   <category android:name="android.intent.category.DEFAULT" />

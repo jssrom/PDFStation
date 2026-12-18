@@ -2,8 +2,8 @@ import type { I18nDictionary } from '../types';
 
 export const enDictionary: I18nDictionary = {
   app: {
-    title: 'PDF Studio',
-    subtitle: 'Local-first PDF processing in your browser — zero uploads',
+    title: 'PDF Station',
+    subtitle: 'All-in-one offline PDF tools — 130+ local tools, zero uploads',
     privacyBadge: '100% Local — Zero Network Requests',
     offlineActive: 'Offline Mode Active',
     dropHint: 'Drag & drop PDF or image files here, or click to select',

@@ -55,13 +55,13 @@ export default defineConfig({
         ],
       },
       manifest: {
-        name: 'PDF Studio — استوديو PDF المحلي',
-        short_name: 'PDF Studio',
-        description: 'Zero-backend local-first PDF suite powered by WebAssembly.',
+        name: 'PDF Station — محطة PDF الشاملة',
+        short_name: 'PDF Station',
+        description: 'All-in-one offline PDF workspace (130+ tools) — merge, compress, sign, redact, grade, and Arabic OCR 100% locally.',
         lang: 'ar',
         dir: 'rtl',
-        theme_color: '#0f172a',
-        background_color: '#0f172a',
+        theme_color: '#090f1d',
+        background_color: '#090f1d',
         display: 'standalone',
         start_url: '.',
         icons: [
