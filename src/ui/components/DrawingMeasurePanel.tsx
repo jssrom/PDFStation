@@ -35,7 +35,8 @@ export function DrawingMeasurePanel({ docKey, loadPdfBuffer }: DrawingMeasurePan
 
   useEffect(() => {
     if (docKey === null) { setPdfDoc(null); return; }
-    const ctrl = new AbortController();
+    let aborted = false;
+    const isAborted = (): boolean => aborted;
     let cur: PdfJsDocument | null = null;
     setPageNum(1);
     setCalPoints([]);
@@ -43,16 +44,16 @@ export function DrawingMeasurePanel({ docKey, loadPdfBuffer }: DrawingMeasurePan
 
     void loadPdfBuffer()
       .then(async (buf) => {
-        if (ctrl.signal.aborted || buf === null) return;
+        if (isAborted() || buf === null) return;
         const doc = await openLocalPdfJsDocument(new Uint8Array(buf));
-        if (ctrl.signal.aborted) { void doc.destroy(); return; }
+        if (isAborted()) { void doc.destroy(); return; }
         cur = doc;
         setPdfDoc(doc);
       })
       .catch(() => { /* ignore */ });
 
     return () => {
-      ctrl.abort();
+      aborted = true;
       if (cur !== null) void cur.destroy();
     };
   }, [docKey, loadPdfBuffer]);

@@ -77,7 +77,7 @@ export function analyzeCitationCrossCheck(fullText: string): CitationCrossCheckS
   const ieeeInText = /\[(\d{1,3})(?:\s*,\s*(\d{1,3}))*\]/g;
   let im = ieeeInText.exec(bodyText);
   while (im !== null) {
-    const nums = (im[0] ?? '').match(/\d{1,3}/g) ?? [];
+    const nums = im[0].match(/\d{1,3}/g) ?? [];
     for (const n of nums) citedSet.add(`[${n}]`);
     im = ieeeInText.exec(bodyText);
   }
@@ -392,7 +392,7 @@ export async function executeCoursePackBuilder(
   const hasFont = op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0;
   let regular: PDFFont;
   let bold: PDFFont;
-  if (hasFont && op.arabicFontBytes !== undefined) {
+  if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
     outDoc.registerFontkit(fontkit);
     regular = await outDoc.embedFont(new Uint8Array(op.arabicFontBytes), {
       subset: false,

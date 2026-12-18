@@ -927,7 +927,6 @@ export async function executeSignInSheetGenerator(
   }
   const hasArabicRoster =
     containsArabicScript(op.title) ||
-    containsArabicScript(op.course) ||
     roster.some((r) => containsArabicScript(r.name));
   if (hasArabicRoster && (op.arabicFontBytes === undefined || op.arabicFontBytes.byteLength === 0)) {
     throw new PdfToolboxDomainError(

@@ -502,7 +502,9 @@ export async function executeLmsSubmissionCheck(
 
   const extraIssues: PreflightIssue[] = [
     sizeOk
-      ? { severity: 'pass', code: 'FILE_SIZE_OK', message: `File size (${(bytes.byteLength / 1_000_000).toFixed(2)} MB) passes the ${String(op.maxSizeMb)} MB LMS limit.` }
+      ? nearLimit
+        ? { severity: 'warn', code: 'FILE_SIZE_OK', message: `File size (${(bytes.byteLength / 1_000_000).toFixed(2)} MB) fits under ${String(op.maxSizeMb)} MB, but is within 3% of the portal cap.` }
+        : { severity: 'pass', code: 'FILE_SIZE_OK', message: `File size (${(bytes.byteLength / 1_000_000).toFixed(2)} MB) passes the ${String(op.maxSizeMb)} MB LMS limit.` }
       : { severity: 'fail', code: 'FILE_TOO_LARGE', message: `File size (${(bytes.byteLength / 1_000_000).toFixed(2)} MB) exceeds the ${String(op.maxSizeMb)} MB LMS limit. Run Target Size Compress.` },
     !hasUnsafeChars
       ? { severity: 'pass', code: 'FILENAME_SAFE', message: `Filename "${op.fileName}" is valid for Moodle & Blackboard portals.` }

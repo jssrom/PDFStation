@@ -1,4 +1,4 @@
-import { degrees, PDFHexString, PDFName, PDFOperator, PDFOperatorNames, type Color, type PDFFont, type PDFPage, type Rotation } from 'pdf-lib';
+import { degrees, PDFDict, PDFHexString, PDFName, PDFOperator, PDFOperatorNames, type Color, type PDFFont, type PDFPage, type Rotation } from 'pdf-lib';
 import { prepareArabicPdfText } from './securityUtils';
 
 export type BiDiRunKind = 'rtl' | 'ltr' | 'an' | 'neutral';
@@ -146,11 +146,14 @@ export function drawBiDiText(
     const propsDict = page.doc.context.obj({
       ActualText: PDFHexString.fromText(logicalText),
     });
+    const resDict = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ?? page.doc.context.obj({});
+    page.node.set(PDFName.of('Resources'), resDict);
+    const propertiesDict = resDict.lookupMaybe(PDFName.of('Properties'), PDFDict) ?? page.doc.context.obj({});
+    resDict.set(PDFName.of('Properties'), propertiesDict);
+    const propKey = PDFName.of(`MC${String(propertiesDict.entries().length)}`);
+    propertiesDict.set(propKey, page.doc.context.register(propsDict));
     page.pushOperators(
-      PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequenceWithProperties, [
-        PDFName.of('Span'),
-        propsDict,
-      ]),
+      PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [PDFName.of('Span'), propKey]),
     );
   }
 
@@ -184,6 +187,6 @@ export function drawBiDiText(
   }
 
   if (tagWithActualText) {
-    page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContentSequence, []));
+    page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent, []));
   }
 }

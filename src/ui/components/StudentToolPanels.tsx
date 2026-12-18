@@ -3,7 +3,6 @@ import type { BookmarkNodeInput, FrontMatterStyle, RedactionBox } from '@core/ty
 import type { BrowserBatchAction, GlossaryTermEntry, OcclusionMaskBox, ThesisFormatRules } from '@core/types.student';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
-import { GlossaryTerm } from './GlossaryTerm';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SegmentedControl } from './SegmentedControl';
 

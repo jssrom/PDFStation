@@ -79,14 +79,14 @@ export interface PipelineDryRunReport {
 }
 
 const STEP_META: Readonly<Record<PipelineStepKind, { readonly en: string; readonly ar: string; readonly irreversible: boolean }>> = {
-  'remove-blanks': { en: 'Remove blank pages (reduces page count)', ar: 'حذف الصفحات الفارغة (يقلل عدد الصفحات)', irreversible: false },
-  'auto-crop': { en: 'Trim white margins (adjusts CropBox)', ar: 'قص الهوامش البيضاء (تعديل CropBox)', irreversible: false },
   'normalize-a4': { en: 'Normalize all pages to uniform A4', ar: 'توحيد جميع الصفحات إلى مقاس A4', irreversible: false },
-  'invert-dark-slides': { en: 'Invert dark slides (rasterizes dark pages)', ar: 'عكس الشرائح الداكنة (يحوّلها لصور)', irreversible: true },
-  'flatten': { en: 'Flatten forms & annotations (locks fields)', ar: 'تسطيح النماذج والتعليقات (قفل دائم)', irreversible: true },
+  'auto-crop': { en: 'Trim white margins (adjusts CropBox)', ar: 'قص الهوامش البيضاء (تعديل CropBox)', irreversible: false },
+  'remove-blank-pages': { en: 'Remove blank pages (reduces page count)', ar: 'حذف الصفحات الفارغة (يقلل عدد الصفحات)', irreversible: false },
+  'mixed-numbering': { en: 'Add mixed Roman/Arabic page numbering', ar: 'إضافة ترقيم مختلط للصفحات', irreversible: false },
   'wipe-metadata': { en: 'Wipe title, author & XMP metadata', ar: 'مسح بيانات المؤلف والعنوان و XMP', irreversible: false },
+  'compress-balanced': { en: 'Balanced compression (150 DPI images)', ar: 'ضغط متوازن للصور (150 DPI)', irreversible: true },
   'compress-target-5mb': { en: 'Compress under 5 MB (may downsample images)', ar: 'ضغط تحت 5 MB (قد يقلل دقة الصور)', irreversible: true },
-  'compress-target-2mb': { en: 'Compress under 2 MB (stronger image compression)', ar: 'ضغط تحت 2 MB (ضغط أقوى للصور)', irreversible: true },
+  'flatten-sanitize': { en: 'Flatten forms, annotations & remove scripts', ar: 'تسطيح النماذج وحذف الأكواد المضمّنة', irreversible: true },
 };
 
 /**
@@ -111,7 +111,7 @@ export function dryRunPipelineSteps(steps: readonly PipelineStepKind[]): Pipelin
       warningAr = 'خطوة مكررة — تم تنفيذها مسبقاً في نفس المسار.';
       warnings.push(`Step ${String(idx + 1)} (${step}): ${warningEn}`);
     }
-    if ((step === 'compress-target-5mb' && seen.has('compress-target-2mb')) || (step === 'compress-target-2mb' && seen.has('compress-target-5mb'))) {
+    if ((step === 'compress-target-5mb' && seen.has('compress-balanced')) || (step === 'compress-balanced' && seen.has('compress-target-5mb'))) {
       warningEn = 'Two compression targets stacked; keep only the stricter limit (2 MB).';
       warningAr = 'هدفا ضغط معاً؛ يُفضّل الاكتفاء بالحد الأصغر (2 MB) فقط.';
       warnings.push(warningEn);
@@ -186,7 +186,7 @@ const QUESTION_MAP: readonly EverydayQuestionMatch[] = [
     triggers: ['backwards', 'reversed', 'disconnected', 'arabic broken', 'مقلوب', 'معكوس', 'متقطع', 'عربي خربان'],
   },
   {
-    toolId: 'remove-blanks',
+    toolId: 'remove-blank-pages',
     questionEn: 'Delete empty / blank pages from my scan',
     questionAr: 'امسح الصفحات الفاضية من الملف',
     proposedActionEn: 'Open Auto-Remove Blank Pages',

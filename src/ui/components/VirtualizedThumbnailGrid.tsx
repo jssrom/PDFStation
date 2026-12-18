@@ -310,6 +310,17 @@ export function VirtualizedThumbnailGrid({
                 cache={cache}
                 renderThumbnail={renderThumbnail}
                 isSelected={selectedIndices?.has(index) ?? false}
+                isFocused={index === Math.min(focusedIndex, Math.max(0, pages.length - 1))}
+                isAr={isAr}
+                onFocusTile={() => { setFocusedIndex(index); }}
+                onArrowFocus={(delta) => {
+                  const nextIdx = Math.max(0, Math.min(pages.length - 1, index + delta));
+                  setFocusedIndex(nextIdx);
+                  const target = containerRef.current?.querySelector<HTMLElement>(`[data-tile-index="${String(nextIdx)}"]`);
+                  target?.focus();
+                }}
+                {...(sourceDocBadges?.[page.documentId] !== undefined ? { sourceBadge: sourceDocBadges[page.documentId] } : {})}
+                {...(onToggleSelect !== undefined ? { onKeyboardSelect: (shift: boolean) => { onToggleSelect(index, shift); } } : {})}
                 draggable={onReorderPages !== undefined}
                 isDragTarget={dragOverIndex === index && dragFromIndex !== index}
                 {...(onToggleSelect !== undefined ? { onClickTile: (e: MouseEvent<HTMLElement>) => { onToggleSelect(index, e.shiftKey); } } : {})}

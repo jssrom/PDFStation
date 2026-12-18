@@ -299,6 +299,7 @@ export async function executeSplitByBookmarks(
   const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
   const totalPages = srcDoc.getPageCount();
   const outlines = extractRootOutlines(srcDoc)
+    .map((o) => ({ title: o.title, pageNumber: o.targetPageIndex + 1 }))
     .filter((o) => o.pageNumber >= 1 && o.pageNumber <= totalPages)
     .sort((a, b) => a.pageNumber - b.pageNumber);
 

@@ -123,7 +123,7 @@ export async function executeSourceLinkedCitations(
   onProgress(10, 'reading-highlights-and-labels');
   const bytes = getBytes(sourceBuffers, op.documentId);
   const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
-  const outlines = extractRootOutlines(pdfDoc).sort((a, b) => a.pageNumber - b.pageNumber);
+  const outlines = extractRootOutlines(pdfDoc).map((o) => ({ title: o.title, pageNumber: o.targetPageIndex + 1 })).sort((a, b) => a.pageNumber - b.pageNumber);
   const pages = pdfDoc.getPages();
 
   // Extract page texts via pdf.js for surrounding context quotes
@@ -477,7 +477,7 @@ export async function executeThesisConsistencyCheck(
   onProgress(15, 'inspecting-headings-and-bookmarks');
   const bytes = getBytes(sourceBuffers, op.documentId);
   const pdfDoc = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
-  const bookmarks = extractRootOutlines(pdfDoc);
+  const bookmarks = extractRootOutlines(pdfDoc).map((o) => ({ title: o.title, pageNumber: o.targetPageIndex + 1 }));
 
   const pageTexts: string[] = [];
   const jsDoc = await openLocalPdfJsDocument(bytes);
@@ -530,7 +530,7 @@ export async function executeThesisConsistencyCheck(
  */
 export function extractBilingualTermsFromText(text: string, pageNumber1: number): readonly GlossaryTermEntry[] {
   const out: GlossaryTermEntry[] = [];
-  const rx = /([\u0621-\u064A][\u0621-\u064A\s]{2,36})\s*\(([A-Za-z][A-Za-z0-9\s\-]{2,40})\)/g;
+  const rx = /([\u0621-\u064A][\u0621-\u064A\s]{2,36})\s*\(([A-Za-z][A-Za-z0-9\s-]{2,40})\)/g;
   const seen = new Set<string>();
   let m = rx.exec(text);
   while (m !== null) {
@@ -597,7 +597,7 @@ export async function executeArabicTechGlossary(
   const doc = await PDFDocument.create();
   let regular: PDFFont;
   let bold: PDFFont;
-  if (hasFont && op.arabicFontBytes !== undefined) {
+  if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
     regular = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
       subset: false,

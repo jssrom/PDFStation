@@ -63,22 +63,23 @@ export function CompressionProofModal({
   useEffect(() => {
     if (!open) return;
     let active = true;
+    const isActive = (): boolean => active;
     setWebCand(null);
     setBalCand(null);
     setError(null);
     void loadPdfBuffer()
       .then(async (buf) => {
-        if (!active || buf === null) return;
+        if (!isActive() || buf === null) return;
         const [w, b] = await Promise.all([
           renderCandidate(buf, 96, 0.58),
           renderCandidate(buf, 150, 0.78),
         ]);
-        if (!active) return;
+        if (!isActive()) return;
         setWebCand(w);
         setBalCand(b);
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'Preview failed');
+        if (isActive()) setError(err instanceof Error ? err.message : 'Preview failed');
       });
     return () => { active = false; };
   }, [loadPdfBuffer, open]);

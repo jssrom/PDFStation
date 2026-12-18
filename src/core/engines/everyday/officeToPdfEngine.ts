@@ -209,7 +209,7 @@ export async function executeOfficeToPdf(
   const doc = await PDFDocument.create();
   let regular: PDFFont;
   let bold: PDFFont;
-  if (hasFont && op.arabicFontBytes !== undefined) {
+  if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
     regular = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
       subset: false,

@@ -31,7 +31,8 @@ import {
   sanitizeForWinAnsi,
   sanitizeZipEntryName,
 } from '../../utils/securityUtils';
-import { executeNormalizePages, executeTargetSizeCompress } from '../campus/canvasTransforms';
+import { executeTargetSizeCompress } from '../campus/academicEngine';
+import { executeNormalizePages } from '../campus/studyEngine';
 import { executeStructuralOperation, type ProgressCallback } from '../structural/structuralEngine';
 import { executeGrayscalePdf } from './everydayEngine';
 
@@ -123,7 +124,7 @@ export async function executeErrandPreset(
   if (currentBuf.byteLength > limitBytes) {
     onProgress(65, 'compressing-to-portal-limit');
     const compRes = await executeTargetSizeCompress(
-      { tool: 'compress-target-size', documentId: docId, targetSizeMb: spec.targetSizeMb, stripMetadata: true, outputFileName: op.outputFileName },
+      { tool: 'compress-target-size', documentId: docId, targetMaxBytes: Math.round(spec.targetSizeMb * 1_000_000), stripMetadata: true, outputFileName: op.outputFileName },
       { [docId]: currentBuf },
       () => {},
     );
@@ -131,7 +132,7 @@ export async function executeErrandPreset(
   } else if (spec.stripMetadata) {
     onProgress(80, 'wiping-metadata');
     const metaArtifacts = await executeStructuralOperation(
-      { tool: 'metadata', documentId: docId, wipeAll: true, outputFileName: op.outputFileName },
+      { tool: 'metadata', documentId: docId, mode: 'wipe-all', outputFileName: op.outputFileName },
       { [docId]: currentBuf },
       () => {},
     );
@@ -331,7 +332,7 @@ export async function executeLetterTemplate(
   const doc = await PDFDocument.create();
   let regular: PDFFont;
   let bold: PDFFont;
-  if (hasFont && op.arabicFontBytes !== undefined) {
+  if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
     regular = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
       subset: false,
@@ -481,8 +482,9 @@ function collectEmbeddedFilesFromNameTree(doc: PDFDocument, node: PDFDict, out: 
           ? ufObj.decodeText()
           : `attachment_${String(out.length + 1)}.bin`;
       const efDict = specDict.lookupMaybe(PDFName.of('EF'), PDFDict);
-      const streamObj = efDict?.lookupMaybe(PDFName.of('UF'), PDFRawStream) ?? efDict?.lookupMaybe(PDFName.of('F'), PDFRawStream);
-      if (streamObj === undefined) continue;
+      const rawRef = efDict?.get(PDFName.of('UF')) ?? efDict?.get(PDFName.of('F'));
+      const streamObj = rawRef !== undefined ? doc.context.lookup(rawRef) : undefined;
+      if (!(streamObj instanceof PDFRawStream)) continue;
       let decoded = streamObj.contents;
       if (streamObj.dict.get(PDFName.of('Filter')) === PDFName.of('FlateDecode')) {
         try { decoded = unzlibSync(streamObj.contents); } catch { decoded = streamObj.contents; }

@@ -1,7 +1,7 @@
 import { unzlibSync, zipSync, type Zippable } from 'fflate';
 import {
   PDFArray,
-  PDFDict,
+  type PDFDict,
   PDFDocument,
   PDFName,
   PDFNumber,
@@ -316,7 +316,7 @@ export async function executePlateSeparations(
   onProgress(10, 'extracting-separation-plates');
   const bytes = getBytes(sourceBuffers, op.documentId);
   const colorAudit = await executeColorPreflight({ tool: 'color-preflight', documentId: op.documentId, outputBaseName: op.outputBaseName }, sourceBuffers, () => {});
-  const spotPages = colorAudit.pages.filter((p) => p.spotSeparationCount > 0).map((p) => p.pageNumber);
+  const spotPages = colorAudit.pages.filter((p) => p.spotColors.length > 0).map((p) => p.pageNumber);
 
   const session = await openMuPdfRasterSession(bytes);
   const outDoc = await PDFDocument.create();
@@ -538,7 +538,7 @@ export async function executeExtractVectorRegion(
   // Crop SVG cleanly via viewBox override while preserving all vector paths inside
   const croppedSvg = rawSvg.replace(
     /<svg([^>]*)>/i,
-    (full, attrs: string) => {
+    (_full, attrs: string) => {
       const cleaned = attrs.replace(/\s*(?:viewBox|width|height)="[^"]*"/gi, '');
       return `<svg${cleaned} width="${vw}pt" height="${vh}pt" viewBox="${vx} ${vy} ${vw} ${vh}">`;
     },
@@ -649,7 +649,7 @@ export async function executePrintHandoffPackage(
   if (!boxRes.consistent) warnings.push('Page boxes differ across pages (check page-boxes.csv).');
   const unembedded = fontRes.fonts.filter((f) => !f.embedded);
   if (unembedded.length > 0) warnings.push(`${String(unembedded.length)} unembedded font(s) require substitution or embedding.`);
-  const rgbPages = colorRes.pages.filter((p) => p.rgbCount > 0).length;
+  const rgbPages = colorRes.pages.filter((p) => p.rgbImages > 0 || p.hasRgbVectors).length;
   if (rgbPages > 0) warnings.push(`${String(rgbPages)} page(s) contain RGB objects.`);
 
   const ticket = {

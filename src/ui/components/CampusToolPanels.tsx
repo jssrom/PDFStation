@@ -511,6 +511,10 @@ export function CampusToolPanels({
           onAddBox={(box) => { onChange('redactionBoxes', [...campus.redactionBoxes, box]); }}
         />
         <button type="button" className="btn btn--sm" onClick={() => { onChange('redactionBoxes', [...campus.redactionBoxes, { pageIndex: 0, xRatio: 0.1, yRatio: 0.15, widthRatio: 0.35, heightRatio: 0.06 }]); }}>+ {isAr ? 'إضافة منطقة طمس يدوياً' : 'Add Redaction Region Manually'}</button>
+        <RedactionProofView
+          boxes={campus.redactionBoxes}
+          onRemoveBox={(idx) => { onChange('redactionBoxes', campus.redactionBoxes.filter((_, i) => i !== idx)); }}
+        />
         <ul className="doc-list">
           {campus.redactionBoxes.map((box, idx) => (
             <li key={idx} className="doc-item">

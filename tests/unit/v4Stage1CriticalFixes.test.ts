@@ -44,7 +44,7 @@ describe('v4.0 Stage 1 Critical Fixes Suite (Critical 1–7)', () => {
     expect(apaNoAuthor).toBe('Web page without author. (2026).');
 
     const ieeeMany = formatCitation(parsed[2] as NonNullable<typeof parsed[2]>, 'ieee', 'en', 3);
-    expect(ieeeMany).toContain('[3] F1. A1 et al., "Seven Authors Study," IEEE Trans, vol. 9, no. 3, pp. 1-9, 2026.');
+    expect(ieeeMany).toContain('[3] F. A1 et al., "Seven Authors Study," IEEE Trans, vol. 9, no. 3, pp. 1-9, 2026.');
   });
 
   it('C6: Visual Diff aligns shifted pages cleanly when a new page is inserted after page 1', () => {

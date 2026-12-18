@@ -11,6 +11,7 @@ export interface PdfJsTextItem {
   readonly hasEOL?: boolean;
   readonly width?: number;
   readonly transform?: readonly number[];
+  readonly fontName?: string;
 }
 
 export interface PdfJsPage {

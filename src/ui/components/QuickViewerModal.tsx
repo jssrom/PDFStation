@@ -73,7 +73,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
       setSpeaking(false);
       if (currentDoc !== null) void currentDoc.destroy();
     };
-  }, [buffer, isAr]);
+  }, [buffer, fileName, isAr]);
 
   // ArrowLeft / ArrowRight page navigation when not typing in search input
   useEffect(() => {

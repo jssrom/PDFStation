@@ -164,7 +164,8 @@ export interface OutputArtifact {
     | 'text/markdown'
     | 'text/csv'
     | 'image/svg+xml'
-    | 'text/css';
+    | 'text/css'
+    | 'application/json';
   readonly byteLength: number;
   readonly buffer: ArrayBuffer;
 }

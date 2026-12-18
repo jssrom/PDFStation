@@ -19,6 +19,7 @@ export interface RenderedPageEncoded {
 export interface MuPdfRasterSession {
   readonly numPages: number;
   renderPageRgba(pageIndex0: number, scale: number, showAnnotations?: boolean): RenderedPageRgba;
+  renderPageSvg(pageIndex0: number): string;
   renderPageEncoded(
     pageIndex0: number,
     scale: number,
@@ -152,6 +153,35 @@ export async function openMuPdfRasterSession(bytes: Uint8Array): Promise<MuPdfRa
         } finally {
           pixmap.destroy();
         }
+      } finally {
+        page.destroy();
+      }
+    },
+
+    renderPageSvg(pageIndex0: number): string {
+      const page = doc.loadPage(pageIndex0);
+      try {
+        const bounds = page.getBounds();
+        if (
+          mupdf.Buffer !== undefined &&
+          mupdf.DocumentWriter !== undefined &&
+          typeof page.run === 'function'
+        ) {
+          const buf = new mupdf.Buffer();
+          const writer = new mupdf.DocumentWriter(buf, 'svg', '');
+          try {
+            const dev = writer.beginPage(bounds);
+            page.run(dev, mupdf.Matrix.identity ?? [1, 0, 0, 1, 0, 0]);
+            writer.endPage();
+            writer.close();
+            return new TextDecoder('utf-8').decode(buf.asUint8Array());
+          } finally {
+            buf.destroy();
+          }
+        }
+        const pageW = Math.max(1, bounds[2] - bounds[0]);
+        const pageH = Math.max(1, bounds[3] - bounds[1]);
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="${String(pageW)}pt" height="${String(pageH)}pt" viewBox="0 0 ${String(pageW)} ${String(pageH)}"></svg>`;
       } finally {
         page.destroy();
       }

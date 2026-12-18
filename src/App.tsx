@@ -583,7 +583,7 @@ export function App() {
         void persistSessionBackup(newlyBackedUp);
       }
     },
-    [capabilities.opfsThresholdBytes, dict.errors.unknownError, isAr, pagesHistory, prefs.documentDirection, prefs.enableSessionBackup, updateOption],
+    [capabilities.opfsThresholdBytes, dict.errors.unknownError, isAr, pagesHistory, prefs.documentDirection, prefs.enableSessionBackup],
   );
 
   useEffect(() => { registerPwaFileLaunchConsumer((sharedFiles) => { void ingestFiles(sharedFiles); }); }, [ingestFiles]);
@@ -918,11 +918,13 @@ export function App() {
     async (wipeMetadata = false) => {
       if (activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio' || activeTool === 'drawing-measure') return;
       if ((activeTool === 'merge' && workspacePages.length === 0 && docs.length > 0) || (activeTool === 'organize' && activeGridPages.length === 0 && docs.length > 0)) {
-      return isAr ? 'لم تتبقَّ صفحات في الشبكة — اضغط "تراجع" لاستعادتها.' : 'No pages left — click Undo to restore deleted pages.';
-    }
-    if (activeTool === 'encrypt' && docs.length > 0 && (options.userPassword.trim().length === 0 || options.userPassword !== options.confirmUserPassword)) {
-      return isAr ? 'أدخل كلمة مرور الفتح وطابقها في خانة التأكيد.' : 'Enter and confirm a matching open password to continue.';
-    }
+        setErrorMsg(isAr ? 'لم تتبقَّ صفحات في الشبكة — اضغط "تراجع" لاستعادتها.' : 'No pages left — click Undo to restore deleted pages.');
+        return;
+      }
+      if (activeTool === 'encrypt' && docs.length > 0 && (options.userPassword.trim().length === 0 || options.userPassword !== options.confirmUserPassword)) {
+        setErrorMsg(isAr ? 'أدخل كلمة مرور الفتح وطابقها في خانة التأكيد.' : 'Enter and confirm a matching open password to continue.');
+        return;
+      }
     if (unacknowledgedSignedDocs.length > 0) {
         setErrorMsg(isAr ? 'يرجى تأكيد تنبيه التوقيع الرقمي أولاً.' : 'Please acknowledge the digital signature notice first.');
         return;
@@ -2100,7 +2102,7 @@ export function App() {
         setEtaSeconds(null);
       }
     },
-    [activeTool, arabicFontBuffer, campus, clearSensitivePasswords, coverLogo, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, locale, options, receipts, scannerFrames, attachmentUploads, designer, officeFile, passportPhoto, photoForOcr, portfolioImages, rescuedPhoto, signaturePng, stage5, stage6, targetDoc, unacknowledgedSignedDocs, workspacePages],
+    [activeGridPages.length, activeTool, arabicFontBuffer, attachmentUploads, campus, clearSensitivePasswords, coverLogo, designer, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, locale, officeFile, options, passportPhoto, photoForOcr, portfolioImages, receipts, rescuedPhoto, scannerFrames, signaturePng, stage5, stage6, targetDoc, unacknowledgedSignedDocs, workspacePages],
   );
 
   const handleRunDesktopBatch = useCallback(async () => {
@@ -2221,7 +2223,6 @@ export function App() {
     if (activeTool === 'merge') return workspacePages.length > 0;
     if (activeTool === 'organize') return activeGridPages.length > 0;
     if (activeTool === 'qr-stamper') return docs.length > 0 && everyday.qrPayload.trim().length > 0;
-    if (activeTool === 'encrypt') return docs.length > 0 && options.userPassword.trim().length > 0;
     return docs.length > 0;
   })();
 
@@ -2268,7 +2269,7 @@ export function App() {
       return isAr ? 'أضف ملف PDF أولاً للبدء.' : 'Add a PDF file first to begin.';
     }
     return isAr ? 'أكمل الحقول المطلوبة أعلاه لتفعيل الإجراء.' : 'Complete the required fields above to continue.';
-  }, [activeJobId, activeTool, canRunPrimaryAction, docs.length, idBack, idFront, images.length, isAr, receipts.length, scannerFrames.length, unacknowledgedSignedDocs.length]);
+  }, [activeGridPages.length, activeJobId, activeTool, canRunPrimaryAction, docs.length, idBack, idFront, images.length, isAr, needsFileConfirm, options.confirmUserPassword, options.userPassword, receipts.length, scannerFrames.length, unacknowledgedSignedDocs.length, workspacePages.length]);
 
   const multiFileZipNotice = useMemo(() => {
     if (activeTool === 'class-list-personalize') {

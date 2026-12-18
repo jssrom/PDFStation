@@ -1,11 +1,11 @@
 import fontkit from '@pdf-lib/fontkit';
-import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
+import { PDFDocument, PDFName, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { CompressionProfile, CompressionReport, DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, FrontMatterStyle } from '../../types.campus';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { getVisualPageGeometry, resolveHorizontalVisualX, visualToPdfCoords } from '../../utils/pageGeometry';
-import { getLocalIsoDate, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { containsArabicScript, getLocalIsoDate, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import { attachPageLabels, attachRootOutlines, type PageLabelRangeSpec } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { buildCompressionReport } from '../wasm/compressionProfiles';

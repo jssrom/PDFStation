@@ -303,16 +303,6 @@ export function ToolPanel(props: ToolPanelProps) {
           hasActivePdf={props.hasDocs}
           activePdfName={props.activeDocName}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
-          {...(props.onSelectOfficeFile !== undefined ? { onSelectOfficeFile: props.onSelectOfficeFile } : {})}
-          {...(props.onSelectPassportPhoto !== undefined ? { onSelectPassportPhoto: props.onSelectPassportPhoto } : {})}
-          {...(props.onSelectPhotoForOcr !== undefined ? { onSelectPhotoForOcr: props.onSelectPhotoForOcr } : {})}
-          {...(props.attachmentUploads !== undefined ? { attachmentUploads: props.attachmentUploads } : {})}
-          {...(props.onAddAttachments !== undefined ? { onAddAttachments: props.onAddAttachments } : {})}
-          {...(props.onRemoveAttachment !== undefined ? { onRemoveAttachment: props.onRemoveAttachment } : {})}
-          hasSavedSignature={props.hasSignaturePng}
-          loadedDocsMeta={props.loadedDocsMeta}
-          {...(props.hasRescuedPhoto !== undefined ? { hasRescuedPhoto: props.hasRescuedPhoto } : {})}
-          {...(props.onRectifiedPhotoReady !== undefined ? { onRectifiedPhotoReady: props.onRectifiedPhotoReady } : {})}
         />
       );
     }
@@ -343,16 +333,7 @@ export function ToolPanel(props: ToolPanelProps) {
           onSelectArabicFont={props.onSelectArabicFont}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
-          {...(props.onSelectOfficeFile !== undefined ? { onSelectOfficeFile: props.onSelectOfficeFile } : {})}
-          {...(props.onSelectPassportPhoto !== undefined ? { onSelectPassportPhoto: props.onSelectPassportPhoto } : {})}
-          {...(props.onSelectPhotoForOcr !== undefined ? { onSelectPhotoForOcr: props.onSelectPhotoForOcr } : {})}
-          {...(props.attachmentUploads !== undefined ? { attachmentUploads: props.attachmentUploads } : {})}
-          {...(props.onAddAttachments !== undefined ? { onAddAttachments: props.onAddAttachments } : {})}
-          {...(props.onRemoveAttachment !== undefined ? { onRemoveAttachment: props.onRemoveAttachment } : {})}
-          hasSavedSignature={props.hasSignaturePng}
           loadedDocsMeta={props.loadedDocsMeta}
-          {...(props.hasRescuedPhoto !== undefined ? { hasRescuedPhoto: props.hasRescuedPhoto } : {})}
-          {...(props.onRectifiedPhotoReady !== undefined ? { onRectifiedPhotoReady: props.onRectifiedPhotoReady } : {})}
         />
       );
     }
@@ -369,7 +350,6 @@ export function ToolPanel(props: ToolPanelProps) {
           loadedDocsMeta={props.loadedDocsMeta}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
-          loadedDocsMeta={props.loadedDocsMeta}
         />
       );
     }
@@ -568,6 +548,21 @@ export function ToolPanel(props: ToolPanelProps) {
       ];
       return (
         <div className="tool-panel">
+          <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
+            <GlossaryTerm term="dpi" />
+            {props.hasDocs && (
+              <button type="button" className="btn btn--sm" onClick={() => { setCompProofOpen(true); }}>
+                ⚖ {isAr ? 'قارن إعدادين على الصفحة 1 قبل الضغط' : 'Compare 2 settings on Page 1 first'}
+              </button>
+            )}
+          </div>
+          <CompressionProofModal
+            open={compProofOpen}
+            loadPdfBuffer={props.loadActivePdfBuffer}
+            pageCount={props.activeDocPageCount}
+            onChoosePreset={(preset) => { onChange('compressionPreset', preset); }}
+            onClose={() => { setCompProofOpen(false); }}
+          />
           <div className="preset-cards" role="radiogroup">
             {presets.map((p) => (
               <button key={p.id} type="button" role="radio" aria-checked={options.compressionPreset === p.id} className={options.compressionPreset === p.id ? 'preset-card preset-card--selected' : 'preset-card'} onClick={() => { onChange('compressionPreset', p.id); }}>

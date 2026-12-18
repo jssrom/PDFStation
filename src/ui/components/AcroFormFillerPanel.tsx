@@ -38,10 +38,11 @@ export function AcroFormFillerPanel({
       return;
     }
     let active = true;
+    const isActive = (): boolean => active;
     setLoading(true);
     void loadPdfBuffer()
       .then(async (buf) => {
-        if (!active || buf === null) return;
+        if (!isActive() || buf === null) return;
         // Dynamic import keeps pdf-lib strictly out of the initial entry bundle!
         const { PDFCheckBox, PDFDocument, PDFDropdown, PDFRadioGroup, PDFTextField } = await import('pdf-lib');
         const doc = await PDFDocument.load(new Uint8Array(buf), { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
@@ -69,15 +70,15 @@ export function AcroFormFillerPanel({
             initialValues.push({ name, kind: 'radio', value: f.getSelected() ?? '' });
           }
         }
-        if (!active) return;
+        if (!isActive()) return;
         setFields(discovered);
         onChangeValues(initialValues);
       })
       .catch(() => {
-        if (active) setFields([]);
+        if (isActive()) setFields([]);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (isActive()) setLoading(false);
       });
     return () => { active = false; };
   }, [docKey, loadPdfBuffer, onChangeValues]);

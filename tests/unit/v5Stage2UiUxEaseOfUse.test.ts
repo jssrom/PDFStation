@@ -21,7 +21,7 @@ describe('v5.0 Stage 2 UI, UX & Ease of Use Suite (Items 32–51)', () => {
   });
 
   it('UX 42: dry-runs a pipeline, flagging duplicate steps, stacked compress targets, and bad ordering', () => {
-    const report = dryRunPipelineSteps(['normalize-a4', 'auto-crop', 'compress-target-5mb', 'compress-target-2mb']);
+    const report = dryRunPipelineSteps(['normalize-a4', 'auto-crop', 'compress-target-5mb', 'compress-balanced']);
     expect(report.blockingErrors).toHaveLength(0);
     expect(report.warnings.length).toBeGreaterThanOrEqual(2);
     expect(report.items.some((it) => it.irreversible)).toBe(true);

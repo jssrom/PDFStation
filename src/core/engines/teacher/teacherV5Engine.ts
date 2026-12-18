@@ -278,7 +278,7 @@ export function compareTeacherRubrics(
  * Teacher 17: Moderate Grading Across Teachers — compares Marker A & Marker B rubric sheets
  * by anonymous code, flags criterion-level variances above tolerance, and exports an agreed moderation CSV!
  */
-export async function executeModerateRubricGrading(
+export function executeModerateRubricGrading(
   op: Extract<Stage6ToolOperation, { readonly tool: 'moderate-rubric-grading' }>,
   onProgress: ProgressCallback,
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly extractedText: string; readonly rows: readonly ModerationRowResult[] }> {
@@ -315,11 +315,11 @@ export async function executeModerateRubricGrading(
 
   const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
   onProgress(100, 'done');
-  return {
+  return Promise.resolve({
     rows,
     extractedText: mdLines.join('\n'),
     artifacts: [{ fileName: sanitizeFileName(`${op.outputBaseName}-moderation`, '.csv'), mimeType: 'text/csv', byteLength: csvBytes.byteLength, buffer: toIndependentBuffer(csvBytes) }],
-  };
+  });
 }
 
 /**
@@ -367,7 +367,7 @@ export async function executePrivateFeedbackReturn(
     const outDoc = await PDFDocument.create();
     let regular: PDFFont;
     let bold: PDFFont;
-    if (hasFont && op.arabicFontBytes !== undefined) {
+    if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
       outDoc.registerFontkit(fontkit);
       regular = await outDoc.embedFont(new Uint8Array(op.arabicFontBytes), { subset: false, features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true } });
       bold = regular;
@@ -641,20 +641,23 @@ export async function executeAccessibleExamVariants(
   }
 
   const zipInput: Zippable = {};
+  const renderedList: { readonly fileName: string; readonly bytes: Uint8Array }[] = [];
   for (let i = 0; i < variants.length; i += 1) {
     const v = variants[i];
     if (v === undefined) continue;
     const bytes = await renderAccessibleVariantPdf(op.questions, v, op.examTitle, op.courseCode, op.direction, op.arabicFontBytes);
-    zipInput[sanitizeZipEntryName(`${op.outputBaseName}-${v}.pdf`)] = [bytes, { level: 0 }];
+    const entryName = sanitizeZipEntryName(`${op.outputBaseName}-${v}.pdf`);
+    zipInput[entryName] = [bytes, { level: 0 }];
+    renderedList.push({ fileName: entryName, bytes });
     onProgress(15 + Math.round(((i + 1) / variants.length) * 80), 'rendering-accessible-variants');
   }
 
-  if (variants.length === 1) {
-    const onlyKey = Object.keys(zipInput)[0] ?? `${op.outputBaseName}-accessible.pdf`;
-    const entry = zipInput[onlyKey];
-    const bufBytes = Array.isArray(entry) ? entry[0] : new Uint8Array(0);
-    onProgress(100, 'done');
-    return [{ fileName: onlyKey, mimeType: 'application/pdf', byteLength: bufBytes.byteLength, buffer: toIndependentBuffer(bufBytes) }];
+  if (renderedList.length === 1) {
+    const only = renderedList[0];
+    if (only !== undefined) {
+      onProgress(100, 'done');
+      return [{ fileName: only.fileName, mimeType: 'application/pdf', byteLength: only.bytes.byteLength, buffer: toIndependentBuffer(only.bytes) }];
+    }
   }
 
   const zipBytes = zipSync(zipInput);

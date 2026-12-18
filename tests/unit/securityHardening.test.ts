@@ -112,9 +112,17 @@ describe('Security & Hardening Regression Suite (v1.4)', () => {
     ).rejects.toThrow();
   });
 
-  it('handles RTL cover & mixed numbering gracefully without crashing WinAnsi when no TTF is uploaded', async () => {
+  it('guards Arabic cover without TTF (no silent stripping) and handles mixed numbering gracefully without crashing WinAnsi', async () => {
+    await expect(
+      executeAcademicCover(
+        { tool: 'academic-cover', direction: 'rtl', university: 'جامعة السلطان قابوس', department: 'علوم الحاسوب', course: 'CS301 — Algorithms', title: 'تقرير المشروع', studentName: 'جلال', studentId: '12345', instructor: 'د. أحمد', dateText: '2026-12-17', outputFileName: 'cover.pdf' },
+        {},
+        () => {},
+      ),
+    ).rejects.toThrow();
+
     const coverOut = await executeAcademicCover(
-      { tool: 'academic-cover', direction: 'rtl', university: 'جامعة السلطان قابوس', department: 'علوم الحاسوب', course: 'CS301 — Algorithms', title: 'تقرير المشروع', studentName: 'جلال', studentId: '12345', instructor: 'د. أحمد', dateText: '2026-12-17', outputFileName: 'cover.pdf' },
+      { tool: 'academic-cover', direction: 'ltr', university: 'Sultan Qaboos University', department: 'Computer Science', course: 'CS301 — Algorithms', title: 'Project Report', studentName: 'Jalal', studentId: '12345', instructor: 'Dr. Ahmed', dateText: '2026-12-17', outputFileName: 'cover.pdf' },
       {},
       () => {},
     );

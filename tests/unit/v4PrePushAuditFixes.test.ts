@@ -112,7 +112,6 @@ describe('v4.0 Pre-Push Audit Hardening Suite (F02, F06, F08, F10, F12, F14, F16
         {
           tool: 'signin-sheet-generator',
           title: 'كشف الحضور',
-          course: 'PHYS101',
           dateText: '2026-12-18',
           direction: 'rtl',
           rosterText: 'نور البلوشي,001\nأحمد الحارثي,002',
@@ -152,6 +151,6 @@ describe('v4.0 Pre-Push Audit Hardening Suite (F02, F06, F08, F10, F12, F14, F16
       { [id]: buf },
       () => {},
     );
-    expect(lms.issues.some((iss) => iss.code === 'LMS_SIZE_TOO_LARGE')).toBe(false);
+    expect(lms.issues.some((iss) => iss.code === 'FILE_TOO_LARGE')).toBe(false);
   });
 });

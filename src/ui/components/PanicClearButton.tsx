@@ -27,8 +27,9 @@ export function clearOwnedStorageEntries(storage: Storage): number {
 }
 
 export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
-  const { locale, dict } = useI18n();
+  const { locale } = useI18n();
   const isAr = locale === 'ar';
+  const panicLabel = isAr ? 'مسح فوري للجلسة' : 'Panic Clear';
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [alsoClearAppCache, setAlsoClearAppCache] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -90,7 +91,7 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
         className="btn btn--danger btn--sm"
         onClick={() => { setConfirmOpen(true); }}
       >
-        🧹 {dict.privacy.panicClear}
+        🧹 {panicLabel}
       </button>
 
       {confirmOpen && (
@@ -98,12 +99,12 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label={dict.privacy.panicClear}
+          aria-label={panicLabel}
           onClick={() => { if (!clearing) setConfirmOpen(false); }}
         >
           <div ref={modalRef} className="modal-card" onClick={(e) => { e.stopPropagation(); }}>
             <header className="modal-header">
-              <strong>🧹 {dict.privacy.panicClear}</strong>
+              <strong>🧹 {panicLabel}</strong>
               <button type="button" className="icon-btn" onClick={() => { if (!clearing) setConfirmOpen(false); }} aria-label="Close">×</button>
             </header>
             <p className="alert-body" style={{ marginBlockEnd: '0.75rem' }}>
