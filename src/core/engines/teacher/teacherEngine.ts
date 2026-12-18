@@ -724,6 +724,50 @@ export async function executeAccessibleHandout(
 /**
  * Teacher 7: Redact by Search (finds text/regex matches via PDF.js coordinates & permanently blacks them out via MuPDF True Redaction!)
  */
+
+/**
+ * Bug 10: Scans a PDF locally and returns a reviewable preview of every search-redaction
+ * match (page number, matched snippet, and box) BEFORE burning pixels into flat images.
+ */
+export async function previewRedactBySearchMatches(
+  buffer: ArrayBuffer,
+  patternsText: string,
+  caseSensitive: boolean,
+): Promise<{
+  readonly previews: readonly SearchMatchPreview[];
+  readonly totalPages: number;
+  readonly pagesWithTextLayer: number;
+}> {
+  const rawTerms = patternsText
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (rawTerms.length === 0) return { previews: [], totalPages: 0, pagesWithTextLayer: 0 };
+
+  const pdfJsDoc = await openLocalPdfJsDocument(new Uint8Array(buffer));
+  const previews: SearchMatchPreview[] = [];
+  let pagesWithTextLayer = 0;
+
+  try {
+    for (let i = 0; i < pdfJsDoc.numPages; i += 1) {
+      const page = await pdfJsDoc.getPage(i + 1);
+      try {
+        const vp = page.getViewport({ scale: 1 });
+        const tc = await page.getTextContent();
+        if (tc.items.some((it) => (it.str ?? '').trim().length > 0)) pagesWithTextLayer += 1;
+        const found = findNormalizedRedactionMatches(tc.items, vp, i, rawTerms, caseSensitive);
+        previews.push(...found.previews);
+      } finally {
+        page.cleanup();
+      }
+    }
+    return { previews, totalPages: pdfJsDoc.numPages, pagesWithTextLayer };
+  } finally {
+    await pdfJsDoc.destroy();
+  }
+}
+
 export async function executeRedactBySearch(
   op: Extract<Stage6ToolOperation, { readonly tool: 'redact-by-search' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
@@ -763,10 +807,14 @@ export async function executeRedactBySearch(
     await pdfJsDoc.destroy();
   }
 
-  if (boxes.length === 0) {
+  const excludedSet = new Set(op.excludedMatchIndices ?? []);
+  const selectedBoxes = boxes.filter((_, idx) => !excludedSet.has(idx));
+  const selectedPreviews = allPreviews.filter((_, idx) => !excludedSet.has(idx));
+
+  if (selectedBoxes.length === 0) {
     throw new PdfToolboxDomainError(
       'EMPTY_PAGE_SELECTION',
-      'No matching text was found for the given search pattern(s). If this PDF is a scanned image without a text layer, run Offline OCR first.',
+      'No matching text was selected or found for the given search pattern(s). If this PDF is a scanned image without a text layer, run Offline OCR first.',
     );
   }
 
@@ -774,7 +822,7 @@ export async function executeRedactBySearch(
     {
       tool: 'true-redaction',
       documentId: op.documentId,
-      boxes,
+      boxes: selectedBoxes,
       dpi: op.dpi,
       outputFileName: op.outputFileName,
     },
@@ -785,7 +833,7 @@ export async function executeRedactBySearch(
   // Post-redaction verification using the exact same Arabic-aware normalized line matcher
   onProgress(88, 'verifying-redaction');
   const redactedBuf = artifacts[0]?.buffer;
-  if (redactedBuf !== undefined) {
+  if (redactedBuf !== undefined && excludedSet.size === 0) {
     const verifyDoc = await openLocalPdfJsDocument(new Uint8Array(redactedBuf));
     try {
       for (let i = 0; i < verifyDoc.numPages; i += 1) {
@@ -808,15 +856,15 @@ export async function executeRedactBySearch(
   }
 
   const previewLines = [
-    `# Search Redaction Summary (${String(boxes.length)} matched region(s) permanently redacted & verified)`,
+    `# Search Redaction Summary (${String(selectedBoxes.length)} matched region(s) permanently redacted${excludedSet.size === 0 ? ' & verified' : ` (${String(excludedSet.size)} excluded by reviewer)`})`,
     '',
-    ...allPreviews.slice(0, 40).map(
+    ...selectedPreviews.slice(0, 40).map(
       (pv, idx) => `- #${String(idx + 1)} **Page ${String(pv.pageNumber)}:** \`${pv.matchedText}\``,
     ),
   ];
 
   onProgress(100, 'done');
-  return { artifacts, matchCount: boxes.length, extractedText: previewLines.join('\n') };
+  return { artifacts, matchCount: selectedBoxes.length, extractedText: previewLines.join('\n') };
 }
 
 /**

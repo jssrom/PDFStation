@@ -49,6 +49,16 @@ export function localizeToolboxError(
       ? `تعذر تشغيل محرك المعالجة المحلي (${rawMsg}). تأكد من تحديث المتصفح أو إعادة تحميل الصفحة.`
       : `Local processing engine failed to start (${rawMsg}). Refresh the page or update your browser.`;
   }
+  if (code === 'ALREADY_UNLOCKED') {
+    return isAr
+      ? 'هذا الملف غير محمي بكلمة مرور ومفتوح بالفعل — لا حاجة لإزالة الحماية.'
+      : 'This PDF is already unlocked and unencrypted — no password removal is needed.';
+  }
+  if (code === 'ZIP_LIMIT_EXCEEDED') {
+    return isAr
+      ? `تجاوز الأرشيف حدود الأمان المسموحة للحجم أو عدد الملفات (${rawMsg}).`
+      : `Archive exceeded safe extraction limits (${rawMsg}).`;
+  }
   if (code === 'JOB_CANCELLED') {
     return isAr ? 'تم إلغاء العملية بناءً على طلبك.' : 'Operation was cancelled.';
   }

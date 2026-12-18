@@ -92,6 +92,7 @@ export type DesignerToolOperation =
   | {
       readonly tool: 'rich-black-overprint';
       readonly documentId: DocumentId;
+      readonly maxSmallTextPt?: number;
       readonly outputBaseName: string;
     }
   // 5. PDF/X-1a & PDF/X-4 Standards Preflight

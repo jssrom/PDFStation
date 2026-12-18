@@ -55,6 +55,9 @@ export interface PdfInspectionReport {
   readonly confirmedScriptObjects?: readonly string[];
   readonly unverifiedScriptByteTokens?: readonly ('/JS' | '/JavaScript' | '/OpenAction' | '/AA')[];
   readonly hasFormFields: boolean;
+  readonly estimatedHasTextLayer?: boolean;
+  readonly attachmentCount?: number;
+  readonly attachmentNames?: readonly string[];
   readonly firstPageGeometryMm?: {
     readonly widthMm: number;
     readonly heightMm: number;
@@ -218,6 +221,9 @@ export interface OperationResult {
     readonly docAPages: number;
     readonly docBPages: number;
     readonly changedPageCount: number;
+    readonly changedPages?: readonly number[];
+    readonly referencesMissingAlert?: boolean;
+    readonly referencesAlertNote?: string;
     readonly pages: readonly {
       readonly pageNumber: number;
       readonly diffPercent: number;
@@ -237,6 +243,8 @@ export type PdfToolboxErrorCode =
   | 'WASM_MODULE_LOAD_FAILED'
   | 'OCR_MODELS_NOT_INSTALLED'
   | 'ARABIC_FONT_REQUIRED'
+  | 'ALREADY_UNLOCKED'
+  | 'ZIP_LIMIT_EXCEEDED'
   | 'JOB_CANCELLED'
   | 'UNKNOWN_PROCESSING_ERROR';
 

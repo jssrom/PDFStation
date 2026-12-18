@@ -1,5 +1,6 @@
 export type IconName =
   | 'merge'
+  | 'add-page'
   | 'split'
   | 'compress'
   | 'id-card'
@@ -54,7 +55,20 @@ export function Icon({ name, size = 20, className }: IconProps) {
 
   switch (name) {
     case 'merge':
-      return <svg {...common}><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>;
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="8" height="11" rx="1.75" />
+          <rect x="13" y="9" width="8" height="11" rx="1.75" />
+          <path d="M11 9.5h2M11 14.5h2" />
+        </svg>
+      );
+    case 'add-page':
+      return (
+        <svg {...common}>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+          <path d="M14 2v6h6M12 18v-6M9 15h6" />
+        </svg>
+      );
     case 'split':
       return <svg {...common}><path d="M16 3h5v5M8 3H3v5M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3M15 9l6-6" /></svg>;
     case 'compress':

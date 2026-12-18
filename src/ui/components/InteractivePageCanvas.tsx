@@ -14,6 +14,8 @@ export interface InteractivePageCanvasProps {
   readonly onAddBox?: (box: RedactionBox) => void;
   readonly fillItems?: readonly FormFillOverlayItem[];
   readonly onPickPoint?: (pageNumber: number, xRatio: number, yRatio: number) => void;
+  readonly boxHintAr?: string;
+  readonly boxHintEn?: string;
 }
 
 export function InteractivePageCanvas({
@@ -25,6 +27,8 @@ export function InteractivePageCanvas({
   onAddBox,
   fillItems,
   onPickPoint,
+  boxHintAr,
+  boxHintEn,
 }: InteractivePageCanvasProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -33,6 +37,8 @@ export function InteractivePageCanvas({
   const [pageNum, setPageNum] = useState(1);
   const [dragStart, setDragStart] = useState<readonly [number, number] | null>(null);
   const [dragCurrent, setDragCurrent] = useState<readonly [number, number] | null>(null);
+  const [thumbHand, setThumbHand] = useState<'right' | 'left'>('right');
+  const [canvasZoom, setCanvasZoom] = useState<number>(1);
 
   useEffect(() => {
     if (docKey === null) { setPdfDoc(null); return; }
@@ -138,18 +144,39 @@ export function InteractivePageCanvas({
 
   return (
     <div className="interactive-canvas-box">
-      <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.5rem' }}>
+      <div
+        className="actions-row"
+        data-thumb-hand={thumbHand}
+        style={{
+          marginBlockStart: 0,
+          marginBlockEnd: '0.5rem',
+          justifyContent: thumbHand === 'right' ? 'flex-end' : 'flex-start',
+        }}
+      >
         <button type="button" className="btn btn--sm" disabled={pageNum <= 1} onClick={() => { setPageNum((p) => Math.max(1, p - 1)); }}>◀</button>
         <span className="meta-chip">{isAr ? `صفحة ${String(pageNum)} من ${String(pdfDoc.numPages)}` : `Page ${String(pageNum)} / ${String(pdfDoc.numPages)}`}</span>
         <button type="button" className="btn btn--sm" disabled={pageNum >= pdfDoc.numPages} onClick={() => { setPageNum((p) => Math.min(pdfDoc.numPages, p + 1)); }}>▶</button>
+        <button type="button" className="btn btn--sm" onClick={() => { setCanvasZoom((z) => Math.max(0.75, Number((z - 0.25).toFixed(2)))); }} aria-label={isAr ? 'تصغير المعاينة' : 'Zoom out'}>−</button>
+        <span className="meta-chip" dir="ltr">{String(Math.round(canvasZoom * 100))}%</span>
+        <button type="button" className="btn btn--sm" onClick={() => { setCanvasZoom((z) => Math.min(2, Number((z + 0.25).toFixed(2)))); }} aria-label={isAr ? 'تكبير المعاينة' : 'Zoom in'}>+</button>
+        <button
+          type="button"
+          className="btn btn--sm"
+          onClick={() => { setThumbHand((h) => (h === 'right' ? 'left' : 'right')); }}
+          title={isAr ? 'تبديل حافة الإبهام للتحكم بيد واحدة' : 'Switch thumb edge for one-handed control'}
+        >
+          🤚 {thumbHand === 'right' ? (isAr ? 'يد يمنى' : 'Right hand') : (isAr ? 'يد يسرى' : 'Left hand')}
+        </button>
         <span className="field-hint">
           {mode === 'box'
-            ? (isAr ? 'اسحب بالماوس فوق الصفحة لرسم مستطيل الطمس مباشرة' : 'Click & drag directly on the page to draw a redaction box')
+            ? (isAr
+                ? (boxHintAr ?? 'اسحب فوق الصفحة لتحديد المستطيل المطلوب مباشرة')
+                : (boxHintEn ?? 'Click & drag directly on the page to draw a selection box'))
             : (isAr ? 'انقر في أي موضع على الصفحة لوضع النص أو العلامة بدقة' : 'Click anywhere on the page to place a text or mark item')}
         </span>
       </div>
 
-      <div className="interactive-stage" dir="ltr" onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}>
+      <div className="interactive-stage" dir="ltr" style={{ transform: canvasZoom !== 1 ? `scale(${String(canvasZoom)})` : undefined, transformOrigin: "top left" }} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp}>
         <canvas ref={canvasRef} className="interactive-canvas" />
         {pageBoxes.map((box, idx) => (
           <div key={`rb-${String(idx)}`} className={opaqueBoxes ? 'overlay-redaction-box overlay-redaction-box--opaque' : 'overlay-redaction-box'} data-opaque={opaqueBoxes ? 'true' : 'false'} style={{ left: `${String(box.xRatio * 100)}%`, top: `${String(box.yRatio * 100)}%`, width: `${String(box.widthRatio * 100)}%`, height: `${String(box.heightRatio * 100)}%` }} />

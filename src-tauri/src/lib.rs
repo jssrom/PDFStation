@@ -214,6 +214,9 @@ fn write_local_file_bytes(
         }
     }
 
+    if (base64_bytes.len() as u64) > (MAX_READ_BYTES * 4 / 3 + 16) {
+        return Err("Output payload exceeds 512 MB safety ceiling.".to_string());
+    }
     let bytes = BASE64.decode(base64_bytes).map_err(|e| format!("Invalid base64 payload: {e}"))?;
     fs::write(&final_dest, bytes).map_err(|e| format!("Failed to write output PDF: {e}"))
 }

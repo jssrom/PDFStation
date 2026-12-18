@@ -28,6 +28,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
   const [searching, setSearching] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [readingTheme, setReadingTheme] = useState<'normal' | 'sepia' | 'night'>('normal');
+  const [invertDocColors, setInvertDocColors] = useState(false);
 
   useEffect(() => {
     if (buffer === null) {
@@ -222,6 +223,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
             const imgDataUrl = canvas.toDataURL('image/png');
             const win = window.open('', '_blank', 'width=850,height=1000');
             if (win !== null) {
+              win.opener = null;
               win.document.title = `${fileName} — Page ${String(pageNum)}`;
               const img = win.document.createElement('img');
               img.src = imgDataUrl;
@@ -234,17 +236,15 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
           }}>🖨 {isAr ? 'طباعة الصفحة' : 'Print Page'}</button>
           <button
             type="button"
-            className={readingTheme !== 'normal' ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
-            onClick={() => {
-              setReadingTheme((m) => (m === 'normal' ? 'sepia' : m === 'sepia' ? 'night' : 'normal'));
-            }}
+            className={readingTheme === 'sepia' ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+            onClick={() => { setReadingTheme((m) => (m === 'sepia' ? 'normal' : 'sepia')); }}
           >
-            {readingTheme === 'normal'
-              ? isAr ? '📖 سيبيا' : '📖 Sepia'
-              : readingTheme === 'sepia'
-                ? isAr ? '🌙 قراءة ليلية' : '🌙 Night'
-                : isAr ? '☀ وضع عادي' : '☀ Normal'}
+            {readingTheme === 'sepia' ? (isAr ? '☀ ورق أبيض حقيقي' : '☀ True White Paper') : (isAr ? '📖 ورق سيبيا' : '📖 Sepia Paper')}
           </button>
+          <label className="checkbox-label" style={{ margin: 0, fontSize: '0.82rem' }}>
+            <input type="checkbox" checked={invertDocColors} onChange={(e) => { setInvertDocColors(e.target.checked); }} />
+            <span>{isAr ? 'عكس ألوان المستند' : 'Invert document colors'}</span>
+          </label>
           <button
             type="button"
             className={speaking ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
@@ -281,9 +281,17 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
 
         {viewerError !== null && <div className="alert-banner alert-banner--danger" role="alert">{viewerError}</div>}
 
-        <div className={readingTheme === "sepia" ? "lightbox-body lightbox-body--sepia" : readingTheme === "night" ? "lightbox-body lightbox-body--night" : "lightbox-body"}>
+        <div className={readingTheme === 'sepia' ? 'lightbox-body lightbox-body--sepia' : 'lightbox-body'} data-invert-doc={invertDocColors ? 'true' : 'false'}>
           {loading && <div className="thumb-skeleton" style={{ blockSize: '360px', inlineSize: '260px' }} aria-busy="true" />}
-          <canvas ref={canvasRef} dir="ltr" className="lightbox-canvas" />
+          <canvas
+            ref={canvasRef}
+            dir="ltr"
+            className="lightbox-canvas"
+            style={{
+              backgroundColor: '#ffffff',
+              filter: invertDocColors ? 'invert(0.92) hue-rotate(180deg)' : undefined,
+            }}
+          />
         </div>
       </div>
     </div>

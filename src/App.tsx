@@ -62,6 +62,14 @@ import { CONFIRM_BEFORE_RUN_TOOLS, getFailureRecoveryActions } from '@core/utils
 import { computeFeedbackApprovalKey, parseFeedbackMappingCsv } from '@core/utils/feedbackMapping';
 import { resolveToolFromQueryString } from '@core/utils/toolDeepLink';
 import { getDestructiveCostPreview } from '@core/utils/uxIntelligence';
+import {
+  computeBatchSummary,
+  createFailureRecoveryContext,
+  estimateRemainingProcessing,
+  formatDistinctFilenames,
+  shouldRecommendOcrBeforeTextTool,
+  type FailedJobRecoveryContext,
+} from '@core/utils/uxStage5Utils';
 import { buildPrivateProblemReportUrl } from '@core/utils/issueReportUrl';
 import {
   ACCENT_PRESETS,
@@ -74,6 +82,7 @@ import {
   saveAccentPreset,
   saveThemePreference,
   saveUserPreferences,
+  setUniversityLabModeActive,
   togglePinnedTool,
   type AccentPresetId,
   type DocumentDirectionPref,
@@ -126,7 +135,7 @@ interface LoadedDocument {
   readonly memoryBuffer?: ArrayBuffer;
 }
 
-const APP_VERSION = '5.1.0';
+const APP_VERSION = '5.2.0';
 const GENERATOR_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isGenerator === true).map((t) => t.id));
 const READ_ONLY_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isReadOnly === true).map((t) => t.id));
 const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isMultiDoc === true).map((t) => t.id));
@@ -202,7 +211,10 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.dataset.easyMode = prefs.easyMode ? 'true' : 'false';
-  }, [prefs.easyMode]);
+    document.documentElement.dataset.lowVision = prefs.lowVisionMode === true ? 'true' : 'false';
+    document.documentElement.dataset.labMode = prefs.universityLabMode === true ? 'true' : 'false';
+    setUniversityLabModeActive(prefs.universityLabMode === true);
+  }, [prefs.easyMode, prefs.lowVisionMode, prefs.universityLabMode]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -333,6 +345,14 @@ export function App() {
     readonly { readonly id: string; readonly fileName: string; readonly byteLength: number; readonly mimeType: OperationResult['artifacts'][number]['mimeType']; readonly buffer: ArrayBuffer }[]
   >([]);
   const [undoToastMsg, setUndoToastMsg] = useState<string | null>(null);
+  const [lastRemovedDoc, setLastRemovedDoc] = useState<{
+    readonly doc: LoadedDocument;
+    readonly buffer: ArrayBuffer | null;
+    readonly prevPages: readonly PageReference[];
+  } | null>(null);
+  const [failedRecovery, setFailedRecovery] = useState<FailedJobRecoveryContext | null>(null);
+  const [mobileSettingsDrawerOpen, setMobileSettingsDrawerOpen] = useState(true);
+  const jobStartedAtRef = useRef<number>(0);
   const undoToastTimerRef = useRef<number | null>(null);
   const [desktopBatchProgress, setDesktopBatchProgress] = useState<DesktopBatchProgress | null>(null);
 
@@ -540,6 +560,7 @@ export function App() {
   const ingestFiles = useCallback(
     async (files: readonly File[]) => {
       setErrorMsg(null);
+      setFailedRecovery(null);
       setResult(null);
       const newlyBackedUp: { readonly id: DocumentId; readonly fileName: string; readonly blob: Blob; readonly alreadyInOpfs: boolean }[] = [];
 
@@ -780,6 +801,11 @@ export function App() {
   }, [activeGridEntries, isAr, pagesHistory, selectedPages, showUndoToast]);
 
   const removeDocument = useCallback(async (docId: DocumentId) => {
+    const removedEntry = docs.find((d) => d.id === docId) ?? null;
+    const removedBuf = removedEntry !== null ? (await loadDocumentBuffer(docId).catch(() => null)) : null;
+    if (removedEntry !== null) {
+      setLastRemovedDoc({ doc: removedEntry, buffer: removedBuf, prevPages: pagesHistory.value });
+    }
     thumbnailCache.clearDocument(docId);
     await thumbnailRenderer.closeDocument(docId);
     await documentStore.remove(docId);
@@ -791,7 +817,24 @@ export function App() {
     });
     pagesHistory.mapAll((snapshot) => snapshot.filter((p) => p.documentId !== docId));
     setSelectedPages(new Set());
-  }, [pagesHistory, thumbnailCache, thumbnailRenderer]);
+  }, [docs, loadDocumentBuffer, pagesHistory, thumbnailCache, thumbnailRenderer]);
+
+  const handleUndoRemoveDocument = useCallback(async () => {
+    if (lastRemovedDoc === null) return;
+    const { doc, buffer, prevPages } = lastRemovedDoc;
+    let restoredDoc: LoadedDocument = doc;
+    if (buffer !== null) {
+      if (doc.storage === 'opfs') {
+        await documentStore.writeFromBlob(doc.id, new Blob([buffer], { type: 'application/pdf' }), 'temp');
+      } else {
+        restoredDoc = { ...doc, memoryBuffer: buffer };
+      }
+    }
+    setDocs((prev) => (prev.some((d) => d.id === restoredDoc.id) ? prev : [...prev, restoredDoc]));
+    setSelectedDocId(restoredDoc.id);
+    pagesHistory.set(prevPages);
+    setLastRemovedDoc(null);
+  }, [lastRemovedDoc, pagesHistory]);
 
   const clearWorkspace = useCallback(async () => {
     thumbnailCache.clearAll();
@@ -800,6 +843,8 @@ export function App() {
     clearRecoverableSessionMeta();
     clearSensitivePasswords();
     setRecoverableSession([]);
+    setLastRemovedDoc(null);
+    setFailedRecovery(null);
     setDocs([]);
     setSelectedDocId(null);
     pagesHistory.reset([]);
@@ -914,7 +959,9 @@ export function App() {
           await ingestFiles([unlockedFile]);
         }
       } catch (err) {
-        setErrorMsg(localizeToolboxError(err, locale));
+        const localized = localizeToolboxError(err, locale);
+        setErrorMsg(localized);
+        setFailedRecovery(createFailureRecoveryContext('unlock', localized));
       }
     },
     [docs, ingestFiles, loadDocumentBuffer, locale, pagesHistory],
@@ -962,8 +1009,10 @@ export function App() {
       }
 
       setErrorMsg(null);
+      setFailedRecovery(null);
       setResult(null);
       setLastComparedDocId(null);
+      jobStartedAtRef.current = Date.now();
 
       const primaryDoc = targetDoc;
       const firstDoc = docs[0];
@@ -1330,7 +1379,7 @@ export function App() {
         case 'compress-target-size':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
-          operation = { tool: 'compress-target-size', documentId: primaryDoc.id, targetMaxBytes: Math.round(campus.targetSizeMb * 1_000_000), stripMetadata: campus.targetStripMetadata, outputFileName: `under-${String(campus.targetSizeMb)}mb-${primaryDoc.report.fileName}` };
+          operation = { tool: 'compress-target-size', documentId: primaryDoc.id, targetMaxBytes: Math.round(campus.targetSizeMb * 1_000_000), stripMetadata: campus.targetStripMetadata, includeArchiveCopy: campus.targetIncludeArchiveCopy, outputFileName: `under-${String(campus.targetSizeMb)}mb-${primaryDoc.report.fileName}` };
           break;
         case 'edit-bookmarks':
           if (primaryDoc === null) return;
@@ -1396,7 +1445,7 @@ export function App() {
         case 'share-safe-preset':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]);
-          operation = { tool: 'share-safe-preset', documentId: primaryDoc.id, watermarkText: campus.shareWatermarkText, ownerPassword: campus.shareOwnerPassword, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: `share-safe-${primaryDoc.report.fileName}` };
+          operation = { tool: 'share-safe-preset', documentId: primaryDoc.id, watermarkText: campus.shareWatermarkText, ownerPassword: campus.shareOwnerPassword, stripAttachments: campus.shareStripAttachments, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: `share-safe-${primaryDoc.report.fileName}` };
           break;
         case 'browser-batch': {
           if (docs.length === 0) return;
@@ -1547,6 +1596,7 @@ export function App() {
             documentId: primaryDoc.id,
             patternsText: stage6.redactSearchPatterns,
             caseSensitive: stage6.redactCaseSensitive,
+            ...(stage6.redactExcludedIndices.length > 0 ? { excludedMatchIndices: stage6.redactExcludedIndices } : {}),
             dpi: stage6.redactSearchDpi,
             outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'redacted'),
           };
@@ -1996,7 +2046,7 @@ export function App() {
         case 'rich-black-overprint':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]);
-          operation = { tool: 'rich-black-overprint', documentId: primaryDoc.id, outputBaseName: baseName };
+          operation = { tool: 'rich-black-overprint', documentId: primaryDoc.id, maxSmallTextPt: designer.richBlackMaxTextPt, outputBaseName: baseName };
           break;
         case 'pdfx-preflight':
           if (primaryDoc === null) return;
@@ -2144,7 +2194,9 @@ export function App() {
           clearSensitivePasswords();
         }
       } catch (err) {
-        setErrorMsg(localizeToolboxError(err, locale));
+        const localized = localizeToolboxError(err, locale);
+        setErrorMsg(localized);
+        setFailedRecovery(createFailureRecoveryContext(activeTool, localized));
       } finally {
         setActiveJobId(null);
         setProgress(null);
@@ -2283,6 +2335,14 @@ export function App() {
     if (activeTool === 'rescue-phone-photo') return rescuedPhoto !== null;
     if (activeTool === 'smart-signature-lines') return docs.length > 0 && (everyday.smartSigMode === 'detect-only' || signaturePng !== null);
     if (activeTool === 'encrypt') return docs.length > 0 && options.userPassword.trim().length > 0 && options.userPassword === options.confirmUserPassword;
+    if (activeTool === 'unlock') return docs.length > 0 && (targetDoc?.report.isEncrypted === true);
+    if (activeTool === 'sign-handwritten') return docs.length > 0 && signaturePng !== null;
+    if (activeTool === 'watermark-and-number') {
+      const hasWm = options.watermarkText.trim().length > 0;
+      const hasNum = options.enablePageNumbers;
+      const wmNeedsFont = hasWm && /[؀-ۿ]/.test(options.watermarkText) && arabicFontBuffer === null;
+      return docs.length > 0 && (hasWm || hasNum) && !wmNeedsFont;
+    }
     if (activeTool === 'merge') return workspacePages.length > 0;
     if (activeTool === 'organize') return activeGridPages.length > 0;
     if (activeTool === 'qr-stamper') return docs.length > 0 && everyday.qrPayload.trim().length > 0;
@@ -2324,6 +2384,20 @@ export function App() {
     if (activeTool === 'encrypt' && docs.length > 0 && (options.userPassword.trim().length === 0 || options.userPassword !== options.confirmUserPassword)) {
       return isAr ? 'أدخل كلمة مرور الفتح وطابقها في خانة التأكيد.' : 'Enter and confirm a matching open password to continue.';
     }
+    if (activeTool === 'unlock' && docs.length > 0 && targetDoc?.report.isEncrypted === false) {
+      return isAr ? 'هذا الملف غير محمي بكلمة مرور ومفتوح بالفعل.' : 'This PDF is already unlocked and unencrypted.';
+    }
+    if (activeTool === 'sign-handwritten' && docs.length > 0 && signaturePng === null) {
+      return isAr ? 'ارسم توقيعك أو ارفع صورة PNG للتوقيع أعلاه أولاً.' : 'Draw or upload a signature PNG above first.';
+    }
+    if (activeTool === 'watermark-and-number' && docs.length > 0) {
+      if (options.watermarkText.trim().length === 0 && !options.enablePageNumbers) {
+        return isAr ? 'أدخل نص العلامة المائية أو فعّل ترقيم الصفحات أولاً.' : 'Enter watermark text or enable page numbering first.';
+      }
+      if (/[؀-ۿ]/.test(options.watermarkText) && arabicFontBuffer === null) {
+        return isAr ? 'أرفق ملف خط عربي (.ttf / .otf) لعرض العلامة المائية العربية بشكل سليم.' : 'Attach a local Arabic .ttf / .otf font for the Arabic watermark text.';
+      }
+    }
     if (unacknowledgedSignedDocs.length > 0) {
       return isAr ? 'أكّد تنبيه التوقيع الرقمي أعلاه للمتابعة.' : 'Confirm the digital signature notice above to continue.';
     }
@@ -2338,7 +2412,7 @@ export function App() {
       return isAr ? 'أضف ملف PDF أولاً للبدء.' : 'Add a PDF file first to begin.';
     }
     return isAr ? 'أكمل الحقول المطلوبة أعلاه لتفعيل الإجراء.' : 'Complete the required fields above to continue.';
-  }, [activeGridPages.length, activeJobId, activeTool, canRunPrimaryAction, docs.length, idBack, idFront, images.length, isAr, needsFileConfirm, options.confirmUserPassword, options.userPassword, receipts.length, scannerFrames.length, unacknowledgedSignedDocs.length, workspacePages.length]);
+  }, [activeGridPages.length, activeJobId, activeTool, arabicFontBuffer, canRunPrimaryAction, docs.length, idBack, idFront, images.length, isAr, needsFileConfirm, options.confirmUserPassword, options.enablePageNumbers, options.userPassword, options.watermarkText, receipts.length, scannerFrames.length, signaturePng, targetDoc?.report.isEncrypted, unacknowledgedSignedDocs.length, workspacePages.length]);
 
   const multiFileZipNotice = useMemo(() => {
     if (activeTool === 'class-list-personalize') {
@@ -2384,7 +2458,7 @@ export function App() {
         </div>
 
         <div className="header-controls">
-          <span className="header-desktop-only">
+          <span className="header-privacy-wrap">
             <PrivacyBadge guardState={guardState} capabilities={capabilities} />
           </span>
           {autoClearRemainingSec !== null && (
@@ -2441,7 +2515,7 @@ export function App() {
             >
               <Icon name="settings" size={18} />
               {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
-                <span className="menu-dot" aria-label={isAr ? 'تحديث جديد في 5.1' : 'New in 5.1'} />
+                <span className="menu-dot" aria-label={isAr ? 'تحديث جديد في 5.2' : 'New in 5.2'} />
               )}
             </button>
             {headerMenuOpen && (
@@ -2450,7 +2524,7 @@ export function App() {
                 {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
                   <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
                     <span style={{ fontSize: '0.82rem' }}>
-                      {isAr ? 'الجديد في 5.1: تحصين كامل لأدوات التدريس والدرجات (OMR بمحاذاة فوريّة، تصحيح مجهول آمن)، بحث وطمس عربي متطور، OCR حقيقي دون اتصال، وتصميم هاتف أسرع.' : 'New in 5.1: Hardened blind marking & fiducial-aligned OMR, Arabic-aware search redaction, true offline OCR cache, and a faster mobile-first workspace.'}
+                      {isAr ? 'الجديد في 5.2: إصلاح جميع الأعطال الـ17 (مسح XMP الشامل، OCR دون اتصال، CCITT، خطوط Office الثنائية)، وإضافة 77 تطويراً للمستخدم اليومي والطلاب والجامعة والمعلمين والمصممين والوصول الشامل.' : 'New in 5.2: All 17 audit bug fixes (hard XMP purge, offline OCR corePath, CCITT decode, bilingual Office fonts) plus 77 Everyday, School, University, Prepress, UX & Accessibility upgrades.'}
                     </span>
                     <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
                       {isAr ? 'تم' : 'OK'}
@@ -2496,6 +2570,36 @@ export function App() {
                     }}
                   />
                   <span>{isAr ? 'الوضع السهل (خط 125% وأزرار كبيرة)' : 'Easy mode (125% text & large buttons)'}</span>
+                </label>
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.lowVisionMode === true}
+                    onChange={(e) => {
+                      const nextLv = e.target.checked;
+                      setPrefs((p) => ({ ...p, lowVisionMode: nextLv, easyMode: nextLv ? true : p.easyMode }));
+                    }}
+                  />
+                  <span>{isAr ? 'وضع ضعف البصر (أداة واحدة بالصف وتكبير حتى 200%)' : 'Low-vision mode (1 tool per row, up to 200% scale)'}</span>
+                </label>
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.universityLabMode === true}
+                    onChange={(e) => {
+                      const lab = e.target.checked;
+                      setPrefs((p) => ({
+                        ...p,
+                        universityLabMode: lab,
+                        enableSessionBackup: lab ? false : p.enableSessionBackup,
+                      }));
+                      if (lab) {
+                        void deleteRecoverableSessionFiles(loadRecoverableSession());
+                        setPersonalProfile((p) => ({ ...p, enabled: false }));
+                      }
+                    }}
+                  />
+                  <span>{isAr ? 'وضع مختبر الجامعة / جهاز مشترك (منع الحفظ والتذكير بحذف التنزيلات)' : 'University Lab / Shared PC mode (disable saving + cleanup reminder)'}</span>
                 </label>
                 <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
                   <span>{isAr ? 'اتجاه المستند (منفصل عن لغة الواجهة)' : 'Document direction (independent of UI language)'}</span>
@@ -2791,10 +2895,27 @@ export function App() {
               />
             )}
 
-            {docs.length > 0 && !hideDropzone && activeTool !== 'images-to-pdf' && (
+            {prefs.universityLabMode === true && (
+              <div className="alert-banner alert-banner--warn" role="status" style={{ marginBlockEnd: '0.5rem' }}>
+                <span>🏫 {isAr ? 'وضع مختبر الجامعة نشط: لن تُحفظ أسماء الملفات أو التفضيلات على هذا الجهاز — تذكّر حذف ملفاتك من مجلد التنزيلات عند الانتهاء.' : 'University Lab Mode active: filenames, preferences, and drafts are not persisted — remember to delete downloaded files before leaving.'}</span>
+              </div>
+            )}
+            {lastRemovedDoc !== null && (
+              <div className="alert-banner alert-banner--info" role="status" style={{ marginBlockEnd: '0.5rem' }}>
+                <span>{isAr ? `تمت إزالة «${lastRemovedDoc.doc.report.fileName}»` : `Removed "${lastRemovedDoc.doc.report.fileName}"`}</span>
+                <button type="button" className="btn btn--sm btn--primary" onClick={() => { void handleUndoRemoveDocument(); }}>
+                  ↩ {isAr ? 'تراجع واستعادة الترتيب' : 'Undo & Restore Pages'}
+                </button>
+              </div>
+            )}
+            {docs.length > 0 && !hideDropzone && activeTool !== 'images-to-pdf' && (() => {
+              const distinctNames = formatDistinctFilenames(docs.map((x) => x.report.fileName));
+              return (
               <ul className="doc-list">
-                {docs.map((d) => {
+                {docs.map((d, dIdx) => {
                   const badge = sourceDocBadges[d.id];
+                  const distinct = distinctNames[dIdx];
+                  const displayName = distinct !== undefined && distinct.hasHiddenPrefix ? distinct.shortLabel : truncateFilenamePreserveExt(d.report.fileName);
                   return (
                     <li key={d.id} className="doc-item doc-item--aligned">
                       {badge !== undefined && (
@@ -2802,8 +2923,12 @@ export function App() {
                           {badge.letter}
                         </span>
                       )}
-                      <strong title={d.report.fileName} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <bdi>{truncateFilenamePreserveExt(d.report.fileName)}</bdi>
+                      <strong
+                        title={d.report.fileName}
+                        style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'help' }}
+                        onContextMenu={(e) => { e.preventDefault(); setUndoToastMsg(d.report.fileName); }}
+                      >
+                        <bdi>{displayName}</bdi>
                       </strong>
                       <span className="doc-meta-col">{formatPageCount(d.report.pageCount, locale)}</span>
                       <span className="doc-meta-col">{formatBytes(d.report.fileSizeBytes)}</span>
@@ -2815,8 +2940,21 @@ export function App() {
                   );
                 })}
               </ul>
-            )}
+              );
+            })()}
 
+            {targetDoc !== null && shouldRecommendOcrBeforeTextTool(activeTool, targetDoc.report.estimatedHasTextLayer) && (
+              <div className="alert-banner alert-banner--warn" role="status" style={{ marginBlockEnd: '0.5rem' }}>
+                <span>
+                  🔍 {isAr
+                    ? 'هذا الملف يبدو مصوّراً بدون طبقة نص قابلة للتحرير. يُنصح بتشغيل التعرّف الضوئي (OCR) أولاً للتحقق من جاهزية حزمة اللغة وتحويل الصفحات إلى نص.'
+                    : 'This PDF appears to be scanned/image-only without a text layer. Run Offline OCR first (and check language-pack readiness) before text editing.'}
+                </span>
+                <button type="button" className="btn btn--sm btn--primary" onClick={() => { selectTool('offline-ocr'); }}>
+                  {isAr ? 'فتح OCR الآن' : 'Open Offline OCR'}
+                </button>
+              </div>
+            )}
             {targetDoc !== null && !hideDropzone && !suggestionsDismissed && (
               <div className="smart-suggestions" aria-label={isAr ? 'اقتراحات ذكية لملفك' : 'Smart suggestions'}>
                 {targetDoc.report.fileSizeBytes > 5_000_000 && activeTool !== 'compress-target-size' && (
@@ -2880,6 +3018,7 @@ export function App() {
               </ul>
             )}
 
+            <div className="tool-panel-drawer-wrap" data-drawer-open={mobileSettingsDrawerOpen ? 'true' : 'false'}>
             <ToolPanel
               activeTool={activeTool}
               activeToolTitle={toolLabelById.get(activeTool) ?? activeTool}
@@ -3026,10 +3165,29 @@ export function App() {
               onRectifiedPhotoReady={(buffer, fileName) => { setRescuedPhoto({ buffer, fileName }); }}
               workspaceResetCount={workspaceResetCount}
               activePageGeometryMm={targetDoc?.report.firstPageGeometryMm ?? null}
+              activeDocEncrypted={targetDoc?.report.isEncrypted ?? false}
+              activeDocAttachmentCount={targetDoc?.report.attachmentCount ?? 0}
+              activeDocAttachmentNames={targetDoc?.report.attachmentNames ?? []}
               onExtractSinglePage={(pageNum1) => {
                 updateOption('splitKind', 'ranges');
                 updateOption('splitRangeExpr', String(pageNum1));
                 selectTool('split');
+              }}
+              onQuickShareSinglePage={(pageRef, _displayPage1, format) => {
+                void (async () => {
+                  try {
+                    const docMeta = docs.find((d) => d.id === pageRef.documentId);
+                    const fileName = docMeta?.report.fileName ?? 'document.pdf';
+                    const buf = await loadDocumentBuffer(pageRef.documentId);
+                    const { exportSinglePageQuickShare } = await import('@core/engines/everyday/everydayStage2Engine');
+                    const exported = await exportSinglePageQuickShare(buf, pageRef.sourcePageIndex, format, fileName);
+                    triggerArtifactDownload(exported.artifact);
+                    setUndoToastMsg(isAr ? `✓ جاهز للمشاركة: ${exported.confirmLabelAr}` : `✓ Ready to share: ${exported.confirmLabelEn}`);
+                    window.setTimeout(() => { setUndoToastMsg(null); }, 4500);
+                  } catch (err) {
+                    setErrorMsg(localizeToolboxError(err, locale));
+                  }
+                })();
               }}
               busy={activeJobId !== null}
               hasDocs={docs.length > 0}
@@ -3040,6 +3198,7 @@ export function App() {
               activeDocSizeBytes={targetDoc?.report.fileSizeBytes ?? 0}
               activeDocPageCount={targetDoc?.report.pageCount ?? 0}
             />
+            </div>
 
             {targetDoc !== null && (() => {
               const cost = getDestructiveCostPreview(activeTool);
@@ -3069,6 +3228,25 @@ export function App() {
             {activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
               <div className="actions-row sticky-action-bar">
                 <button type="button" className="btn btn--primary" disabled={!canRunPrimaryAction} onClick={() => { void executeTool(false); }}>{primaryActionLabel}</button>
+                {docs.length > 0 && (() => {
+                  const batchInfo = computeBatchSummary(
+                    docs.map((d) => ({ pageCount: d.report.pageCount, fileSizeBytes: d.report.fileSizeBytes })),
+                    activeTool === 'merge' ? workspacePages.length : undefined,
+                  );
+                  return (
+                    <span className="meta-chip batch-summary-chip" aria-label={isAr ? 'ملخص الدفعة' : 'Batch summary'}>
+                      {isAr ? batchInfo.labelAr : batchInfo.labelEn}
+                    </span>
+                  );
+                })()}
+                <button
+                  type="button"
+                  className="btn btn--sm mobile-drawer-toggle"
+                  aria-expanded={mobileSettingsDrawerOpen}
+                  onClick={() => { setMobileSettingsDrawerOpen((v) => !v); }}
+                >
+                  {mobileSettingsDrawerOpen ? (isAr ? 'إخفاء الإعدادات' : 'Hide settings') : (isAr ? 'درج الإعدادات' : 'Settings drawer')}
+                </button>
                 {activeJobId !== null && <button type="button" className="btn" onClick={() => { pdfWorkerPool.cancel(activeJobId); }}>{dict.actions.cancel}</button>}
                 {(docs.length > 0 || images.length > 0 || scannerFrames.length > 0 || receipts.length > 0 || idFront !== null || idBack !== null) && (
                   <button type="button" className="btn" onClick={() => { void clearWorkspace(); }}>{dict.actions.clearAll}</button>
@@ -3076,7 +3254,7 @@ export function App() {
               </div>
             )}
 
-            <div className="unified-status-area" aria-live="polite">
+            <div className="unified-status-area" aria-live="assertive" role="status">
               {disabledReason !== null && activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }} role="status">
                   <p className="field-hint" style={{ margin: 0 }}>ℹ {disabledReason}</p>
@@ -3114,7 +3292,18 @@ export function App() {
                     </div>
                     <p className="field-hint">
                       <strong>{isAr ? phaseInfo.labelAr : phaseInfo.labelEn}</strong> · {progress}%
-                      {etaSeconds !== null && etaSeconds > 0 ? ` • ${isAr ? `الوقت المتبقي التقريبي: ~${String(etaSeconds)} ثانية` : `Estimated remaining: ~${String(etaSeconds)}s`}` : ''}
+                      {(() => {
+                        const liveEta = estimateRemainingProcessing(
+                          Date.now() - jobStartedAtRef.current,
+                          progress,
+                          targetDoc?.report.pageCount ?? workspacePages.length,
+                        );
+                        if (liveEta !== null) return ` • ${isAr ? liveEta.labelAr : liveEta.labelEn}`;
+                        if (etaSeconds !== null && etaSeconds > 0) {
+                          return ` • ${isAr ? `الوقت المتبقي التقريبي: ~${String(etaSeconds)} ثانية` : `Estimated remaining: ~${String(etaSeconds)}s`}`;
+                        }
+                        return '';
+                      })()}
                     </p>
                   </div>
                 );
@@ -3149,6 +3338,26 @@ export function App() {
                             ➜ {isAr ? act.labelAr : act.labelEn}
                           </button>
                         ))}
+                      </div>
+                    )}
+                    {failedRecovery !== null && targetDoc !== null && (
+                      <div className="actions-row" style={{ marginBlockStart: '0.45rem' }}>
+                        <span className="field-hint" style={{ margin: 0 }}>
+                          {isAr ? '✓ تم الاحتفاظ بخياراتك في الذاكرة.' : '✓ Your tool options were preserved in memory.'}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          onClick={() => {
+                            const pg = failedRecovery.failingPage1 ?? 1;
+                            updateOption('splitKind', 'ranges');
+                            updateOption('splitRangeExpr', String(pg));
+                            setErrorMsg(null);
+                            selectTool('split');
+                          }}
+                        >
+                          🔁 {isAr ? `تجربة الصفحة ${String(failedRecovery.failingPage1 ?? 1)} وحدها` : `Retry page ${String(failedRecovery.failingPage1 ?? 1)} alone`}
+                        </button>
                       </div>
                     )}
                   </div>
@@ -3222,6 +3431,8 @@ export function App() {
         appVersion={APP_VERSION}
         activeTool={activeTool}
         lastError={errorMsg}
+        lastStage={progressStageKey || null}
+        approxFileBytes={targetDoc?.report.fileSizeBytes ?? 0}
       />
 
       {undoToastMsg !== null && (

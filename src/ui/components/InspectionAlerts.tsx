@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { DocumentId, PdfInspectionReport } from '@core/types';
+import { adviseLowMemoryBatching } from '@core/utils/uxStage5Utils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface InspectionAlertsProps {
@@ -31,7 +32,12 @@ export function InspectionAlerts({
   const unverifiedByteScriptReports = reports.filter((r) => !r.hasEmbeddedScripts && (r.unverifiedScriptByteTokens?.length ?? 0) > 0);
   const encryptedReports = reports.filter((r) => r.isEncrypted);
   const corruptedReports = reports.filter((r) => r.isCorrupted);
-  const largeReports = reports.filter((r) => r.warnings.includes('LARGE_FILE_OPFS_RECOMMENDED'));
+  const deviceMem = typeof navigator !== 'undefined' && 'deviceMemory' in navigator ? Number((navigator as { readonly deviceMemory?: number }).deviceMemory) : undefined;
+  const largeReports = reports.filter(
+    (r) =>
+      r.warnings.includes('LARGE_FILE_OPFS_RECOMMENDED') ||
+      adviseLowMemoryBatching(r.pageCount, r.fileSizeBytes, deviceMem).shouldAdvise,
+  );
 
   if (
     signedReports.length === 0 &&
@@ -177,7 +183,13 @@ export function InspectionAlerts({
             <p className="alert-body">
               {isAr
                 ? 'تم عزل الملف الكبير لحماية ذاكرة الجهاز أثناء المعالجة.'
-                : 'Large file isolated locally to protect device RAM during processing.'}
+                : 'Large file isolated locally to protect device RAM during processing.'}{' '}
+              {(() => {
+                const firstLg = largeReports[0];
+                if (firstLg === undefined) return null;
+                const adv = adviseLowMemoryBatching(firstLg.pageCount, firstLg.fileSizeBytes, deviceMem);
+                return isAr ? adv.adviceAr : adv.adviceEn;
+              })()}
             </p>
           </div>
         </div>

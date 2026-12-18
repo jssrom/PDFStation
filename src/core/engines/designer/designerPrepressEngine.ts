@@ -16,6 +16,7 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { DesignerToolOperation, SoftProofProfile } from '../../types.designer';
+import { classifyRichBlackStream } from '../../utils/designerStage4Utils';
 import {
   getLocalIsoDate,
   sanitizeFileName,
@@ -383,6 +384,8 @@ export async function executeLowResMap(
 
 export interface RichBlackOverprintAudit {
   readonly richBlackTextPages: readonly number[];
+  readonly intentionalBackgroundPages?: readonly number[];
+  readonly maxSmallTextPtThreshold?: number;
   readonly whiteOverprintPages: readonly number[];
   readonly overprintExtGStates: number;
 }
@@ -400,8 +403,10 @@ export async function executeRichBlackOverprintCheck(
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
   const pages = doc.getPages();
   const richBlackPages: number[] = [];
+  const intentionalBgPages: number[] = [];
   const whiteOverprintPages: number[] = [];
   let overprintGsCount = 0;
+  const maxSmallTextPt = Math.max(6, op.maxSmallTextPt ?? 14);
 
   for (let i = 0; i < pages.length; i += 1) {
     const page = pages[i];
@@ -424,9 +429,16 @@ export async function executeRichBlackOverprintCheck(
     }
 
     const stream = getPageStreamText(doc, page);
-    // Check for 4-colour rich black (c > 0.1, m > 0.1, y > 0.1, k > 0.5) inside text blocks BT...ET
-    const hasRichBlack = /(\d*\.\d+|1)\s+(\d*\.\d+|1)\s+(\d*\.\d+|1)\s+(0\.[5-9]\d*|1(?:\.0+)?)\s+k\b/.test(stream) && /\bBT\b/.test(stream);
-    if (hasRichBlack) richBlackPages.push(i + 1);
+    const classified = classifyRichBlackStream(stream, maxSmallTextPt);
+    if (classified.smallTextRichBlackHits > 0) {
+      richBlackPages.push(i + 1);
+    } else if (classified.intentionalBackgroundRichBlackHits > 0) {
+      intentionalBgPages.push(i + 1);
+    } else {
+      // Fallback check if rich-black color precedes BT without inline Tf
+      const fallbackRb = /(\d*\.\d+|1)\s+(\d*\.\d+|1)\s+(\d*\.\d+|1)\s+(0\.[5-9]\d*|1(?:\.0+)?)\s+k\b/.test(stream) && /\bBT\b/.test(stream);
+      if (fallbackRb) richBlackPages.push(i + 1);
+    }
 
     // Check for white fill (0 0 0 0 k OR 1 1 1 rg OR 1 g) on a page with active overprint state
     const hasWhiteDraw = /\b(?:0\s+0\s+0\s+0\s+[kK]|1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+(?:rg|RG)|1(?:\.0+)?\s+[gG])\b/.test(stream);
@@ -438,14 +450,19 @@ export async function executeRichBlackOverprintCheck(
 
   const audit: RichBlackOverprintAudit = {
     richBlackTextPages: richBlackPages,
+    intentionalBackgroundPages: intentionalBgPages,
+    maxSmallTextPtThreshold: maxSmallTextPt,
     whiteOverprintPages,
     overprintExtGStates: overprintGsCount,
   };
   const mdLines = [
-    '# Rich Black & Overprint Prepress Audit',
+    `# Rich Black & Overprint Prepress Audit (Small-Text Threshold <= ${String(maxSmallTextPt)} pt)`,
     richBlackPages.length > 0
-      ? `- ⚠ **4-Colour Rich Black Text:** Detected on page(s) ${richBlackPages.join(', ')}. Use pure 100% K (0/0/0/100) for small body text to prevent press misregistration.`
-      : '- ✓ **Rich Black Text:** No 4-colour rich black text blocks detected.',
+      ? `- ⚠ **4-Colour Rich Black Small Text (<= ${String(maxSmallTextPt)} pt):** Detected on page(s) ${richBlackPages.join(', ')}. Use pure 100% K (0/0/0/100) to prevent misregistration.`
+      : `- ✓ **Rich Black Small Text (<= ${String(maxSmallTextPt)} pt):** No small-text rich-black hazards detected.`,
+    ...(intentionalBgPages.length > 0
+      ? [`- ℹ **Intentional Rich-Black Backgrounds / Large Headlines (> ${String(maxSmallTextPt)} pt):** Separated safely on page(s) ${intentionalBgPages.join(', ')}.`]
+      : []),
     whiteOverprintPages.length > 0
       ? `- ❌ **White Overprint Hazard:** Active /OP or /op overprint state paired with white objects on page(s) ${whiteOverprintPages.join(', ')} — white overprint disappears when printed!`
       : `- ✓ **White Overprint:** No white-set-to-overprint hazards found (Overprint ExtGStates detected: ${String(overprintGsCount)}).`,

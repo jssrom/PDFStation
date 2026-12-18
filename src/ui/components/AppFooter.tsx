@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { buildPrivateProblemReportDraft } from '@core/utils/issueReportUrl';
+import { getLocalIsoDate } from '@core/utils/securityUtils';
+import { loadUsabilityTrials, saveUsabilityTrials, summarizeUsabilityTrials, type FirstUseTrialRecord } from '@core/utils/uxStage5Utils';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
 import { BrandLogo } from './BrandLogo';
@@ -8,12 +10,16 @@ export interface AppFooterProps {
   readonly appVersion: string;
   readonly activeTool: string;
   readonly lastError: string | null;
+  readonly lastStage?: string | null;
+  readonly approxFileBytes?: number;
 }
 
 export function AppFooter({
   appVersion,
   activeTool,
   lastError,
+  lastStage = null,
+  approxFileBytes = 0,
 }: AppFooterProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -21,6 +27,12 @@ export function AppFooter({
   const [reportOpen, setReportOpen] = useState(false);
   const [includeDiagnostics, setIncludeDiagnostics] = useState(false);
   const [includeLocalFeedback, setIncludeLocalFeedback] = useState(false);
+  const [diagCopied, setDiagCopied] = useState(false);
+  const [usabilityTrials, setUsabilityTrials] = useState<readonly FirstUseTrialRecord[]>(loadUsabilityTrials);
+  const [trialNote, setTrialNote] = useState('');
+  const [trialFirstTry, setTrialFirstTry] = useState(true);
+  const [trialFoundOutput, setTrialFoundOutput] = useState(true);
+  const [trialBacktracks, setTrialBacktracks] = useState(0);
   const aboutRef = useRef<HTMLDivElement | null>(null);
   const reportRef = useRef<HTMLDivElement | null>(null);
   useModalA11y(aboutOpen, () => { setAboutOpen(false); }, aboutRef);
@@ -31,6 +43,8 @@ export function AppFooter({
     toolId: activeTool,
     locale,
     ...(lastError !== null ? { errorSummary: lastError } : {}),
+    ...(lastStage !== null ? { failureStage: lastStage } : {}),
+    ...(approxFileBytes > 0 ? { approxFileBytes } : {}),
     includeDiagnostics,
     includeLocalFeedback,
   });
@@ -89,6 +103,51 @@ export function AppFooter({
                 <li>{isAr ? 'تخزين المسودات معطّل افتراضياً لحماية الأجهزة المشتركة، وتُمسح الملفات المؤقتة تلقائياً.' : 'Draft backup is off by default for shared computers, and temporary files purge automatically.'}</li>
                 <li>{isAr ? 'مفتوح المصدر بالكامل بترخيص MIT وقابل للمراجعة على GitHub.' : '100% open source under the MIT License and auditable on GitHub.'}</li>
               </ul>
+              <details className="result-more-menu">
+                <summary>{isAr ? `🧪 سجل اختبار أول استخدام المحلي (${String(usabilityTrials.length)}/5 مستخدمين — دون أي محتوى ملفات)` : `🧪 Local First-Use Usability Log (${String(usabilityTrials.length)}/5 trials — zero file data)`}</summary>
+                <div className="tool-panel" style={{ marginBlockStart: '0.45rem' }}>
+                  {(() => {
+                    const summary = summarizeUsabilityTrials(usabilityTrials);
+                    return summary.trialCount > 0 ? (
+                      <p className="field-hint text-safe" style={{ margin: 0 }}>
+                        {isAr
+                          ? `النجاح من أول محاولة: ${String(summary.firstTrySuccessRatePct)}% · متوسط الرجوع لأداة أخرى: ${String(summary.avgBacktracks)} · العثور على النتيجة: ${String(summary.foundOutputRatePct)}%`
+                          : `1st-try completion: ${String(summary.firstTrySuccessRatePct)}% · Avg tool backtracks: ${String(summary.avgBacktracks)} · Found saved file: ${String(summary.foundOutputRatePct)}%`}
+                      </p>
+                    ) : null;
+                  })()}
+                  <div className="form-grid">
+                    <label className="checkbox-label"><input type="checkbox" checked={trialFirstTry} onChange={(e) => { setTrialFirstTry(e.target.checked); }} /><span>{isAr ? 'أنهى المهمة من أول محاولة' : 'Completed on 1st try'}</span></label>
+                    <label className="checkbox-label"><input type="checkbox" checked={trialFoundOutput} onChange={(e) => { setTrialFoundOutput(e.target.checked); }} /><span>{isAr ? 'عثر على النسخة المحفوظة' : 'Found saved file'}</span></label>
+                    <label className="field"><span>{isAr ? 'عدد مرات الرجوع' : 'Tool backtracks'}</span><input type="number" min={0} max={20} className="text-input" value={trialBacktracks} onChange={(e) => { setTrialBacktracks(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+                  </div>
+                  <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                    <input type="text" className="text-input" style={{ flex: 1 }} value={trialNote} onChange={(e) => { setTrialNote(e.target.value); }} placeholder={isAr ? 'أين توقف المستخدم؟ (اختياري)' : 'Where did user pause? (optional)'} />
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => {
+                        const next = [
+                          ...usabilityTrials,
+                          {
+                            participantLabel: `User ${String(usabilityTrials.length + 1)}`,
+                            completedFirstTry: trialFirstTry,
+                            toolBacktrackCount: trialBacktracks,
+                            foundSavedOutput: trialFoundOutput,
+                            stopPointNote: trialNote.trim(),
+                            recordedAtIso: getLocalIsoDate(),
+                          },
+                        ];
+                        saveUsabilityTrials(next);
+                        setUsabilityTrials(next);
+                        setTrialNote('');
+                      }}
+                    >
+                      + {isAr ? 'تسجيل ملاحظة' : 'Log Trial'}
+                    </button>
+                  </div>
+                </div>
+              </details>
               <div className="actions-row" style={{ marginBlockStart: '0.5rem' }}>
                 <button type="button" className="btn btn--sm" onClick={() => { setAboutOpen(false); setReportOpen(true); }}>
                   {isAr ? 'مراجعة مسودة الإبلاغ عن مشكلة' : 'Review Problem Report Draft'}
@@ -134,7 +193,21 @@ export function AppFooter({
                 <textarea readOnly dir="ltr" className="text-input" rows={8} value={`${reportDraft.title}\n\n${reportDraft.body}`} />
               </label>
               <div className="actions-row" style={{ marginBlockStart: 0 }}>
-                <a href={reportDraft.url} target="_blank" rel="noopener noreferrer" className="btn btn--primary btn--sm">
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(`${reportDraft.title}
+
+${reportDraft.body}`).then(() => {
+                      setDiagCopied(true);
+                      window.setTimeout(() => { setDiagCopied(false); }, 2500);
+                    });
+                  }}
+                >
+                  📋 {diagCopied ? (isAr ? '✓ تم نسخ التقرير محلياً' : '✓ Copied locally') : (isAr ? 'نسخ التقرير محلياً (دون فتح رابط خارجي)' : 'Copy Diagnostic Locally')}
+                </button>
+                <a href={reportDraft.url} target="_blank" rel="noopener noreferrer" className="btn btn--sm">
                   {isAr ? 'فتح المسودة في GitHub' : 'Open Draft in GitHub'}
                 </a>
                 <button type="button" className="btn btn--sm" onClick={() => { setReportOpen(false); }}>

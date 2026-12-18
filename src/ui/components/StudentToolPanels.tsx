@@ -2,6 +2,9 @@ import { useState, type ChangeEvent } from 'react';
 import type { BookmarkNodeInput, FrontMatterStyle, RedactionBox } from '@core/types.campus';
 import type { BrowserBatchAction, GlossaryTermEntry, OcclusionMaskBox, ThesisFormatRules } from '@core/types.student';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
+import { buildMistakeReviewSchedule, loadMistakeScheduleLocally, saveMistakeScheduleLocally, type MistakeReviewSchedule } from '@core/engines/student/studentStage2Engine';
+import { getLocalIsoDate } from '@core/utils/securityUtils';
+import type { FiguresTablesAuditReport } from '@core/utils/universityAcademicUtils';
 import { parseUploadRuleText } from '@core/utils/uxIntelligence';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
@@ -103,6 +106,13 @@ export function StudentToolPanels({
   const [thesisStep, setThesisStep] = useState<'details' | 'abstract' | 'toc'>('details');
   const [verifyReceiptHash, setVerifyReceiptHash] = useState('');
   const [uploadRuleText, setUploadRuleText] = useState('');
+  const [missedBoxIndices, setMissedBoxIndices] = useState<readonly number[]>([]);
+  const [mistakePlan, setMistakePlan] = useState<MistakeReviewSchedule | null>(loadMistakeScheduleLocally);
+  const [figTabReport, setFigTabReport] = useState<FiguresTablesAuditReport | null>(null);
+  const [figTabBusy, setFigTabBusy] = useState(false);
+  const [weeklyLecturer, setWeeklyLecturer] = useState('');
+  const [weeklyMetaByDoc, setWeeklyMetaByDoc] = useState<Readonly<Record<string, { readonly week: number; readonly citation: string; readonly origPages: string; readonly permission: string }>>>({});
+  const [weeklyExportMsg, setWeeklyExportMsg] = useState<string | null>(null);
   const [verifyResultMsg, setVerifyResultMsg] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
@@ -376,6 +386,8 @@ export function StudentToolPanels({
             docKey={activeDocKey}
             loadPdfBuffer={loadActivePdfBuffer}
             boxes={stage5.occlusionMasks}
+            boxHintAr="اسحب فوق المصطلح أو التسمية في الرسم لإخفائها كبطاقة مراجعة"
+            boxHintEn="Drag over a diagram label to mask it as a flashcard"
             onAddBox={(box) => {
               onChange('occlusionMasks', [
                 ...stage5.occlusionMasks,
@@ -416,6 +428,50 @@ export function StudentToolPanels({
             ? 'يقارن أرقام وعناوين الفصول الظاهرة مع بنود فهرس المحتويات وإشارات PDF المرجعية (Bookmarks) لكشف أي فجوة أو عدم تطابق في أرقام الصفحات.'
             : 'Compares visible chapter numbers and headings against Table of Contents lines and PDF bookmark destinations to highlight mismatched pairs.'}
         </p>
+        <details className="result-more-menu">
+          <summary>{isAr ? '📐 تدقيق أرقام الجداول والأشكال وإحالات النص (مع اقتراح رقم الصفحة للباحث)' : '📐 Figures & Tables Cross-Reference Audit (Suggests Probable Page Numbers)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={loadActivePdfBuffer === undefined || activeDocKey === null || figTabBusy}
+              onClick={() => {
+                if (loadActivePdfBuffer === undefined) return;
+                setFigTabBusy(true);
+                void loadActivePdfBuffer()
+                  .then(async (buf) => {
+                    if (buf === null) return;
+                    const { runFiguresTablesAuditOnPdf } = await import('@core/engines/student/universityStage3Engine');
+                    setFigTabReport(await runFiguresTablesAuditOnPdf(buf));
+                  })
+                  .finally(() => { setFigTabBusy(false); });
+              }}
+            >
+              🔍 {figTabBusy ? (isAr ? 'جارٍ التدقيق...' : 'Auditing...') : (isAr ? 'تدقيق الأشكال والجداول الآن' : 'Audit Figures & Tables Now')}
+            </button>
+            {figTabReport !== null && (
+              <div className={figTabReport.clean ? 'alert-banner alert-banner--safe' : 'cost-preview-banner'} role="status">
+                <strong>
+                  {isAr
+                    ? `الأشكال والجداول: ${String(figTabReport.captionsFound.length)} تسمية · ${String(figTabReport.listEntriesFound.length)} في القوائم · ${String(figTabReport.inTextRefsFound.length)} إحالة نصية (${String(figTabReport.issues.length)} ملاحظة)`
+                    : `Figures & Tables: ${String(figTabReport.captionsFound.length)} caption(s) · ${String(figTabReport.listEntriesFound.length)} listed · ${String(figTabReport.inTextRefsFound.length)} in-text ref(s) (${String(figTabReport.issues.length)} note(s))`}
+                </strong>
+                {figTabReport.issues.length > 0 && (
+                  <ul className="doc-list" style={{ marginBlockStart: '0.35rem' }}>
+                    {figTabReport.issues.slice(0, 20).map((iss, idx) => (
+                      <li key={`ft-${String(idx)}`} className="doc-item">
+                        <span>⚠ {isAr ? iss.messageAr : iss.messageEn}</span>
+                        {iss.suggestedPageNumber1 !== null && (
+                          <span className="badge-pill">p.{String(iss.suggestedPageNumber1)}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
       </div>
     );
   }
@@ -545,6 +601,13 @@ export function StudentToolPanels({
               minFontSizePt: typeof p['minFontSizePt'] === 'number' ? p['minFontSizePt'] : stage5.formatRules.minFontSizePt,
               maxFontSizePt: typeof p['maxFontSizePt'] === 'number' ? p['maxFontSizePt'] : stage5.formatRules.maxFontSizePt,
               minLineSpacingRatio: typeof p['minLineSpacingRatio'] === 'number' ? p['minLineSpacingRatio'] : stage5.formatRules.minLineSpacingRatio,
+              ...(typeof p['strictMode'] === 'boolean' ? { strictMode: p['strictMode'] } : {}),
+              ...(typeof p['regulationName'] === 'string' ? { regulationName: p['regulationName'] } : {}),
+              ...(typeof p['regulationVersion'] === 'string' ? { regulationVersion: p['regulationVersion'] } : {}),
+              ...(typeof p['effectiveDateIso'] === 'string' ? { effectiveDateIso: p['effectiveDateIso'] } : {}),
+              ...(typeof p['marginToleranceMm'] === 'number' ? { marginToleranceMm: p['marginToleranceMm'] } : {}),
+              ...(typeof p['fontTolerancePt'] === 'number' ? { fontTolerancePt: p['fontTolerancePt'] } : {}),
+              ...(typeof p['lineSpacingTolerance'] === 'number' ? { lineSpacingTolerance: p['lineSpacingTolerance'] } : {}),
             });
           } catch { /* ignore malformed json */ }
         });
@@ -561,11 +624,31 @@ export function StudentToolPanels({
           </label>
         </div>
         <div className="form-grid">
+          <label className="field"><span>{isAr ? 'اسم لائحة الكلية / الجامعة' : 'Faculty regulation name'}</span><input type="text" className="text-input" value={stage5.formatRules.regulationName ?? ''} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, regulationName: e.target.value }); }} placeholder={isAr ? 'لائحة الدراسات العليا — كلية الهندسة' : 'College of Engineering Thesis Guide'} /></label>
+          <label className="field"><span>{isAr ? 'رقم الإصدار' : 'Regulation version'}</span><input type="text" dir="ltr" className="text-input" value={stage5.formatRules.regulationVersion ?? ''} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, regulationVersion: e.target.value }); }} placeholder="v2026.1" /></label>
+          <label className="field"><span>{isAr ? 'تاريخ اعتماد اللائحة' : 'Effective date'}</span><input type="date" className="text-input" value={stage5.formatRules.effectiveDateIso ?? ''} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, effectiveDateIso: e.target.value }); }} /></label>
           <label className="field"><span>{isAr ? 'أقل هامش مسموح (مم)' : 'Minimum margin (mm)'}</span><input type="number" min={5} max={50} className="text-input" value={stage5.formatRules.minMarginMm} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minMarginMm: Math.max(5, Number(e.target.value) || 20) }); }} /></label>
           <label className="field"><span>{isAr ? 'أصغر حجم خط للمتن (pt)' : 'Min body font (pt)'}</span><input type="number" min={8} max={18} className="text-input" value={stage5.formatRules.minFontSizePt} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minFontSizePt: Math.max(8, Number(e.target.value) || 11) }); }} /></label>
           <label className="field"><span>{isAr ? 'أكبر حجم خط للمتن (pt)' : 'Max body font (pt)'}</span><input type="number" min={10} max={24} className="text-input" value={stage5.formatRules.maxFontSizePt} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, maxFontSizePt: Math.max(10, Number(e.target.value) || 14) }); }} /></label>
           <label className="field"><span>{isAr ? 'أقل تباعد أسطر (مثال: 1.5)' : 'Min line spacing (e.g. 1.5)'}</span><input type="number" min={1} max={3} step={0.1} className="text-input" value={stage5.formatRules.minLineSpacingRatio} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minLineSpacingRatio: Math.max(1, Number(e.target.value) || 1.2) }); }} /></label>
         </div>
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={stage5.formatRules.strictMode === true}
+            onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, strictMode: e.target.checked }); }}
+          />
+          <span>
+            {isAr
+              ? 'الوضع الصارم (سماح 0 — يرفض أي قيمة تحت الحد المعلن بدلاً من التصنيف «مطابق ضمن السماح»)'
+              : 'Strict Mode (0 tolerance — fails any value below threshold instead of flagging "Compliant within tolerance")'}
+          </span>
+        </label>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {stage5.formatRules.strictMode === true
+            ? (isAr ? 'السماح الحالي: 0 مم للهامش، 0 pt للخط، 0 لتباعد الأسطر.' : 'Active tolerances: 0 mm margin, 0 pt font, 0× line spacing.')
+            : (isAr ? 'السماح القياسي المعروض في التقرير: -1.0 مم للهامش، ±0.4 pt للخط، -0.08× للتباعد.' : 'Standard tolerances shown in report: -1.0 mm margin, ±0.4 pt font, -0.08× line spacing.')}
+        </p>
       </div>
     );
   }
@@ -591,6 +674,8 @@ export function StudentToolPanels({
             docKey={activeDocKey}
             loadPdfBuffer={loadActivePdfBuffer}
             boxes={stage5.cheatSheetBoxes}
+            boxHintAr="اسحب فوق القانون أو الرسم لاقتصاصه وإضافته لورقة الملخص"
+            boxHintEn="Drag over a formula or diagram to crop it onto your cheat sheet"
             onAddBox={(box) => { onChange('cheatSheetBoxes', [...stage5.cheatSheetBoxes, box]); }}
           />
         )}
@@ -617,6 +702,60 @@ export function StudentToolPanels({
             ? `المحاضرات المرفوعة حالياً: ${String(totalDocsCount)} — سيتم استخراج عنوان كل محاضرة من صفحتها الأولى وإنشاء فواصل وفهرس محتويات وفهارس جانبية تلقائياً.`
             : `Loaded lectures: ${String(totalDocsCount)} — each lecture will be auto-titled from page 1 with divider pages, TOC, and clickable bookmarks.`}
         </p>
+        <details className="result-more-menu">
+          <summary>{isAr ? '📚 حزمة القراءة الأسبوعية (فهرس حسب الأسبوع + المصدر + الترقيم الأصلي + إذن الاستخدام)' : '📚 Weekly Reading Packet (Grouped by Week + Source, Original Pages & Permission)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <label className="field">
+              <span>{isAr ? 'اسم المحاضر' : 'Lecturer name'}</span>
+              <input type="text" className="text-input" value={weeklyLecturer} onChange={(e) => { setWeeklyLecturer(e.target.value); }} placeholder="Dr. Al-Lawati" />
+            </label>
+            {loadedDocsMeta.length > 0 && (
+              <ul className="doc-list">
+                {loadedDocsMeta.map((d, idx) => {
+                  const cur = weeklyMetaByDoc[d.id] ?? { week: idx + 1, citation: d.fileName.replace(/\.pdf$/i, ''), origPages: 'pp. 1–10', permission: isAr ? 'استخدام تعليمي لطلبة المقرر فقط' : 'Course Enrolled Students Only' };
+                  const setField = (patch: Partial<typeof cur>): void => {
+                    setWeeklyMetaByDoc({ ...weeklyMetaByDoc, [d.id]: { ...cur, ...patch } });
+                  };
+                  return (
+                    <li key={`wk-${d.id}`} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
+                      <strong style={{ minInlineSize: '120px' }}><bdi>{d.fileName}</bdi></strong>
+                      <input type="number" min={1} max={18} className="text-input" style={{ maxInlineSize: '78px' }} value={cur.week} onChange={(e) => { setField({ week: Math.max(1, Number(e.target.value) || 1) }); }} title={isAr ? 'رقم الأسبوع' : 'Week #'} />
+                      <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={cur.citation} onChange={(e) => { setField({ citation: e.target.value }); }} placeholder={isAr ? 'المصدر' : 'Source citation'} />
+                      <input type="text" className="text-input" style={{ maxInlineSize: '105px' }} value={cur.origPages} onChange={(e) => { setField({ origPages: e.target.value }); }} placeholder="pp. 12–24" />
+                      <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '130px' }} value={cur.permission} onChange={(e) => { setField({ permission: e.target.value }); }} placeholder={isAr ? 'إذن الاستخدام' : 'Usage permission'} />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="field-hint" style={{ margin: 0 }}>
+              {weeklyExportMsg ?? (isAr ? 'اضبط أرقام الأسابيع والمصادر والترقيم الأصلي وإذن الاستخدام؛ تُرتَّب الفهارس حسب الأسبوع بدلاً من ترتيب الملفات.' : 'Assign week numbers, citations, original pages, and permissions; TOC and bookmarks sort by Week.')}
+            </p>
+            {loadedDocsMeta.length > 0 && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => {
+                  const grouped = new Map<number, string[]>();
+                  loadedDocsMeta.forEach((d, idx) => {
+                    const m = weeklyMetaByDoc[d.id] ?? { week: idx + 1, citation: d.fileName, origPages: 'pp. 1–10', permission: 'Course Use' };
+                    const arr = grouped.get(m.week) ?? [];
+                    arr.push(`${m.citation} (${m.origPages}) [${m.permission}]`);
+                    grouped.set(m.week, arr);
+                  });
+                  const weeks = Array.from(grouped.keys()).sort((a, b) => a - b);
+                  setWeeklyExportMsg(
+                    isAr
+                      ? `✓ فهرس أسبوعي جاهز (${String(weeks.length)} أسابيع): ${weeks.map((w) => `أسبوع ${String(w)} (${String(grouped.get(w)?.length ?? 0)})`).join(' · ')}`
+                      : `✓ Weekly index ready (${String(weeks.length)} week(s)): ${weeks.map((w) => `Week ${String(w)} (${String(grouped.get(w)?.length ?? 0)})`).join(' · ')}`,
+                  );
+                }}
+              >
+                ✓ {isAr ? 'معاينة ترتيب الفهرس الأسبوعي' : 'Preview Weekly Index Order'}
+              </button>
+            )}
+          </div>
+        </details>
       </div>
     );
   }
@@ -661,6 +800,8 @@ export function StudentToolPanels({
             docKey={activeDocKey}
             loadPdfBuffer={loadActivePdfBuffer}
             boxes={stage5.pastPaperBoxes}
+            boxHintAr="اسحب فوق الإجابة المحلولة لإخفائها في نسخة الاختبار الذاتي"
+            boxHintEn="Drag over a worked answer to hide it in your self-test copy"
             onAddBox={(box) => { onChange('pastPaperBoxes', [...stage5.pastPaperBoxes, box]); }}
           />
         )}
@@ -674,6 +815,60 @@ export function StudentToolPanels({
           <input type="checkbox" checked={stage5.pastPaperBundleKeyZip} onChange={(e) => { onChange('pastPaperBundleKeyZip', e.target.checked); }} />
           <span>{isAr ? 'حفظ نسخة التدريب + الورقة الأصلية المحلولة كمفتاح إجابة في ملف ZIP' : 'Bundle practice copy + original solved paper as Answer Key in a ZIP'}</span>
         </label>
+        {stage5.pastPaperBoxes.length > 0 && (
+          <details className="result-more-menu">
+            <summary>{isAr ? '🔁 مراجعة الأخطاء فقط (جدول غداً + بعد أسبوع)' : '🔁 Mistake-Only Spaced Review (Tomorrow + 1 Week)'}</summary>
+            <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+              <div className="chips-scroll-row">
+                {stage5.pastPaperBoxes.map((b, idx) => {
+                  const isMissed = missedBoxIndices.includes(idx);
+                  return (
+                    <button
+                      key={`miss-${String(idx)}`}
+                      type="button"
+                      className={isMissed ? 'chip-pill chip-pill--active' : 'chip-pill'}
+                      onClick={() => {
+                        setMissedBoxIndices(isMissed ? missedBoxIndices.filter((i) => i !== idx) : [...missedBoxIndices, idx]);
+                      }}
+                    >
+                      {isMissed ? '✗ ' : '✓ '}{isAr ? `سؤال ${String(idx + 1)} (ص ${String(b.pageIndex + 1)})` : `Q${String(idx + 1)} (p.${String(b.pageIndex + 1)})`}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={missedBoxIndices.length === 0}
+                onClick={() => {
+                  const sched = buildMistakeReviewSchedule(
+                    stage5.pastPaperBoxes.map((b, idx) => ({
+                      id: `pp-q-${String(idx + 1)}`,
+                      label: isAr ? `السؤال ${String(idx + 1)}` : `Question ${String(idx + 1)}`,
+                      sourcePageNumber1: b.pageIndex + 1,
+                      missed: missedBoxIndices.includes(idx),
+                    })),
+                    getLocalIsoDate(),
+                  );
+                  saveMistakeScheduleLocally(sched);
+                  setMistakePlan(sched);
+                }}
+              >
+                📅 {isAr ? `إنشاء جدول مراجعة لـ ${String(missedBoxIndices.length)} خطأ` : `Build Review Plan for ${String(missedBoxIndices.length)} Missed Card(s)`}
+              </button>
+              {mistakePlan !== null && mistakePlan.missedCount > 0 && (
+                <div className="storage-explain-box" role="status">
+                  <strong>{isAr ? `جدول المراجعة المحلي: غداً (${mistakePlan.tomorrowIso}) · بعد أسبوع (${mistakePlan.oneWeekIso})` : `Local review schedule: Tomorrow (${mistakePlan.tomorrowIso}) · +1 Week (${mistakePlan.oneWeekIso})`}</strong>
+                  <ul style={{ margin: '0.25rem 0 0', paddingInlineStart: '1.1rem' }}>
+                    {mistakePlan.entries.map((e) => (
+                      <li key={e.id}>{e.label} — {isAr ? `الصفحة الأصلية ${String(e.sourcePageNumber1)}` : `Original p.${String(e.sourcePageNumber1)}`}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </details>
+        )}
       </div>
     );
   }

@@ -134,8 +134,20 @@ export async function executeTargetSizeCompress(
     }
     onProgress(100, 'already-under-target');
     const baseReport = buildCompressionReport(originalBytes.byteLength, finalBytes.byteLength, keptOriginal);
+    const earlyArtifacts: OutputArtifact[] = [
+      { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) },
+    ];
+    if (op.includeArchiveCopy === true) {
+      const archiveName = `archive-hq-${op.outputFileName.replace(/^(?:under-[^-]+mb-|compressed-)/i, '')}`;
+      earlyArtifacts.push({
+        fileName: archiveName,
+        mimeType: 'application/pdf',
+        byteLength: originalBytes.byteLength,
+        buffer: toIndependentBuffer(originalBytes),
+      });
+    }
     return {
-      artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) }],
+      artifacts: earlyArtifacts,
       compressionReport: { ...baseReport, targetBytes: userCapBytes, internalTargetBytes: internalStopBytes, targetMet: finalBytes.byteLength <= userCapBytes },
     };
   }
@@ -183,9 +195,23 @@ export async function executeTargetSizeCompress(
     ? op.outputFileName
     : op.outputFileName.replace(/^under-[^-]+mb-/i, 'compressed-');
 
+  const finalArtifacts: OutputArtifact[] = [
+    { fileName: honestFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) },
+  ];
+  // Suggestion 01: Optionally ship a high-resolution archival copy alongside the portal-ready send copy
+  if (op.includeArchiveCopy === true) {
+    const archiveName = `archive-hq-${op.outputFileName.replace(/^(?:under-[^-]+mb-|compressed-)/i, '')}`;
+    finalArtifacts.push({
+      fileName: archiveName,
+      mimeType: 'application/pdf',
+      byteLength: originalBytes.byteLength,
+      buffer: toIndependentBuffer(originalBytes),
+    });
+  }
+
   onProgress(100, 'done');
   return {
-    artifacts: [{ fileName: honestFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) }],
+    artifacts: finalArtifacts,
     compressionReport: { ...baseReport, targetBytes: userCapBytes, internalTargetBytes: internalStopBytes, targetMet },
   };
 }

@@ -1,4 +1,4 @@
-# PDF Station — محطة PDF (`PDFStation`) v5.1.0 — Complete Feature Catalog
+# PDF Station — محطة PDF (`PDFStation`) v5.2.0 — Complete Feature Catalog
 
 All **131 registered tools** (organized into **87 clean sidebar entries** across 8 job groups with unified mode tabs) run **100% locally on your device** via WebAssembly and Web Workers.
 

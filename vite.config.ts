@@ -5,16 +5,16 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 const PROD_CSP = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval'",
+  "script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self' data:",
-  "worker-src 'self' blob:",
+  "worker-src 'self' blob: https://cdn.jsdelivr.net",
   "child-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",
-  "connect-src 'self' blob: data:",
+  "connect-src 'self' blob: data: https://cdn.jsdelivr.net",
 ].join('; ');
 
 function strictProductionCspPlugin(): Plugin {

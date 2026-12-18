@@ -8,7 +8,7 @@ import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
-import type { ProgressCallback } from '../structural/structuralEngine';
+import { purgeAllMetadataObjectsFromDoc, type ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
 
 const MM_TO_PT = 72 / 25.4;
@@ -159,6 +159,67 @@ async function extractDraftPageTexts(bytes: Uint8Array, pageCount: number): Prom
   }
 }
 
+
+const REFERENCES_HEADING_RX =
+  /(?:^|\n)\s*(?:\d+\.?\s*)?(?:references|bibliography|works\s+cited|قائمة\s+المراجع|المصادر\s+والمراجع|المراجع|المصادر)(?=$|\s|[:—–\-.)])/im;
+
+/**
+ * Suggestion 07 (Draft vs. Final Submission): Detects whether a References / المراجع
+ * section existed in the previous draft and disappeared from the final submission.
+ */
+export function detectMissingReferencesSection(
+  draftAPageTexts: readonly string[],
+  draftBPageTexts: readonly string[],
+): {
+  readonly draftARefPages: readonly number[];
+  readonly draftBRefPages: readonly number[];
+  readonly referencesMissingAlert: boolean;
+  readonly alertNote?: string;
+} {
+  const draftARefPages: number[] = [];
+  const draftBRefPages: number[] = [];
+  draftAPageTexts.forEach((txt, idx) => {
+    if (REFERENCES_HEADING_RX.test(txt)) draftARefPages.push(idx + 1);
+  });
+  draftBPageTexts.forEach((txt, idx) => {
+    if (REFERENCES_HEADING_RX.test(txt)) draftBRefPages.push(idx + 1);
+  });
+  const referencesMissingAlert = draftARefPages.length > 0 && draftBRefPages.length === 0;
+  return {
+    draftARefPages,
+    draftBRefPages,
+    referencesMissingAlert,
+    ...(referencesMissingAlert
+      ? {
+          alertNote: `References section found on Draft A page(s) ${draftARefPages.join(', ')} is missing in the final submission (Draft B).`,
+        }
+      : {}),
+  };
+}
+
+async function extractPageTextsSafely(bytes: Uint8Array): Promise<readonly string[]> {
+  try {
+    const jsDoc = await openLocalPdfJsDocument(bytes);
+    const out: string[] = [];
+    try {
+      for (let i = 0; i < jsDoc.numPages; i += 1) {
+        const p = await jsDoc.getPage(i + 1);
+        try {
+          const tc = await p.getTextContent();
+          out.push(tc.items.map((it) => it.str ?? '').join(' '));
+        } finally {
+          p.cleanup();
+        }
+      }
+    } finally {
+      await jsDoc.destroy();
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export async function executeVisualDiff(
   op: Extract<CampusToolOperation, { readonly tool: 'visual-diff' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
@@ -285,10 +346,25 @@ export async function executeVisualDiff(
     sessionB.destroy();
   }
 
+  const [textsA, textsB] = await Promise.all([
+    extractPageTextsSafely(getBytes(sourceBuffers, op.documentAId)),
+    extractPageTextsSafely(getBytes(sourceBuffers, op.documentBId)),
+  ]);
+  const refAudit = detectMissingReferencesSection(textsA, textsB);
+  const changedPages = pageSummaries.filter((p) => p.status !== 'identical').map((p) => p.pageNumber);
+
   const saved = await outDoc.save({ useObjectStreams: true });
   onProgress(100, 'done');
   return {
-    diffReport: { docAPages: sessionA.numPages, docBPages: sessionB.numPages, changedPageCount: pageSummaries.filter((p) => p.status !== 'identical').length, pages: pageSummaries },
+    diffReport: {
+      docAPages: sessionA.numPages,
+      docBPages: sessionB.numPages,
+      changedPageCount: changedPages.length,
+      changedPages,
+      pages: pageSummaries,
+      referencesMissingAlert: refAudit.referencesMissingAlert,
+      ...(refAudit.alertNote !== undefined ? { referencesAlertNote: refAudit.alertNote } : {}),
+    },
     artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }],
   };
 }
@@ -554,16 +630,44 @@ export async function executeShareSafePreset(
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
-  if (/[,=]/.test(op.ownerPassword)) {
-    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', "Owner password cannot contain ',' or '=' characters.");
+  if (/[,=\r\n\0]/.test(op.ownerPassword)) {
+    throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', "Owner password cannot contain ',', '=', newlines, or null characters.");
   }
 
   onProgress(10, 'wiping-metadata');
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
-  doc.setTitle(''); doc.setAuthor(''); doc.setSubject(''); doc.setKeywords([]);
-  doc.setCreator(''); doc.setProducer(''); doc.setCreationDate(new Date(0)); doc.setModificationDate(new Date(0));
-  doc.catalog.delete(PDFName.of('Metadata'));
-  delete doc.context.trailerInfo.Info;
+  purgeAllMetadataObjectsFromDoc(doc);
+
+  if (op.stripAttachments !== false) {
+    const namesDict = doc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
+    if (namesDict !== undefined) {
+      const efRef = namesDict.get(PDFName.of('EmbeddedFiles'));
+      namesDict.delete(PDFName.of('EmbeddedFiles'));
+      if (efRef instanceof PDFRef) doc.context.delete(efRef);
+    }
+    doc.catalog.delete(PDFName.of('AF'));
+    for (const pg of doc.getPages()) {
+      const annots = pg.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+      if (annots === undefined) continue;
+      for (let ai = annots.size() - 1; ai >= 0; ai -= 1) {
+        const aDict = annots.lookupMaybe(ai, PDFDict);
+        if (aDict?.get(PDFName.of('Subtype')) === PDFName.of('FileAttachment')) {
+          const ref = annots.get(ai);
+          annots.remove(ai);
+          if (ref instanceof PDFRef) doc.context.delete(ref);
+        }
+      }
+    }
+    const orphanRefs: PDFRef[] = [];
+    for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+      if (obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('Filespec')) {
+        orphanRefs.push(ref);
+      } else if (obj instanceof PDFRawStream && obj.dict.get(PDFName.of('Type')) === PDFName.of('EmbeddedFile')) {
+        orphanRefs.push(ref);
+      }
+    }
+    for (const ref of orphanRefs) doc.context.delete(ref);
+  }
 
   const wmText = op.watermarkText.trim();
   if (wmText.length > 0) {
@@ -603,7 +707,10 @@ export async function executeShareSafePreset(
   const muDoc = mupdf.PDFDocument.openDocument(intermediate, 'application/pdf');
   try {
     const safeOwnerPw = op.ownerPassword.trim().length > 0 ? op.ownerPassword.trim() : generateSecureRandomPassword(24);
-    const lockedBytes = muDoc.saveToBuffer(`encrypt=aes-256,owner-password=${safeOwnerPw},permissions=4,garbage=4,compress`).asUint8Array();
+    muDoc.getTrailer().delete('Info');
+    const muRoot = muDoc.getTrailer().get('Root');
+    if (muRoot !== null && muRoot.isDictionary()) muRoot.delete('Metadata');
+    const lockedBytes = muDoc.saveToBuffer(`encrypt=aes-256,owner-password=${safeOwnerPw},permissions=4,garbage=4,clean,compress`).asUint8Array();
     onProgress(100, 'done');
     return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: lockedBytes.byteLength, buffer: toIndependentBuffer(lockedBytes) }];
   } finally {

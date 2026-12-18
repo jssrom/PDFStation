@@ -1,3 +1,4 @@
+import { describeExactSizeDelta } from '@core/utils/stage6VisualUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface SizeLimitBarProps {
@@ -41,10 +42,16 @@ export function SizeLimitBar({ originalBytes, resultBytes, limitBytes }: SizeLim
         />
         <div className="size-limit-marker" style={{ left: `${limitPct.toFixed(1)}%` }} aria-hidden="true" />
       </div>
-      <div className="size-limit-legend">
-        <span>{isAr ? 'الأصل:' : 'Original:'} {fmtSize(originalBytes)}</span>
-        <span>{isAr ? 'الناتج:' : 'Result:'} <strong>{fmtSize(resultBytes)}</strong></span>
-      </div>
+      {(() => {
+        const delta = describeExactSizeDelta(originalBytes, resultBytes);
+        return (
+          <div className="size-limit-legend">
+            <span>{isAr ? 'الأصل:' : 'Original:'} {fmtSize(originalBytes)}</span>
+            <span className={delta.hasSavings ? 'text-safe' : 'field-hint'}>{isAr ? delta.labelAr : delta.labelEn}</span>
+            <span>{isAr ? 'الناتج:' : 'Result:'} <strong>{fmtSize(resultBytes)}</strong></span>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import fontkit from '@pdf-lib/fontkit';
 import { zipSync, type Zippable } from 'fflate';
-import { degrees, PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRef, PDFString, PageSizes } from 'pdf-lib';
+import { degrees, PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFRef, PDFString, PageSizes } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type {
   DocumentId,
@@ -11,7 +11,8 @@ import type {
   PaperSize,
   ToolOperation,
 } from '../../types';
-import { attachRootOutlines, extractRootOutlines, type OutlineEntrySpec } from './outlineBuilder';
+import { attachRootOutlines, extractRootOutlines, remapOutlineTree, type OutlineEntrySpec } from './outlineBuilder';
+import { loadMuPdfWasm } from '../wasm/wasmLoader';
 import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
 import { sanitizeZipEntryName } from '../../utils/securityUtils';
 import { resolveSplitGroups } from './pageRangeParser';
@@ -149,10 +150,7 @@ async function buildDocumentFromPageRefs(
 
       const srcOutlines = extractRootOutlines(srcDoc);
       if (srcOutlines.length > 0) {
-        for (const entry of srcOutlines) {
-          const mappedIdx = pageMap.get(entry.targetPageIndex);
-          if (mappedIdx !== undefined) outlineEntries.push({ title: entry.title, targetPageIndex: mappedIdx });
-        }
+        outlineEntries.push(...remapOutlineTree(srcOutlines, pageMap));
       } else {
         const firstPageOut = Array.from(pageMap.values())[0] ?? 0;
         const title = documentTitles?.[docId] ?? srcDoc.getTitle() ?? `Document ${String(dIdx + 1)}`;
@@ -330,6 +328,35 @@ async function executeSplit(
   }));
 }
 
+export function purgeAllMetadataObjectsFromDoc(doc: PDFDocument): void {
+  const refsToDelete: PDFRef[] = [];
+  const metaRef = doc.catalog.get(PDFName.of('Metadata'));
+  if (metaRef instanceof PDFRef) refsToDelete.push(metaRef);
+  doc.catalog.delete(PDFName.of('Metadata'));
+
+  const infoRef = doc.context.trailerInfo.Info;
+  if (infoRef instanceof PDFRef) refsToDelete.push(infoRef);
+  delete doc.context.trailerInfo.Info;
+
+  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFDict) {
+      const mRef = obj.get(PDFName.of('Metadata'));
+      if (mRef instanceof PDFRef) refsToDelete.push(mRef);
+      obj.delete(PDFName.of('Metadata'));
+    } else if (obj instanceof PDFRawStream) {
+      const typeObj = obj.dict.get(PDFName.of('Type'));
+      const subObj = obj.dict.get(PDFName.of('Subtype'));
+      if (typeObj === PDFName.of('Metadata') || subObj === PDFName.of('XML')) {
+        refsToDelete.push(ref);
+      }
+    }
+  }
+
+  for (const ref of refsToDelete) {
+    doc.context.delete(ref);
+  }
+}
+
 async function executeMetadata(
   op: Extract<ToolOperation, { readonly tool: 'metadata' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
@@ -339,16 +366,7 @@ async function executeMetadata(
   const doc = await loadDocumentReadOnly(getSourceBytes(sourceBuffers, op.documentId));
 
   if (op.mode === 'wipe-all') {
-    doc.setTitle('');
-    doc.setAuthor('');
-    doc.setSubject('');
-    doc.setKeywords([]);
-    doc.setCreator('');
-    doc.setProducer('');
-    doc.setCreationDate(new Date(0));
-    doc.setModificationDate(new Date(0));
-    doc.catalog.delete(PDFName.of('Metadata'));
-    delete doc.context.trailerInfo.Info;
+    purgeAllMetadataObjectsFromDoc(doc);
   } else if (op.metadata !== undefined) {
     const m = op.metadata;
     if (m.title !== undefined) doc.setTitle(m.title ?? '');
@@ -360,8 +378,36 @@ async function executeMetadata(
     doc.setModificationDate(new Date());
   }
 
-  onProgress(85, 'saving-pdf');
-  const savedBytes = await doc.save({ useObjectStreams: true });
+  onProgress(70, 'saving-pdf');
+  let savedBytes = await doc.save({ useObjectStreams: true });
+
+  if (op.mode === 'wipe-all') {
+    onProgress(85, 'garbage-collecting-metadata');
+    const mupdf = await loadMuPdfWasm();
+    const muDoc = mupdf.PDFDocument.openDocument(savedBytes, 'application/pdf');
+    try {
+      muDoc.getTrailer().delete('Info');
+      const root = muDoc.getTrailer().get('Root');
+      if (root !== null && root.isDictionary()) {
+        root.delete('Metadata');
+      }
+      const cleaned = muDoc.saveToBuffer('garbage=4,clean,compress').asUint8Array();
+      savedBytes = new Uint8Array(cleaned);
+    } finally {
+      muDoc.destroy();
+    }
+
+    const verifyDoc = await PDFDocument.load(savedBytes, { updateMetadata: false, throwOnInvalidObject: false });
+    if (verifyDoc.catalog.has(PDFName.of('Metadata'))) {
+      throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Metadata wipe verification failed: /Metadata entry still present.');
+    }
+    for (const [, obj] of verifyDoc.context.enumerateIndirectObjects()) {
+      if (obj instanceof PDFRawStream && obj.dict.get(PDFName.of('Type')) === PDFName.of('Metadata')) {
+        throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Metadata wipe verification failed: orphaned XMP stream still present.');
+      }
+    }
+  }
+
   onProgress(100, 'done');
 
   return [

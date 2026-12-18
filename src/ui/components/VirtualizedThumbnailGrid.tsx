@@ -10,6 +10,7 @@ import {
 import type { PageReference } from '@core/types';
 import { makeThumbnailKey, type ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import type { SourceDocBadge } from '@core/utils/docIdentity';
+import { classifyPaperSizeBadge } from '@core/utils/stage6VisualUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface VirtualizedThumbnailGridProps {
@@ -26,7 +27,9 @@ export interface VirtualizedThumbnailGridProps {
   readonly onRotatePage?: (index: number) => void;
   readonly onDeletePage?: (index: number) => void;
   readonly onExtractSinglePage?: (pageNumber1Based: number) => void;
+  readonly onQuickShareSinglePage?: (pageRef: PageReference, pageNumber1Based: number, format: 'pdf' | 'png') => void;
   readonly sourceDocBadges?: Readonly<Record<string, SourceDocBadge>>;
+  readonly pageSizeBadgeText?: string;
 }
 
 interface ThumbnailTileProps {
@@ -41,6 +44,7 @@ interface ThumbnailTileProps {
   readonly onArrowFocus: (delta: number) => void;
   readonly isAr: boolean;
   readonly sourceBadge?: SourceDocBadge;
+  readonly paperSizeBadge?: string;
   readonly isDragTarget: boolean;
   readonly draggable: boolean;
   readonly onClickTile?: (e: MouseEvent<HTMLElement>) => void;
@@ -68,6 +72,7 @@ function ThumbnailTile({
   onArrowFocus,
   isAr,
   sourceBadge,
+  paperSizeBadge,
   isDragTarget,
   draggable,
   onClickTile,
@@ -177,13 +182,17 @@ function ThumbnailTile({
       onKeyDown={handleKeyDown}
       aria-label={isAr ? `صفحة ${String(displayIndex + 1)} من ${String(totalPages)}` : `Page ${String(displayIndex + 1)} of ${String(totalPages)}`}
       className={tileClass}
+      style={sourceBadge !== undefined ? { borderColor: sourceBadge.colorHex, borderStyle: sourceBadge.edgePattern, borderWidth: '2px' } : undefined}
     >
       {isDragTarget && <span className="thumb-drop-ghost" aria-hidden="true">→ #{String(displayIndex + 1)}</span>}
       {page.rotation !== 0 && <span className="thumb-rot-badge" aria-label={`Rotated ${String(page.rotation)} degrees`}>{String(page.rotation)}°</span>}
       {sourceBadge !== undefined && (
-        <span className="thumb-source-tab" style={{ background: sourceBadge.colorHex }} aria-label={`Source document ${sourceBadge.letter}`}>
+        <span className="thumb-source-tab" style={{ background: sourceBadge.colorHex }} aria-label={`Source document ${sourceBadge.letter} (${sourceBadge.edgePattern})`}>
           {sourceBadge.letter}
         </span>
+      )}
+      {paperSizeBadge !== undefined && paperSizeBadge.length > 0 && (
+        <span className="thumb-size-badge" aria-label={paperSizeBadge}>{paperSizeBadge}</span>
       )}
       {isSelected && <span className="thumb-selected-check" aria-hidden="true">✓</span>}
       <div className="thumb-canvas-wrap">
@@ -229,12 +238,16 @@ export function VirtualizedThumbnailGrid({
   onRotatePage,
   onDeletePage,
   onExtractSinglePage,
+  onQuickShareSinglePage,
   sourceDocBadges,
+  pageSizeBadgeText,
 }: VirtualizedThumbnailGridProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [contextMenu, setContextMenu] = useState<{ readonly index: number; readonly x: number; readonly y: number } | null>(null);
+  const [moveTargetInput, setMoveTargetInput] = useState('1');
+  const [moveAnnouncement, setMoveAnnouncement] = useState('');
 
   useEffect(() => {
     if (contextMenu === null) return;
@@ -320,6 +333,7 @@ export function VirtualizedThumbnailGrid({
                   target?.focus();
                 }}
                 {...(sourceDocBadges?.[page.documentId] !== undefined ? { sourceBadge: sourceDocBadges[page.documentId] } : {})}
+                paperSizeBadge={pageSizeBadgeText ?? (isAr ? classifyPaperSizeBadge(210, 297).badgeAr : classifyPaperSizeBadge(210, 297).badgeEn)}
                 {...(onToggleSelect !== undefined ? { onKeyboardSelect: (shift: boolean) => { onToggleSelect(index, shift); } } : {})}
                 draggable={onReorderPages !== undefined}
                 isDragTarget={dragOverIndex === index && dragFromIndex !== index}
@@ -359,16 +373,62 @@ export function VirtualizedThumbnailGrid({
           )}
           {onExtractSinglePage !== undefined && (
             <button type="button" role="menuitem" className="thumb-context-item" onClick={() => { onExtractSinglePage(contextMenu.index + 1); setContextMenu(null); }}>
-              ✂ Extract page {String(contextMenu.index + 1)}
+              ✂ {isAr ? `استخراج صفحة ${String(contextMenu.index + 1)}` : `Extract page ${String(contextMenu.index + 1)}`}
             </button>
+          )}
+          {onQuickShareSinglePage !== undefined && (() => {
+            const pageRef = pages[contextMenu.index];
+            if (pageRef === undefined) return null;
+            return (
+              <>
+                <button type="button" role="menuitem" className="thumb-context-item" onClick={() => { onQuickShareSinglePage(pageRef, contextMenu.index + 1, 'png'); setContextMenu(null); }}>
+                  🖼 {isAr ? `مشاركة عاجلة لصفحة ${String(contextMenu.index + 1)} كصورة PNG` : `Quick-share page ${String(contextMenu.index + 1)} as PNG`}
+                </button>
+                <button type="button" role="menuitem" className="thumb-context-item" onClick={() => { onQuickShareSinglePage(pageRef, contextMenu.index + 1, 'pdf'); setContextMenu(null); }}>
+                  📄 {isAr ? `مشاركة عاجلة لصفحة ${String(contextMenu.index + 1)} كملف PDF` : `Quick-share page ${String(contextMenu.index + 1)} as PDF`}
+                </button>
+              </>
+            );
+          })()}
+          {onReorderPages !== undefined && pages.length > 1 && (
+            <div className="thumb-context-move-row" style={{ display: 'flex', gap: '0.25rem', alignItems: 'center', padding: '0.3rem 0.45rem' }}>
+              <label style={{ fontSize: '0.78rem' }}>{isAr ? 'انقل للموضع:' : 'Move to #:'}</label>
+              <input
+                type="number"
+                min={1}
+                max={pages.length}
+                dir="ltr"
+                className="text-input"
+                style={{ maxInlineSize: '64px', padding: '0.2rem 0.35rem' }}
+                value={moveTargetInput}
+                onChange={(e) => { setMoveTargetInput(e.target.value); }}
+              />
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                onClick={() => {
+                  const dest1 = Math.min(pages.length, Math.max(1, Number.parseInt(moveTargetInput, 10) || 1));
+                  onReorderPages(contextMenu.index, dest1 - 1);
+                  setMoveAnnouncement(
+                    isAr
+                      ? `تم نقل الصفحة ${String(contextMenu.index + 1)} إلى الموضع ${String(dest1)}`
+                      : `Moved page ${String(contextMenu.index + 1)} to position ${String(dest1)}`,
+                  );
+                  setContextMenu(null);
+                }}
+              >
+                ✓
+              </button>
+            </div>
           )}
           {onDeletePage !== undefined && (
             <button type="button" role="menuitem" className="thumb-context-item" onClick={() => { onDeletePage(contextMenu.index); setContextMenu(null); }}>
-              × Delete page (Del)
+              × {isAr ? 'حذف الصفحة (Del)' : 'Delete page (Del)'}
             </button>
           )}
         </div>
       )}
+      <span className="sr-only" aria-live="polite" role="status">{moveAnnouncement}</span>
     </div>
   );
 }

@@ -88,6 +88,9 @@ export interface VisualDiffReport {
   readonly docBPages: number;
   readonly changedPageCount: number;
   readonly pages: readonly VisualDiffPageSummary[];
+  readonly changedPages?: readonly number[];
+  readonly referencesMissingAlert?: boolean;
+  readonly referencesAlertNote?: string;
 }
 
 export type CampusToolOperation =
@@ -143,6 +146,7 @@ export type CampusToolOperation =
       readonly documentId: DocumentId;
       readonly targetMaxBytes: number;
       readonly stripMetadata: boolean;
+      readonly includeArchiveCopy?: boolean;
       readonly outputFileName: string;
     }
   | {
@@ -269,6 +273,7 @@ export type CampusToolOperation =
       readonly documentId: DocumentId;
       readonly watermarkText: string;
       readonly ownerPassword: string;
+      readonly stripAttachments?: boolean;
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     }

@@ -152,7 +152,7 @@ const QUESTION_MAP: readonly EverydayQuestionMatch[] = [
     questionAr: 'الملف كبير جداً وما ينرفع على البوابة أو الواتساب',
     proposedActionEn: 'Open Target Size Compress (fit under 2 MB or 5 MB)',
     proposedActionAr: 'فتح الضغط لحجم محدد (تحت 2 MB أو 5 MB)',
-    triggers: ['too big', 'make it smaller', 'smaller', 'large', 'whatsapp', 'portal', 'upload', 'shrink', 'كبير', 'ما ينرفع', 'واتساب', 'بوابة', 'صغر الملف', 'صغر', 'تصغير', 'اصغر', 'حجم'],
+    triggers: ['too big', 'make it smaller', 'smaller', 'large', 'whatsapp', 'portal', 'upload', 'shrink', 'كبير', 'ما ينرفع', 'واتساب', 'بوابة', 'ابي اصغر الملف', 'ابي اصفر الملف', 'أبي أصغّر الملف', 'أبي أصفّر الملف', 'صغر الملف', 'صغر', 'تصغير', 'اصغر', 'حجم'],
   },
   {
     toolId: 'id-card-merge',
@@ -201,6 +201,14 @@ const QUESTION_MAP: readonly EverydayQuestionMatch[] = [
     proposedActionEn: 'Open True Pixel Redaction',
     proposedActionAr: 'فتح الطمس الحقيقي للمعلومات السرية',
     triggers: ['black out', 'remove my id', 'hide private', 'hide', 'redact', 'طمس', 'اخفاء الهوية', 'رقم الهوية', 'اخفاء', 'إخفاء', 'سري'],
+  },
+  {
+    toolId: 'course-pack-builder',
+    questionEn: 'Organize my lecture handouts and study packs in order',
+    questionAr: 'رتّب ملازمي ومحاضراتي في حزمة واحدة مفهرسة',
+    proposedActionEn: 'Open Course Pack Builder (auto-TOC & dividers)',
+    proposedActionAr: 'فتح منشئ حزمة المقرر لترتيب الملازم والفهرس',
+    triggers: ['رتب ملازمي', 'رتّب ملازمي', 'ملازمي', 'ترتيب ملازم', 'ملزمة', 'محاضراتي', 'organize lectures', 'course pack', 'study pack'],
   },
 ];
 

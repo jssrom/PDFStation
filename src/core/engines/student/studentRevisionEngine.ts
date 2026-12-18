@@ -167,11 +167,25 @@ export async function executeCitationCrossCheck(
   };
 }
 
+export type ThesisComplianceStatus =
+  | 'compliant'
+  | 'compliant-within-tolerance'
+  | 'non-compliant'
+  | 'unable-to-measure';
+
 export interface ThesisFormatAuditResult {
   readonly measuredMinMarginMm: number;
   readonly medianFontSizePt: number;
   readonly medianLineSpacingRatio: number;
   readonly issues: readonly string[];
+  readonly toleranceNotes: readonly string[];
+  readonly status: ThesisComplianceStatus;
+  readonly strictMode: boolean;
+  readonly tolerancesApplied: {
+    readonly marginMm: number;
+    readonly fontSizePt: number;
+    readonly lineSpacingRatio: number;
+  };
   readonly passed: boolean;
 }
 
@@ -181,21 +195,66 @@ export function evaluateThesisFormatMetrics(
   medianLineSpacingRatio: number,
   rules: ThesisFormatRules,
 ): ThesisFormatAuditResult {
+  const strict = rules.strictMode === true;
+  const marginTol = strict ? 0 : (rules.marginToleranceMm ?? 1.0);
+  const fontTol = strict ? 0 : (rules.fontTolerancePt ?? 0.4);
+  const spacingTol = strict ? 0 : (rules.lineSpacingTolerance ?? 0.08);
+
   const issues: string[] = [];
-  if (measuredMinMarginMm < rules.minMarginMm - 1) {
-    issues.push(`Margin too narrow: measured ${measuredMinMarginMm.toFixed(1)} mm (rule: >= ${String(rules.minMarginMm)} mm).`);
+  const toleranceNotes: string[] = [];
+
+  if (measuredMinMarginMm <= 0 && medianFontSizePt <= 0 && medianLineSpacingRatio <= 0) {
+    return {
+      measuredMinMarginMm: 0,
+      medianFontSizePt: 0,
+      medianLineSpacingRatio: 0,
+      issues: ['Unable to measure text geometry (document may be scanned images without a text layer).'],
+      toleranceNotes: [],
+      status: 'unable-to-measure',
+      strictMode: strict,
+      tolerancesApplied: { marginMm: marginTol, fontSizePt: fontTol, lineSpacingRatio: spacingTol },
+      passed: false,
+    };
   }
-  if (medianFontSizePt > 0 && (medianFontSizePt < rules.minFontSizePt - 0.4 || medianFontSizePt > rules.maxFontSizePt + 0.4)) {
-    issues.push(`Body font size out of range: measured ${medianFontSizePt.toFixed(1)} pt (rule: ${String(rules.minFontSizePt)}–${String(rules.maxFontSizePt)} pt).`);
+
+  if (measuredMinMarginMm < rules.minMarginMm - marginTol) {
+    issues.push(`Margin too narrow: measured ${measuredMinMarginMm.toFixed(1)} mm (rule: >= ${String(rules.minMarginMm)} mm, tolerance: -${marginTol.toFixed(1)} mm).`);
+  } else if (measuredMinMarginMm < rules.minMarginMm) {
+    toleranceNotes.push(`Margin ${measuredMinMarginMm.toFixed(1)} mm is below ${String(rules.minMarginMm)} mm but within -${marginTol.toFixed(1)} mm tolerance.`);
   }
-  if (medianLineSpacingRatio > 0 && medianLineSpacingRatio < rules.minLineSpacingRatio - 0.08) {
-    issues.push(`Line spacing too tight: measured ${medianLineSpacingRatio.toFixed(2)}× (rule: >= ${String(rules.minLineSpacingRatio)}×).`);
+
+  if (medianFontSizePt > 0) {
+    if (medianFontSizePt < rules.minFontSizePt - fontTol || medianFontSizePt > rules.maxFontSizePt + fontTol) {
+      issues.push(`Body font size out of range: measured ${medianFontSizePt.toFixed(1)} pt (rule: ${String(rules.minFontSizePt)}–${String(rules.maxFontSizePt)} pt, tolerance: ±${fontTol.toFixed(1)} pt).`);
+    } else if (medianFontSizePt < rules.minFontSizePt || medianFontSizePt > rules.maxFontSizePt) {
+      toleranceNotes.push(`Font size ${medianFontSizePt.toFixed(1)} pt is outside ${String(rules.minFontSizePt)}–${String(rules.maxFontSizePt)} pt but within ±${fontTol.toFixed(1)} pt tolerance.`);
+    }
   }
+
+  if (medianLineSpacingRatio > 0) {
+    if (medianLineSpacingRatio < rules.minLineSpacingRatio - spacingTol) {
+      issues.push(`Line spacing too tight: measured ${medianLineSpacingRatio.toFixed(2)}× (rule: >= ${String(rules.minLineSpacingRatio)}×, tolerance: -${spacingTol.toFixed(2)}×).`);
+    } else if (medianLineSpacingRatio < rules.minLineSpacingRatio) {
+      toleranceNotes.push(`Line spacing ${medianLineSpacingRatio.toFixed(2)}× is below ${String(rules.minLineSpacingRatio)}× but within -${spacingTol.toFixed(2)}× tolerance (enable Strict Mode to fail).`);
+    }
+  }
+
+  const status: ThesisComplianceStatus =
+    issues.length > 0
+      ? 'non-compliant'
+      : toleranceNotes.length > 0
+        ? 'compliant-within-tolerance'
+        : 'compliant';
+
   return {
     measuredMinMarginMm: Number(measuredMinMarginMm.toFixed(1)),
     medianFontSizePt: Number(medianFontSizePt.toFixed(1)),
     medianLineSpacingRatio: Number(medianLineSpacingRatio.toFixed(2)),
     issues,
+    toleranceNotes,
+    status,
+    strictMode: strict,
+    tolerancesApplied: { marginMm: marginTol, fontSizePt: fontTol, lineSpacingRatio: spacingTol },
     passed: issues.length === 0,
   };
 }
@@ -266,13 +325,28 @@ export async function executeThesisFormatCheck(
   const measuredMarginMm = Number.isFinite(minMarginPt) ? minMarginPt * PT_TO_MM : 0;
   const audit = evaluateThesisFormatMetrics(measuredMarginMm, median(fontSizes), median(spacingRatios), op.rules);
 
+  const statusLabel =
+    audit.status === 'compliant'
+      ? '✓ COMPLIANT'
+      : audit.status === 'compliant-within-tolerance'
+        ? 'ℹ COMPLIANT WITHIN TOLERANCE'
+        : audit.status === 'unable-to-measure'
+          ? '❓ UNABLE TO MEASURE'
+          : '⚠ NON-COMPLIANT';
+  const regLine =
+    op.rules.regulationName !== undefined && op.rules.regulationName.trim().length > 0
+      ? `- Faculty Standard: **${op.rules.regulationName.trim()}**${op.rules.regulationVersion ? ` (${op.rules.regulationVersion.trim()})` : ''}${op.rules.effectiveDateIso ? ` — Effective: ${op.rules.effectiveDateIso.trim()}` : ''}`
+      : '- Faculty Standard: **Custom Local Rules**';
   const mdLines = [
-    `# Thesis Format Check — ${audit.passed ? '✓ PASSED' : '⚠ ISSUES FOUND'}`,
+    `# Thesis Format Check — ${statusLabel}`,
+    regLine,
+    `- Mode: **${audit.strictMode ? 'Strict (0 tolerance)' : `Standard (tolerances: margin -${audit.tolerancesApplied.marginMm.toFixed(1)} mm, font ±${audit.tolerancesApplied.fontSizePt.toFixed(1)} pt, line spacing -${audit.tolerancesApplied.lineSpacingRatio.toFixed(2)}×)`}**`,
     `- Minimum text margin measured: **${String(audit.measuredMinMarginMm)} mm** (Rule: >= ${String(op.rules.minMarginMm)} mm)`,
     `- Median body font size: **${String(audit.medianFontSizePt)} pt** (Rule: ${String(op.rules.minFontSizePt)}–${String(op.rules.maxFontSizePt)} pt)`,
     `- Median line spacing: **${String(audit.medianLineSpacingRatio)}×** (Rule: >= ${String(op.rules.minLineSpacingRatio)}×)`,
     '',
-    ...(audit.issues.length > 0 ? audit.issues.map((iss) => `- ⚠ ${iss}`) : ['- ✓ Document formatting complies with your university template rules.']),
+    ...(audit.toleranceNotes.length > 0 ? ['## Tolerance Notes', ...audit.toleranceNotes.map((n) => `- ℹ ${n}`), ''] : []),
+    ...(audit.issues.length > 0 ? ['## Violations', ...audit.issues.map((iss) => `- ⚠ ${iss}`)] : ['- ✓ Document formatting complies with the configured university rules.']),
   ];
   const txt = mdLines.join('\n');
   const reportBytes = new TextEncoder().encode(`\uFEFF${txt}`);

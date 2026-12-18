@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from './preferencesStore';
 const PROFILE_STORAGE_KEY = 'pdftoolbox.personal.profile.v1';
 
 export interface SavedPersonalProfile {
@@ -43,7 +44,7 @@ export function savePersonalProfile(profile: SavedPersonalProfile): void {
     if (!profile.enabled) {
       window.localStorage.removeItem(PROFILE_STORAGE_KEY);
     } else {
-      window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+      if (!isUniversityLabModeActive()) window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
     }
   } catch {
     // Ignore restricted storage

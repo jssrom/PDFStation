@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { getPrimaryToolFor, TOOL_JOB_GROUPS } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
+import { resolveToolCardStatus } from '@core/utils/uxStage5Utils';
 import { useI18n } from '@i18n/I18nProvider';
 import { Icon, type IconName } from './Icon';
 
@@ -29,9 +30,11 @@ export interface IntentHomeProps {
   readonly onSelectTool: (tool: ActiveWorkspaceTool) => void;
   readonly totalToolsCount: number;
   readonly onSwitchToAdvanced: () => void;
+  readonly activeIsRunning?: boolean;
+  readonly activeNeedsInput?: boolean;
 }
 
-export function IntentHome({ activeTool, totalToolsCount, onSelectTool, onSwitchToAdvanced }: IntentHomeProps) {
+export function IntentHome({ activeTool, totalToolsCount, onSelectTool, onSwitchToAdvanced, activeIsRunning = false, activeNeedsInput = false }: IntentHomeProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
 
@@ -39,7 +42,13 @@ export function IntentHome({ activeTool, totalToolsCount, onSelectTool, onSwitch
     <section className="intent-home" aria-label={isAr ? 'المهام اليومية السريعة' : 'Quick Everyday Tasks'}>
       <div className="intent-header">
         <div>
-          <h2 className="intent-title">{isAr ? 'ماذا تريد أن تفعل بملفك اليوم؟' : 'What would you like to do today?'}</h2>
+          <h2 className="intent-title">
+            {isAr ? (
+              <>كل أدوات PDF <span className="ar-unit-nowrap">في مكان واحد</span></>
+            ) : (
+              'Every PDF tool in one private workspace'
+            )}
+          </h2>
           <p className="field-hint">
             {isAr
               ? 'اختر مهمة جاهزة بلغة بسيطة — كل شيء يعمل محلياً داخل جهازك دون رفع أي ملف.'
@@ -48,7 +57,7 @@ export function IntentHome({ activeTool, totalToolsCount, onSelectTool, onSwitch
         </div>
         <button type="button" className="btn btn--sm" onClick={onSwitchToAdvanced}>
           <Icon name="sliders" size={16} />
-          <span>{dict.workspace.moreToolsLabel} ({String(totalToolsCount)})</span>
+          <span>{dict.app.allToolsMode} ({String(totalToolsCount)})</span>
         </button>
       </div>
 
@@ -66,9 +75,19 @@ export function IntentHome({ activeTool, totalToolsCount, onSelectTool, onSwitch
             className={activeTool === card.tool ? 'intent-card intent-card--active' : 'intent-card'}
             onClick={() => { onSelectTool(card.tool); }}
           >
-            <span className="intent-icon-badge">
-              <Icon name={card.icon} size={20} />
-            </span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', inlineSize: '100%' }}>
+              <span className="intent-icon-badge">
+                <Icon name={card.icon} size={20} />
+              </span>
+              {(() => {
+                const st = resolveToolCardStatus(activeTool === card.tool, activeIsRunning, activeNeedsInput);
+                return (
+                  <span className={`tool-status-chip tool-status-chip--${st.status}`}>
+                    <span aria-hidden="true">{st.icon}</span> {isAr ? st.labelAr : st.labelEn}
+                  </span>
+                );
+              })()}
+            </div>
             <strong className="intent-card-title">{isAr ? card.titleAr : card.titleEn}</strong>
             <span className="intent-card-desc">{isAr ? card.descAr : card.descEn}</span>
           </button>

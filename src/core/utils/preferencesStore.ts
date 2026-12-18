@@ -3,6 +3,16 @@ import { TOOL_MICRO_GUIDES } from './toolMicroGuides';
 
 const PREFS_KEY = 'pdftoolbox.user.prefs.v1';
 
+let universityLabModeRuntimeActive = false;
+
+export function setUniversityLabModeActive(active: boolean): void {
+  universityLabModeRuntimeActive = active;
+}
+
+export function isUniversityLabModeActive(): boolean {
+  return universityLabModeRuntimeActive;
+}
+
 export type PreferredDigitStyle = 'western' | 'arabic-indic';
 export type SidebarDensity = 'comfortable' | 'compact';
 export type OnboardedRole = '' | 'everyday' | 'student' | 'teacher';
@@ -18,10 +28,12 @@ export interface UserPreferences {
   readonly sidebarDensity: SidebarDensity;
   readonly onboardedRole: OnboardedRole;
   readonly easyMode: boolean;
+  readonly lowVisionMode?: boolean;
+  readonly universityLabMode?: boolean;
   readonly documentDirection: DocumentDirectionPref;
 }
 
-export const CURRENT_WHATS_NEW_VERSION = '5.1.0';
+export const CURRENT_WHATS_NEW_VERSION = '5.2.0';
 
 export const DEFAULT_PREFS: UserPreferences = {
   uiMode: 'simple',
@@ -33,6 +45,8 @@ export const DEFAULT_PREFS: UserPreferences = {
   sidebarDensity: 'comfortable',
   onboardedRole: '',
   easyMode: false,
+  lowVisionMode: false,
+  universityLabMode: false,
   documentDirection: 'auto',
 };
 
@@ -71,6 +85,8 @@ export function loadUserPreferences(): UserPreferences {
           ? obj['onboardedRole']
           : '',
       easyMode: obj['easyMode'] === true,
+      lowVisionMode: obj['lowVisionMode'] === true,
+      universityLabMode: false,
       documentDirection:
         obj['documentDirection'] === 'rtl' || obj['documentDirection'] === 'ltr'
           ? obj['documentDirection']
@@ -82,6 +98,8 @@ export function loadUserPreferences(): UserPreferences {
 }
 
 export function saveUserPreferences(prefs: UserPreferences): void {
+  // Suggestion 53 (University Lab Mode): Never persist user customization or history on shared lab PCs!
+  if (prefs.universityLabMode === true || universityLabModeRuntimeActive) return;
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
@@ -140,6 +158,7 @@ export function loadThemePreference(): ThemePreference {
 }
 
 export function saveThemePreference(mode: ThemePreference): void {
+  if (universityLabModeRuntimeActive) return;
   try { window.localStorage.setItem(THEME_MODE_KEY, mode); } catch { /* ignore */ }
 }
 
@@ -152,6 +171,7 @@ export function loadAccentPreset(): AccentPresetId {
 }
 
 export function saveAccentPreset(id: AccentPresetId): void {
+  if (universityLabModeRuntimeActive) return;
   try { window.localStorage.setItem(ACCENT_PRESET_KEY, id); } catch { /* ignore */ }
 }
 

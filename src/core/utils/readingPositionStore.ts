@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from './preferencesStore';
 const READING_POS_KEY = 'pdftoolbox.viewer.lastpage.v1';
 
 type ReadingPosMap = Readonly<Record<string, number>>;
@@ -36,7 +37,7 @@ export function saveReadingPage(fileKey: string, pageNumber: number): void {
     // Keep most recent 40 files
     const entries = Object.entries(all).slice(-40);
     const trimmed: ReadingPosMap = Object.fromEntries(entries);
-    window.localStorage.setItem(READING_POS_KEY, JSON.stringify(trimmed));
+    if (!isUniversityLabModeActive()) window.localStorage.setItem(READING_POS_KEY, JSON.stringify(trimmed));
   } catch {
     // Ignore restricted storage
   }

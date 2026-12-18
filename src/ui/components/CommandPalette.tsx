@@ -114,6 +114,17 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
           </div>
         )}
 
+        {(() => {
+          const subModesCount = items.filter((i) => i.pathHint !== undefined).length;
+          const primaryCount = items.length - subModesCount;
+          return (
+            <div className="field-hint" style={{ margin: '0 0 0.35rem', fontSize: '0.76rem' }}>
+              {isAr
+                ? `يشمل البحث ${String(primaryCount)} أداة رئيسية + ${String(subModesCount)} وضعاً فرعياً (موسومة باسم الأداة الأم).`
+                : `Searching ${String(primaryCount)} primary tools + ${String(subModesCount)} sub-modes (tagged with parent tool).`}
+            </div>
+          );
+        })()}
         <ul className="command-list" role="listbox">
           {filtered.map((item, idx) => (
             <li key={item.id} role="option" aria-selected={idx === activeIndex}>

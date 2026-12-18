@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from './preferencesStore';
 const TOOL_SETTINGS_KEY = 'pdftoolbox.tool.settings.v1';
 
 export interface PersistedToolSettings {
@@ -47,7 +48,7 @@ export function loadPersistedToolSettings(): PersistedToolSettings {
 
 export function savePersistedToolSettings(settings: PersistedToolSettings): void {
   try {
-    window.localStorage.setItem(TOOL_SETTINGS_KEY, JSON.stringify(settings));
+    if (!isUniversityLabModeActive()) window.localStorage.setItem(TOOL_SETTINGS_KEY, JSON.stringify(settings));
   } catch {
     // Ignore restricted storage
   }

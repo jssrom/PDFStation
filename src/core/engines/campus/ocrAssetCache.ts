@@ -2,13 +2,25 @@ import { PdfToolboxDomainError } from '../../errors';
 
 export const OCR_PACK_CACHE_NAME = 'pdftoolbox-ocr-pack-v1';
 
-// Pinned single-origin jsDelivr URLs matching Tesseract.js 5.1.1 & Workbox CacheFirst rule (F22)
+// Pinned single-origin jsDelivr URLs matching Tesseract.js 5.1.1 & Workbox CacheFirst rule (Bugs 01 & 12)
 export const PINNED_OCR_ASSETS = {
   workerUrl: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
   coreJsUrl: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/tesseract-core.wasm.js',
   coreWasmUrl: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/tesseract-core.wasm',
   langBaseUrl: 'https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0',
 } as const;
+
+export interface OcrAssetIntegritySpec {
+  readonly kind: 'js' | 'wasm' | 'gzip';
+  readonly minBytes: number;
+  readonly expectedSha256?: string;
+}
+
+export const PINNED_OCR_INTEGRITY: Readonly<Record<string, OcrAssetIntegritySpec>> = {
+  [PINNED_OCR_ASSETS.workerUrl]: { kind: 'js', minBytes: 5_000 },
+  [PINNED_OCR_ASSETS.coreJsUrl]: { kind: 'js', minBytes: 10_000 },
+  [PINNED_OCR_ASSETS.coreWasmUrl]: { kind: 'wasm', minBytes: 100_000 },
+};
 
 export function parseOcrLanguageCodes(language: string): readonly string[] {
   return Array.from(
@@ -25,6 +37,69 @@ export function getPinnedTrainedDataUrl(langCode: string): string {
   return `${PINNED_OCR_ASSETS.langBaseUrl}/${langCode}.traineddata.gz`;
 }
 
+export async function computeBytesSha256Hex(bytes: Uint8Array): Promise<string> {
+  if (typeof crypto === 'undefined' || typeof crypto.subtle === 'undefined') return '';
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const digest = await crypto.subtle.digest('SHA-256', copy.buffer);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/**
+ * Bug 12: Validates downloaded OCR assets (magic headers, minimum size, optional pinned SHA-256)
+ * so corrupted, HTML-error, or truncated payloads are never cached or activated.
+ */
+export async function validateOcrAssetBytes(
+  url: string,
+  bytes: Uint8Array,
+  spec: OcrAssetIntegritySpec,
+): Promise<void> {
+  if (bytes.byteLength < spec.minBytes) {
+    throw new PdfToolboxDomainError(
+      'OCR_MODELS_NOT_INSTALLED',
+      `OCR asset integrity check failed (too small: ${String(bytes.byteLength)} B): ${url}`,
+    );
+  }
+  if (spec.kind === 'wasm') {
+    const isWasmMagic =
+      bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d;
+    if (!isWasmMagic) {
+      throw new PdfToolboxDomainError(
+        'OCR_MODELS_NOT_INSTALLED',
+        `OCR WASM asset failed magic header verification: ${url}`,
+      );
+    }
+  } else if (spec.kind === 'gzip') {
+    const isGzipMagic = bytes[0] === 0x1f && bytes[1] === 0x8b;
+    if (!isGzipMagic) {
+      throw new PdfToolboxDomainError(
+        'OCR_MODELS_NOT_INSTALLED',
+        `OCR language pack failed gzip header verification: ${url}`,
+      );
+    }
+  } else {
+    const head = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 64)).trimStart();
+    if (head.startsWith('<!DOCTYPE') || head.startsWith('<html') || head.startsWith('<HTML')) {
+      throw new PdfToolboxDomainError(
+        'OCR_MODELS_NOT_INSTALLED',
+        `OCR script asset returned HTML instead of JavaScript: ${url}`,
+      );
+    }
+  }
+
+  if (spec.expectedSha256 !== undefined && spec.expectedSha256.length === 64) {
+    const actual = await computeBytesSha256Hex(bytes);
+    if (actual.length === 64 && actual !== spec.expectedSha256.toLowerCase()) {
+      throw new PdfToolboxDomainError(
+        'OCR_MODELS_NOT_INSTALLED',
+        `OCR asset SHA-256 mismatch for ${url}`,
+      );
+    }
+  }
+}
+
 export interface PreparedOcrWorkerConfig {
   readonly workerOptions: {
     readonly workerPath: string;
@@ -39,32 +114,59 @@ export interface PreparedOcrWorkerConfig {
   readonly revokeBlobUrls: () => void;
 }
 
+export interface OcrCacheReadinessStatus {
+  readonly runtimeReady: boolean;
+  readonly languageReady: boolean;
+  readonly missingLanguages: readonly string[];
+}
+
 /**
- * Checks whether the full OCR runtime (worker + core JS + core WASM + requested traineddata)
- * is already cached locally in Cache API so offline runs succeed without touching the network (F22).
+ * Bug 12: Separates OCR runtime readiness (worker + WASM core) from language-pack readiness.
  */
-export async function isOcrPackInstalledLocally(language: string): Promise<boolean> {
-  if (typeof caches === 'undefined') return false;
+export async function getOcrCacheReadiness(language: string): Promise<OcrCacheReadinessStatus> {
+  const langs = parseOcrLanguageCodes(language);
+  if (typeof caches === 'undefined') {
+    return { runtimeReady: false, languageReady: false, missingLanguages: langs };
+  }
   try {
     const cache = await caches.open(OCR_PACK_CACHE_NAME);
-    const langs = parseOcrLanguageCodes(language);
-    const requiredUrls = [
+    const runtimeUrls = [
       PINNED_OCR_ASSETS.workerUrl,
       PINNED_OCR_ASSETS.coreJsUrl,
       PINNED_OCR_ASSETS.coreWasmUrl,
-      ...langs.map(getPinnedTrainedDataUrl),
     ];
-    for (const url of requiredUrls) {
-      const hit = await cache.match(url);
-      if (hit === undefined) return false;
+    let runtimeReady = true;
+    for (const url of runtimeUrls) {
+      if ((await cache.match(url)) === undefined) {
+        runtimeReady = false;
+        break;
+      }
     }
-    return true;
+    const missingLanguages: string[] = [];
+    for (const code of langs) {
+      if ((await cache.match(getPinnedTrainedDataUrl(code))) === undefined) {
+        missingLanguages.push(code);
+      }
+    }
+    return {
+      runtimeReady,
+      languageReady: missingLanguages.length === 0,
+      missingLanguages,
+    };
   } catch {
-    return false;
+    return { runtimeReady: false, languageReady: false, missingLanguages: langs };
   }
 }
 
-async function fetchAndCacheAsset(cache: Cache, url: string): Promise<{ readonly blob: Blob; readonly bytes: number }> {
+export async function isOcrPackInstalledLocally(language: string): Promise<boolean> {
+  const status = await getOcrCacheReadiness(language);
+  return status.runtimeReady && status.languageReady;
+}
+
+async function fetchAndValidateAsset(
+  url: string,
+  spec: OcrAssetIntegritySpec,
+): Promise<{ readonly response: Response; readonly bytes: Uint8Array }> {
   const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
   if (!resp.ok) {
     throw new PdfToolboxDomainError(
@@ -72,22 +174,33 @@ async function fetchAndCacheAsset(cache: Cache, url: string): Promise<{ readonly
       `Failed to download OCR asset (${String(resp.status)}): ${url}`,
     );
   }
-  const cloned = resp.clone();
-  const blob = await resp.blob();
-  if (blob.size === 0) {
-    throw new PdfToolboxDomainError('OCR_MODELS_NOT_INSTALLED', `Downloaded OCR asset was empty: ${url}`);
-  }
-  await cache.put(url, cloned);
-  return { blob, bytes: blob.size };
+  const ab = await resp.arrayBuffer();
+  const bytes = new Uint8Array(ab);
+  await validateOcrAssetBytes(url, bytes, spec);
+  const contentType =
+    spec.kind === 'wasm'
+      ? 'application/wasm'
+      : spec.kind === 'gzip'
+        ? 'application/gzip'
+        : 'application/javascript; charset=utf-8';
+  const cleanCopy = new Uint8Array(bytes.byteLength);
+  cleanCopy.set(bytes);
+  return {
+    response: new Response(cleanCopy.buffer, {
+      status: 200,
+      headers: { 'Content-Type': contentType },
+    }),
+    bytes,
+  };
 }
 
 /**
- * F22: Atomic local OCR asset loader.
- * 1. If worker + core JS + core WASM + language data are ALREADY cached in `pdftoolbox-ocr-pack-v1`,
- *    loads worker & core from local Blob URLs with ZERO network requests (even if opt-in checkbox is off!).
- * 2. If missing and `allowRemoteModelDownload !== true`, throws `OCR_MODELS_NOT_INSTALLED` cleanly.
- * 3. If missing and `allowRemoteModelDownload === true`, fetches & verifies all pinned assets together
- *    into `pdftoolbox-ocr-pack-v1` so subsequent offline relaunches succeed 100% locally.
+ * Bugs 01 & 12: Atomic local OCR asset loader with real `.js` corePath.
+ * - Never passes a `blob:` URL as `corePath` (Tesseract.js treats any `corePath` not ending
+ *   in `.js` as a directory and appends a subfile path, breaking both OCR paths).
+ * - Keeps the exact pinned `.js` URLs (`workerUrl` & `coreJsUrl`) which are atomically
+ *   pre-cached & verified in `pdftoolbox-ocr-pack-v1` and served offline via Workbox CacheFirst.
+ * - Rolls back staged entries if any download is interrupted or fails integrity validation.
  */
 export async function prepareLocalOcrWorkerOptions(
   language: string,
@@ -99,56 +212,65 @@ export async function prepareLocalOcrWorkerOptions(
 
   if (typeof caches !== 'undefined') {
     const cache = await caches.open(OCR_PACK_CACHE_NAME);
-    const required = [
-      { label: 'worker.min.js', url: PINNED_OCR_ASSETS.workerUrl },
-      { label: 'tesseract-core.wasm.js', url: PINNED_OCR_ASSETS.coreJsUrl },
-      { label: 'tesseract-core.wasm', url: PINNED_OCR_ASSETS.coreWasmUrl },
-      ...langs.map((code) => ({ label: `${code}.traineddata.gz`, url: getPinnedTrainedDataUrl(code) })),
+    const required: { readonly label: string; readonly url: string; readonly spec: OcrAssetIntegritySpec }[] = [
+      { label: 'worker.min.js', url: PINNED_OCR_ASSETS.workerUrl, spec: PINNED_OCR_INTEGRITY[PINNED_OCR_ASSETS.workerUrl] ?? { kind: 'js', minBytes: 5_000 } },
+      { label: 'tesseract-core.wasm.js', url: PINNED_OCR_ASSETS.coreJsUrl, spec: PINNED_OCR_INTEGRITY[PINNED_OCR_ASSETS.coreJsUrl] ?? { kind: 'js', minBytes: 10_000 } },
+      { label: 'tesseract-core.wasm', url: PINNED_OCR_ASSETS.coreWasmUrl, spec: PINNED_OCR_INTEGRITY[PINNED_OCR_ASSETS.coreWasmUrl] ?? { kind: 'wasm', minBytes: 100_000 } },
+      ...langs.map((code) => ({
+        label: `${code}.traineddata.gz`,
+        url: getPinnedTrainedDataUrl(code),
+        spec: { kind: 'gzip' as const, minBytes: 50_000 },
+      })),
     ];
 
-    const blobs = new Map<string, Blob>();
+    const staged: { readonly url: string; readonly response: Response }[] = [];
     for (const item of required) {
       const cached = await cache.match(item.url);
-      if (cached !== undefined) {
-        blobs.set(item.url, await cached.blob());
-      } else if (allowRemoteModelDownload) {
-        const fetched = await fetchAndCacheAsset(cache, item.url);
-        blobs.set(item.url, fetched.blob);
-        downloadedAssets.push(item.label);
-        downloadedBytes += fetched.bytes;
-      } else {
+      if (cached !== undefined) continue;
+      if (!allowRemoteModelDownload) {
         throw new PdfToolboxDomainError(
           'OCR_MODELS_NOT_INSTALLED',
           'Local OCR language pack is not installed yet. Enable the one-time download option while online to cache it for offline use.',
         );
       }
+      const fetched = await fetchAndValidateAsset(item.url, item.spec);
+      staged.push({ url: item.url, response: fetched.response });
+      downloadedAssets.push(item.label);
+      downloadedBytes += fetched.bytes.byteLength;
     }
 
-    const workerBlob = blobs.get(PINNED_OCR_ASSETS.workerUrl);
-    const coreJsBlob = blobs.get(PINNED_OCR_ASSETS.coreJsUrl);
-    if (workerBlob !== undefined && coreJsBlob !== undefined) {
-      const workerBlobUrl = URL.createObjectURL(new Blob([workerBlob], { type: 'application/javascript' }));
-      const coreJsBlobUrl = URL.createObjectURL(new Blob([coreJsBlob], { type: 'application/javascript' }));
-      return {
-        workerOptions: {
-          workerPath: workerBlobUrl,
-          corePath: coreJsBlobUrl,
-          langPath: PINNED_OCR_ASSETS.langBaseUrl,
-          workerBlobURL: false,
-          cacheMethod: downloadedAssets.length > 0 ? 'write' : 'readOnly',
-        },
-        servedFromLocalCache: downloadedAssets.length === 0,
-        downloadedAssets,
-        downloadedBytes,
-        revokeBlobUrls: () => {
-          URL.revokeObjectURL(workerBlobUrl);
-          URL.revokeObjectURL(coreJsBlobUrl);
-        },
-      };
+    if (staged.length > 0) {
+      const committedUrls: string[] = [];
+      try {
+        for (const entry of staged) {
+          await cache.put(entry.url, entry.response);
+          committedUrls.push(entry.url);
+        }
+      } catch (err) {
+        await Promise.all(committedUrls.map((u) => cache.delete(u)));
+        throw new PdfToolboxDomainError(
+          'OCR_MODELS_NOT_INSTALLED',
+          'Interrupted while saving OCR pack to local cache; rolled back cleanly.',
+          err instanceof Error ? err.message : undefined,
+        );
+      }
     }
+
+    return {
+      workerOptions: {
+        workerPath: PINNED_OCR_ASSETS.workerUrl,
+        corePath: PINNED_OCR_ASSETS.coreJsUrl,
+        langPath: PINNED_OCR_ASSETS.langBaseUrl,
+        workerBlobURL: true,
+        cacheMethod: downloadedAssets.length > 0 ? 'write' : 'readOnly',
+      },
+      servedFromLocalCache: downloadedAssets.length === 0,
+      downloadedAssets,
+      downloadedBytes,
+      revokeBlobUrls: () => {},
+    };
   }
 
-  // Fallback when Cache API is unavailable (e.g., restricted environments)
   if (!allowRemoteModelDownload) {
     throw new PdfToolboxDomainError(
       'OCR_MODELS_NOT_INSTALLED',

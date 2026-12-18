@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from './preferencesStore';
 const FEEDBACK_KEY = 'pdftoolbox.local.feedback.v1';
 
 export interface LocalFeedbackRecord {
@@ -28,7 +29,7 @@ export function recordLocalFeedback(toolId: string, worked: boolean): readonly L
   const prev = loadLocalFeedback();
   const next: readonly LocalFeedbackRecord[] = [{ toolId, worked, timestamp: Date.now() }, ...prev].slice(0, 30);
   try {
-    window.localStorage.setItem(FEEDBACK_KEY, JSON.stringify(next));
+    if (!isUniversityLabModeActive()) window.localStorage.setItem(FEEDBACK_KEY, JSON.stringify(next));
   } catch {
     // Ignore storage errors
   }

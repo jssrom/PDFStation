@@ -104,6 +104,7 @@ export type Stage6ToolOperation =
       readonly documentId: DocumentId;
       readonly patternsText: string; // newline-separated terms or /regex/
       readonly caseSensitive: boolean;
+      readonly excludedMatchIndices?: readonly number[];
       readonly dpi: 150 | 200;
       readonly outputFileName: string;
     }

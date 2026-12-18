@@ -368,6 +368,8 @@ export interface ThesisConsistencyReport {
   readonly headingsFound: readonly { readonly chapterNum: number | null; readonly title: string; readonly pageNumber: number }[];
   readonly tocEntriesFound: readonly { readonly title: string; readonly listedPage: number }[];
   readonly bookmarkCount: number;
+  readonly comparableSources: number;
+  readonly status: 'consistent' | 'inconsistent' | 'insufficient-data';
   readonly mismatches: readonly ConsistencyMismatchItem[];
   readonly consistent: boolean;
 }
@@ -457,12 +459,25 @@ export function analyzeThesisConsistency(
     }
   }
 
+  const comparableSources =
+    (headingsFound.length > 0 ? 1 : 0) +
+    (tocEntriesFound.length > 0 ? 1 : 0) +
+    (bookmarks.length > 0 ? 1 : 0);
+  const status: ThesisConsistencyReport['status'] =
+    comparableSources < 2
+      ? 'insufficient-data'
+      : mismatches.length === 0
+        ? 'consistent'
+        : 'inconsistent';
+
   return {
     headingsFound,
     tocEntriesFound,
     bookmarkCount: bookmarks.length,
+    comparableSources,
+    status,
     mismatches,
-    consistent: mismatches.length === 0,
+    consistent: status === 'consistent',
   };
 }
 
@@ -504,16 +519,25 @@ export async function executeThesisConsistencyCheck(
   }
 
   const report = analyzeThesisConsistency(pageTexts, bookmarks);
+  const headerStatus =
+    report.status === 'insufficient-data'
+      ? 'ℹ INSUFFICIENT DATA (fewer than 2 measurable sources)'
+      : report.consistent
+        ? '✓ CONSISTENT'
+        : `⚠ ${String(report.mismatches.length)} MISMATCH(ES)`;
   const mdLines = [
-    `# Thesis Consistency Check — ${report.consistent ? '✓ CONSISTENT' : `⚠ ${String(report.mismatches.length)} MISMATCH(ES)`}`,
+    `# Thesis Consistency Check — ${headerStatus}`,
     `- Visible headings detected: **${String(report.headingsFound.length)}**`,
     `- TOC entries parsed: **${String(report.tocEntriesFound.length)}**`,
     `- PDF Bookmarks checked: **${String(report.bookmarkCount)}**`,
+    `- Comparable sources found: **${String(report.comparableSources)} / 3**`,
     '',
-    '## Mismatched Pairs for Correction',
-    ...(report.mismatches.length > 0
-      ? report.mismatches.map((m) => `- ⚠ **${m.kind} (p.${String(m.pageNumber)}):** ${m.expected} ↔ ${m.actual}`)
-      : ['- ✓ Chapter numbers, TOC entries, and bookmarks are consistent.']),
+    '## Findings',
+    ...(report.status === 'insufficient-data'
+      ? ['- ℹ Not enough headings, TOC entries, or PDF bookmarks could be read to verify consistency. Ensure the PDF has a text layer and bookmarks/TOC before running this audit.']
+      : report.mismatches.length > 0
+        ? report.mismatches.map((m) => `- ⚠ **${m.kind} (p.${String(m.pageNumber)}):** ${m.expected} ↔ ${m.actual}`)
+        : ['- ✓ Chapter numbers, TOC entries, and bookmarks are consistent.']),
   ];
   const txt = mdLines.join('\n');
   const outBytes = new TextEncoder().encode(`\uFEFF${txt}`);

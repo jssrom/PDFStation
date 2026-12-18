@@ -14,7 +14,28 @@ import type {
   SavedBankQuestion,
 } from '@core/types.teacher';
 import { loadQuestionBank, saveQuestionBank } from '@core/utils/questionBankStore';
-import { addBankComment, loadCommentBank, removeBankComment } from '@core/utils/commentBankStore';
+import {
+  addBankComment,
+  addCategorizedSticker,
+  getTopClassErrors,
+  loadCategorizedStickers,
+  loadCommentBank,
+  recordStickerUsage,
+  removeBankComment,
+  resetStickerTallies,
+  STICKER_CATEGORIES,
+  type CategorizedSticker,
+  type StickerSkillCategory,
+} from '@core/utils/commentBankStore';
+import { auditExamFormsBalance } from '@core/utils/examBalanceAudit';
+import { getLocalIsoDate } from '@core/utils/securityUtils';
+import {
+  buildItemLevelModerationLog,
+  evaluateCloCoverageMatrix,
+  exportItemModerationLogCsv,
+  parseCloTargetsText,
+  type ItemModerationDecision,
+} from '@core/utils/universityAcademicUtils';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
@@ -47,6 +68,7 @@ export interface Stage6OptionsState {
   // Teacher 7: Redact by Search
   readonly redactSearchPatterns: string;
   readonly redactCaseSensitive: boolean;
+  readonly redactExcludedIndices: readonly number[];
   readonly redactSearchDpi: 150 | 200;
   // Teacher 8: Per-Page QR
   readonly perPageQrLinks: string;
@@ -150,6 +172,22 @@ export function TeacherToolPanels({
   const [gradePointsMax, setGradePointsMax] = useState(5);
   const [gradeQuickComment, setGradeQuickComment] = useState('');
   const [commentBank, setCommentBank] = useState<readonly string[]>(loadCommentBank);
+  const [stickers, setStickers] = useState<readonly CategorizedSticker[]>(loadCategorizedStickers);
+  const [stickerCategoryFilter, setStickerCategoryFilter] = useState<StickerSkillCategory | 'all'>('all');
+  const [newStickerCategory, setNewStickerCategory] = useState<StickerSkillCategory>('method');
+  const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
+  const [parentFollowUpStudent, setParentFollowUpStudent] = useState('');
+  const [parentFollowUpSubject, setParentFollowUpSubject] = useState('');
+  const [parentFollowUpScore, setParentFollowUpScore] = useState('');
+  const [parentFollowUpSkill, setParentFollowUpSkill] = useState('');
+  const [parentFollowUpHomeStep, setParentFollowUpHomeStep] = useState('');
+  const [parentFollowUpStatus, setParentFollowUpStatus] = useState<string | null>(null);
+  const [cloTargetsInput, setCloTargetsInput] = useState('CLO-1:30, CLO-2:40, CLO-3:30');
+  const [cloMapByQuestionId, setCloMapByQuestionId] = useState<Readonly<Record<string, string>>>({});
+  const [modDecisionsByKey, setModDecisionsByKey] = useState<Readonly<Record<string, ItemModerationDecision>>>({});
+  const [peerReviewAuthorsInput, setPeerReviewAuthorsInput] = useState('');
+  const [peerReviewSummary, setPeerReviewSummary] = useState<string | null>(null);
+  const [peerReviewBusy, setPeerReviewBusy] = useState(false);
   const [anonKeyCsvInput, setAnonKeyCsvInput] = useState('');
   const [anonMarksCsvInput, setAnonMarksCsvInput] = useState('');
   const [restoredMarksPreview, setRestoredMarksPreview] = useState<string | null>(null);
@@ -164,6 +202,9 @@ export function TeacherToolPanels({
   const [newQPrompt, setNewQPrompt] = useState('');
   const [newQAnswer, setNewQAnswer] = useState('');
   const [newQBlockId, setNewQBlockId] = useState('');
+  const [rbsPreviewItems, setRbsPreviewItems] = useState<readonly { readonly pageNumber: number; readonly matchedText: string }[] | null>(null);
+  const [rbsPreviewMeta, setRbsPreviewMeta] = useState<{ readonly totalPages: number; readonly pagesWithTextLayer: number } | null>(null);
+  const [rbsScanning, setRbsScanning] = useState(false);
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
     const f = e.target.files?.[0];
@@ -259,14 +300,68 @@ export function TeacherToolPanels({
                   + {isAr ? 'حفظ في البنك' : 'Save to Bank'}
                 </button>
               </div>
+              <div className="actions-row" style={{ marginBlockStart: '0.35rem' }}>
+                <select className="select-input" style={{ maxInlineSize: '180px' }} value={newStickerCategory} onChange={(e) => { setNewStickerCategory(e.target.value as StickerSkillCategory); }}>
+                  {STICKER_CATEGORIES.map((cat) => (
+                    <option key={cat.id} value={cat.id}>{isAr ? cat.labelAr : cat.labelEn}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  disabled={gradeQuickComment.trim().length === 0}
+                  onClick={() => { setStickers(addCategorizedSticker(stickers, gradeQuickComment, newStickerCategory)); }}
+                >
+                  🏷 {isAr ? 'حفظ كملصق مصنّف بالمهارة' : 'Save Categorized Sticker'}
+                </button>
+              </div>
+              <div className="chips-scroll-row" style={{ marginBlockStart: '0.35rem' }}>
+                <button type="button" className={stickerCategoryFilter === 'all' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setStickerCategoryFilter('all'); }}>{isAr ? 'كل المهارات' : 'All skills'}</button>
+                {STICKER_CATEGORIES.map((cat) => (
+                  <button key={cat.id} type="button" className={stickerCategoryFilter === cat.id ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setStickerCategoryFilter(cat.id); }}>
+                    {isAr ? cat.labelAr : cat.labelEn}
+                  </button>
+                ))}
+              </div>
+              <div className="chips-scroll-row" style={{ marginBlockStart: '0.35rem' }}>
+                {stickers
+                  .filter((st) => stickerCategoryFilter === 'all' || st.skillCategory === stickerCategoryFilter)
+                  .map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className={gradeQuickComment === st.text ? 'chip-pill chip-pill--active' : 'chip-pill'}
+                      onClick={() => { setGradeQuickComment(st.text); setSelectedStickerId(st.id); }}
+                    >
+                      {st.text} {st.usageCount > 0 ? `(${String(st.usageCount)})` : ''}
+                    </button>
+                  ))}
+              </div>
               <div className="chips-scroll-row" style={{ marginBlockStart: '0.35rem' }}>
                 {commentBank.map((c) => (
                   <span key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.15rem' }}>
-                    <button type="button" className={gradeQuickComment === c ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setGradeQuickComment(c); }}>{c}</button>
+                    <button type="button" className={gradeQuickComment === c ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setGradeQuickComment(c); setSelectedStickerId(null); }}>{c}</button>
                     <button type="button" className="icon-btn" aria-label="Remove saved comment" onClick={() => { setCommentBank(removeBankComment(commentBank, c)); }}>×</button>
                   </span>
                 ))}
               </div>
+              {(() => {
+                const topErrors = getTopClassErrors(stickers, 4);
+                if (topErrors.length === 0) return null;
+                return (
+                  <div className="storage-explain-box" style={{ marginBlockStart: '0.4rem' }} role="status">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                      <strong>📊 {isAr ? 'أكثر أخطاء الصف تكراراً:' : 'Most repeated class errors:'}</strong>
+                      <button type="button" className="btn btn--sm" onClick={() => { setStickers(resetStickerTallies(stickers)); }}>{isAr ? 'تصفير العدّاد' : 'Reset tally'}</button>
+                    </div>
+                    <ul style={{ margin: '0.25rem 0 0', paddingInlineStart: '1.1rem' }}>
+                      {topErrors.map((err) => (
+                        <li key={`top-${err.id}`}>{err.text} — <strong>×{String(err.usageCount)}</strong></li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -321,6 +416,9 @@ export function TeacherToolPanels({
               ...(activeGradeTool === 'score' ? { pointsEarned: gradePointsEarned, pointsMax: gradePointsMax } : {}),
             };
             onChange('gradeMarks', [...stage6.gradeMarks, newMark]);
+            if (activeGradeTool === 'comment' && selectedStickerId !== null) {
+              setStickers(recordStickerUsage(stickers, selectedStickerId));
+            }
           }}
         />
 
@@ -454,15 +552,41 @@ export function TeacherToolPanels({
   }
 
   if (activeTool === 'redact-by-search') {
+    const runMatchPreview = async (): Promise<void> => {
+      if (stage6.redactSearchPatterns.trim().length === 0) return;
+      setRbsScanning(true);
+      try {
+        const buf = await loadActivePdfBuffer();
+        if (buf === null) { setRbsPreviewItems([]); setRbsPreviewMeta(null); return; }
+        const { previewRedactBySearchMatches } = await import('@core/engines/teacher/teacherEngine');
+        const scanned = await previewRedactBySearchMatches(buf, stage6.redactSearchPatterns, stage6.redactCaseSensitive);
+        setRbsPreviewItems(scanned.previews.map((p) => ({ pageNumber: p.pageNumber, matchedText: p.matchedText })));
+        setRbsPreviewMeta({ totalPages: scanned.totalPages, pagesWithTextLayer: scanned.pagesWithTextLayer });
+        onChange('redactExcludedIndices', []);
+      } finally {
+        setRbsScanning(false);
+      }
+    };
+    const excludedSet = new Set(stage6.redactExcludedIndices);
     return (
       <div className="tool-panel">
         <label className="field">
           <span>{isAr ? 'الكلمات أو الأنماط المراد طمسها (كلمة أو /regex/ في كل سطر)' : 'Words or /regex/ Patterns to Redact (one per line)'}</span>
-          <textarea className="text-input" rows={5} value={stage6.redactSearchPatterns} onChange={(e) => { onChange('redactSearchPatterns', e.target.value); }} placeholder={'Student Name\n/\\b\\d{6,10}\\b/\nsecret@example.com'} />
+          <textarea
+            className="text-input"
+            rows={4}
+            value={stage6.redactSearchPatterns}
+            onChange={(e) => {
+              onChange('redactSearchPatterns', e.target.value);
+              onChange('redactExcludedIndices', []);
+              setRbsPreviewItems(null);
+            }}
+            placeholder={'Student Name\n/\\b\\d{6,10}\\b/\nsecret@example.com'}
+          />
         </label>
         <div className="form-grid">
           <label className="checkbox-label">
-            <input type="checkbox" checked={stage6.redactCaseSensitive} onChange={(e) => { onChange('redactCaseSensitive', e.target.checked); }} />
+            <input type="checkbox" checked={stage6.redactCaseSensitive} onChange={(e) => { onChange('redactCaseSensitive', e.target.checked); setRbsPreviewItems(null); }} />
             <span>{isAr ? 'مطابقة حالة الأحرف (Case Sensitive)' : 'Case Sensitive'}</span>
           </label>
           <label className="field">
@@ -473,10 +597,62 @@ export function TeacherToolPanels({
             </select>
           </label>
         </div>
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <button
+            type="button"
+            className="btn btn--sm"
+            disabled={activeDocKey === null || stage6.redactSearchPatterns.trim().length === 0 || rbsScanning}
+            onClick={() => { void runMatchPreview(); }}
+          >
+            {rbsScanning
+              ? (isAr ? 'جارٍ فحص المطابقات...' : 'Scanning matches...')
+              : (isAr ? 'معاينة المطابقات قبل الطمس' : 'Preview matches before redacting')}
+          </button>
+        </div>
+        {rbsPreviewItems !== null && (
+          <div className="cost-preview-banner" role="region" aria-label={isAr ? 'معاينة مطابقات الطمس' : 'Redaction match preview'}>
+            <strong>
+              {isAr
+                ? `تم رصد ${String(rbsPreviewItems.length)} مطابقة (سيتم طمس ${String(rbsPreviewItems.length - excludedSet.size)} منها)`
+                : `Found ${String(rbsPreviewItems.length)} match(es) (${String(rbsPreviewItems.length - excludedSet.size)} selected to redact)`}
+            </strong>
+            {rbsPreviewMeta !== null && rbsPreviewMeta.pagesWithTextLayer < rbsPreviewMeta.totalPages && (
+              <p className="field-hint text-warn" style={{ margin: '0.25rem 0 0' }}>
+                ⚠ {isAr
+                  ? `تنبيه: ${String(rbsPreviewMeta.totalPages - rbsPreviewMeta.pagesWithTextLayer)} من ${String(rbsPreviewMeta.totalPages)} صفحة لا تحتوي على طبقة نص (مصوّرة) — شغّل OCR أو استخدم الطمس اليدوي لمراجعتها.`
+                  : `Warning: ${String(rbsPreviewMeta.totalPages - rbsPreviewMeta.pagesWithTextLayer)} of ${String(rbsPreviewMeta.totalPages)} page(s) have no text layer (scanned) — run OCR or manual redaction.`}
+              </p>
+            )}
+            {rbsPreviewItems.length > 0 && (
+              <ul className="doc-list" style={{ marginBlockStart: '0.4rem', maxBlockSize: '180px', overflowY: 'auto' }}>
+                {rbsPreviewItems.slice(0, 40).map((item, idx) => {
+                  const checked = !excludedSet.has(idx);
+                  return (
+                    <li key={`rbs-pv-${String(idx)}`} className="doc-item">
+                      <label className="checkbox-label" style={{ margin: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = new Set(stage6.redactExcludedIndices);
+                            if (e.target.checked) next.delete(idx);
+                            else next.add(idx);
+                            onChange('redactExcludedIndices', Array.from(next));
+                          }}
+                        />
+                        <span><strong>{isAr ? `ص ${String(item.pageNumber)}` : `p.${String(item.pageNumber)}`}</strong>: <bdi>{item.matchedText}</bdi></span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
         <p className="field-hint" style={{ margin: 0 }}>
           {isAr
-            ? 'يطابق النص العربي عبر المقاطع المنقسمة وأشكال العرض والتشكيل والترتيب البصري، ويعرض قائمة المواضع المطموسة بعد التحقق.'
-            : 'Matches Arabic across split PDF runs, Presentation Forms, diacritics, and visual RTL order, then verifies removal.'}
+            ? 'يطابق النص العربي عبر المقاطع المنقسمة وأشكال العرض والتشكيل والترتيب البصري؛ الصفحات المطابقة فقط تُحوَّل لصور مسطّحة لضمان استحالة استرجاع النص.'
+            : 'Matches Arabic across split runs, Presentation Forms, diacritics, and visual RTL order; only matched pages are rasterized.'}
         </p>
       </div>
     );
@@ -559,6 +735,41 @@ export function TeacherToolPanels({
               {isAr ? 'دمج الأسماء الحقيقية' : 'Restore Real Names'}
             </button>
             {restoredMarksPreview !== null && <textarea readOnly className="text-input" rows={4} value={restoredMarksPreview} />}
+          </div>
+        </details>
+
+        <details className="result-more-menu" style={{ marginBlockStart: '0.5rem' }}>
+          <summary>{isAr ? '🔬 إخفاء الهوية للتحكيم العلمي (فحص أسماء المؤلفين بالتعليقات والخصائص + قائمة المراجعة اليدوية)' : '🔬 Double-Blind Peer-Review Anonymization Audit (Comments, Metadata & Unverified Checklist)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <label className="field">
+              <span>{isAr ? 'أسماء المؤلفين أو الانتماءات المطلوب فحصها (سطر لكل اسم)' : 'Author names / affiliations to scan (one per line)'}</span>
+              <textarea className="text-input" rows={3} value={peerReviewAuthorsInput} onChange={(e) => { setPeerReviewAuthorsInput(e.target.value); }} placeholder={'Dr. Ahmed Al-Harthi\nSultan Qaboos University'} />
+            </label>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={activeDocKey === null || peerReviewBusy}
+              onClick={() => {
+                setPeerReviewBusy(true);
+                void loadActivePdfBuffer()
+                  .then(async (buf) => {
+                    if (buf === null) return;
+                    const { auditAndAnonymizeForPeerReview } = await import('@core/engines/student/universityStage3Engine');
+                    const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                    const terms = peerReviewAuthorsInput.split('\n').map((s) => s.trim()).filter((s) => s.length > 0);
+                    const res = await auditAndAnonymizeForPeerReview(buf, terms, 'peer-review-blind.pdf');
+                    const pdfArt = res.artifacts[0];
+                    if (pdfArt !== undefined) {
+                      triggerArtifactDownload(pdfArt);
+                    }
+                    setPeerReviewSummary(res.report.markdownReport);
+                  })
+                  .finally(() => { setPeerReviewBusy(false); });
+              }}
+            >
+              🛡 {peerReviewBusy ? (isAr ? 'جارٍ الفحص والتعقيم...' : 'Auditing & Scrubbing...') : (isAr ? 'فحص وتصدير نسخة التحكيم المجهولة + التقرير' : 'Audit & Export Double-Blind Copy + Checklist')}
+            </button>
+            {peerReviewSummary !== null && <textarea readOnly className="text-input" rows={6} value={peerReviewSummary} />}
           </div>
         </details>
       </div>
@@ -645,6 +856,25 @@ export function TeacherToolPanels({
           <span>{isAr ? 'مفتاح الإجابة (اختياري — مثال: A, C, B, D أو 1:A, 2:C)' : 'Answer Key (optional — e.g. A, C, B, D or 1:A, 2:C)'}</span>
           <textarea className="text-input" dir="ltr" rows={3} value={stage6.omrAnswerKeyText} onChange={(e) => { onChange('omrAnswerKeyText', e.target.value); }} placeholder="A, B, C, D, A, C..." />
         </label>
+        {(stage6.omrReadQuestionCount !== stage6.bubbleQuestionCount || stage6.omrReadChoices !== stage6.bubbleChoices) && (
+          <div className="alert-banner alert-banner--info" role="status">
+            <span>
+              {isAr
+                ? `قالب ورقة الإجابة الحالي مضبوط على ${String(stage6.bubbleQuestionCount)} سؤالاً (${String(stage6.bubbleChoices)} خيارات).`
+                : `Your Bubble Sheet template is currently set to ${String(stage6.bubbleQuestionCount)} questions (${String(stage6.bubbleChoices)} choices).`}
+            </span>
+            <button
+              type="button"
+              className="btn btn--sm"
+              onClick={() => {
+                onChange('omrReadQuestionCount', stage6.bubbleQuestionCount);
+                onChange('omrReadChoices', stage6.bubbleChoices);
+              }}
+            >
+              {isAr ? 'مطابقة مع القالب' : 'Sync with template'}
+            </button>
+          </div>
+        )}
         <p className="field-hint" style={{ margin: 0 }}>
           {isAr
             ? 'تتحقق الأداة من علامات المحاذاة الأربع وبنية القالب قبل القراءة، وتصحّح الإزاحة تلقائياً، وتعزل الإجابات الملتبسة كـ REVIEW دون احتسابها خطأ.'
@@ -685,6 +915,70 @@ export function TeacherToolPanels({
             ? 'تُصدَّر جميع السجلات غير المتطابقة بحالة MISSING_A أو MISSING_B للمراجعة ولا تُحذف بصمت.'
             : 'Unpaired entries missing one marker are kept in the report as MISSING_A / MISSING_B for reconciliation.'}
         </p>
+        {(stage6.modMarkerACsv.trim().length > 0 || stage6.modMarkerBCsv.trim().length > 0) && (() => {
+          const itemLog = buildItemLevelModerationLog(
+            stage6.modMarkerACsv,
+            stage6.modMarkerBCsv,
+            stage6.modTolerancePoints,
+            modDecisionsByKey,
+          );
+          const flagged = itemLog.rows.filter((r) => r.status !== 'agreed');
+          return (
+            <details className="result-more-menu" open={flagged.length > 0}>
+              <summary>
+                {isAr
+                  ? `⚖ سجل التحكيم على مستوى بند التقييم (${String(flagged.length)} اختلاف · تم حسم ${String(itemLog.resolvedCount)})`
+                  : `⚖ Item-Level Arbitration Log (${String(flagged.length)} discrepancy(s) · ${String(itemLog.resolvedCount)} resolved)`}
+              </summary>
+              <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+                {flagged.length === 0 ? (
+                  <p className="field-hint text-safe" style={{ margin: 0 }}>
+                    ✓ {isAr ? 'لا توجد اختلافات تتجاوز هامش الفرق على مستوى بنود التقييم.' : 'No criterion-level discrepancies exceeding tolerance.'}
+                  </p>
+                ) : (
+                  <ul className="doc-list">
+                    {flagged.slice(0, 20).map((row) => {
+                      const dec = modDecisionsByKey[row.key] ?? {
+                        agreedScore: row.scoreA !== null && row.scoreB !== null ? Number(((row.scoreA + row.scoreB) / 2).toFixed(2)) : (row.scoreA ?? row.scoreB ?? 0),
+                        arbitrationReason: '',
+                        approvedDateIso: getLocalIsoDate(),
+                      };
+                      const updateDec = (patch: Partial<ItemModerationDecision>): void => {
+                        setModDecisionsByKey({ ...modDecisionsByKey, [row.key]: { ...dec, ...patch } });
+                      };
+                      return (
+                        <li key={row.key} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
+                          <span style={{ minInlineSize: '140px' }}>
+                            <strong>{row.studentCode}</strong> · {row.criterion} (A:{row.scoreA ?? '—'} / B:{row.scoreB ?? '—'})
+                          </span>
+                          <input type="number" step={0.5} className="text-input" style={{ maxInlineSize: '82px' }} value={dec.agreedScore} onChange={(e) => { updateDec({ agreedScore: Number(e.target.value) || 0 }); }} title={isAr ? 'الدرجة المعتمدة' : 'Agreed Score'} />
+                          <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '140px' }} value={dec.arbitrationReason} onChange={(e) => { updateDec({ arbitrationReason: e.target.value }); }} placeholder={isAr ? 'سبب قرار التحكيم' : 'Arbitration decision reason'} />
+                          <input type="date" className="text-input" style={{ maxInlineSize: '145px' }} value={dec.approvedDateIso} onChange={(e) => { updateDec({ approvedDateIso: e.target.value }); }} />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => {
+                    const csvText = `\uFEFF${exportItemModerationLogCsv(itemLog)}`;
+                    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = 'item-level-moderation-log.csv';
+                    a.click();
+                    window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                  }}
+                >
+                  ⬇ {isAr ? 'تصدير سجل التحكيم المعتمد (CSV)' : 'Export Item-Level Arbitration Log (CSV)'}
+                </button>
+              </div>
+            </details>
+          );
+        })()}
       </div>
     );
   }
@@ -933,6 +1227,26 @@ export function TeacherToolPanels({
           </div>
         </details>
 
+        {stage6.qbSelectedQuestions.length >= 2 && (() => {
+          const formCount = stage6.qbIncludeVersionB ? 2 : 1;
+          const audit = auditExamFormsBalance(
+            Array.from({ length: formCount }, (_, fi) => ({
+              formName: `Form ${String.fromCharCode(65 + fi)}`,
+              questions: stage6.qbSelectedQuestions,
+            })),
+          );
+          const p0 = audit.profiles[0];
+          return p0 !== undefined ? (
+            <div className={audit.balanced ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status">
+              <span>
+                {audit.balanced ? '✓' : '⚠'}{' '}
+                {isAr
+                  ? `فحص توزيع النماذج (${String(formCount)} نموذج): المجموع ${String(p0.totalPoints)} درجة — سهل ${String(p0.pointsByDifficulty.easy)} · متوسط ${String(p0.pointsByDifficulty.medium)} · صعب ${String(p0.pointsByDifficulty.hard)}`
+                  : `Form Balance Audit (${String(formCount)} form(s)): Total ${String(p0.totalPoints)} pts — Easy ${String(p0.pointsByDifficulty.easy)} · Medium ${String(p0.pointsByDifficulty.medium)} · Hard ${String(p0.pointsByDifficulty.hard)}`}
+              </span>
+            </div>
+          ) : null;
+        })()}
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           <span className="meta-chip">{isAr ? `الأسئلة المختارة: ${String(stage6.qbSelectedQuestions.length)} / ${String(bankQuestions.length)}` : `Selected questions: ${String(stage6.qbSelectedQuestions.length)} / ${String(bankQuestions.length)}`}</span>
           <button type="button" className="btn btn--sm" onClick={() => { onChange('qbSelectedQuestions', bankQuestions); }}>{isAr ? 'تحديد كل البنك' : 'Select all'}</button>
@@ -954,6 +1268,60 @@ export function TeacherToolPanels({
             </li>
           ))}
         </ul>
+
+        <details className="result-more-menu">
+          <summary>{isAr ? '🎯 مصفوفة مخرجات التعلم (CLO) ومقارنتها بنسب توصيف المقرر' : '🎯 Course Learning Outcomes (CLO) Coverage Matrix vs. Syllabus Weights'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <label className="field">
+              <span>{isAr ? 'نسب توصيف المقرر (مثال: CLO-1:30, CLO-2:40, CLO-3:30)' : 'Syllabus CLO targets (e.g. CLO-1:30, CLO-2:40, CLO-3:30)'}</span>
+              <input type="text" dir="ltr" className="text-input" value={cloTargetsInput} onChange={(e) => { setCloTargetsInput(e.target.value); }} />
+            </label>
+            {stage6.qbSelectedQuestions.length > 0 && (() => {
+              const targets = parseCloTargetsText(cloTargetsInput);
+              const defaultClo = targets[0]?.cloCode ?? 'CLO-1';
+              const links = stage6.qbSelectedQuestions.map((q) => ({
+                questionId: q.id,
+                cloCode: cloMapByQuestionId[q.id] ?? defaultClo,
+                points: q.points,
+              }));
+              const matrix = evaluateCloCoverageMatrix(links, targets);
+              return (
+                <>
+                  <ul className="doc-list">
+                    {stage6.qbSelectedQuestions.map((q) => (
+                      <li key={`clo-q-${q.id}`} className="doc-item">
+                        <span>{q.promptText.slice(0, 50)} ({String(q.points)} pts)</span>
+                        <select
+                          className="select-input"
+                          style={{ maxInlineSize: '130px' }}
+                          value={cloMapByQuestionId[q.id] ?? defaultClo}
+                          onChange={(e) => { setCloMapByQuestionId({ ...cloMapByQuestionId, [q.id]: e.target.value }); }}
+                        >
+                          {targets.map((t) => (
+                            <option key={t.cloCode} value={t.cloCode}>{t.cloCode}</option>
+                          ))}
+                        </select>
+                      </li>
+                    ))}
+                  </ul>
+                  {matrix.unmeasuredClos.length > 0 && (
+                    <div className="alert-banner alert-banner--warn" role="status">
+                      <span>⚠ {isAr ? `مخرجات تعلم غير مقاسة في هذا الاختبار: ${matrix.unmeasuredClos.join('، ')}` : `Unmeasured CLOs in this exam: ${matrix.unmeasuredClos.join(', ')}`}</span>
+                    </div>
+                  )}
+                  <ul className="doc-list">
+                    {matrix.rows.map((r) => (
+                      <li key={`clo-row-${r.cloCode}`} className="doc-item">
+                        <span><strong>{r.cloCode}</strong> · {isAr ? `الهدف ${String(r.targetPercent)}%` : `Target ${String(r.targetPercent)}%`} · {isAr ? `المقاس ${String(r.measuredPercent)}%` : `Measured ${String(r.measuredPercent)}%`} ({String(r.measuredPoints)} pts)</span>
+                        <span className={r.status === 'aligned' ? 'badge-pill send-badge--ok' : 'badge-pill send-badge--over'}>{r.status}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              );
+            })()}
+          </div>
+        </details>
       </div>
     );
   }
@@ -1072,6 +1440,48 @@ export function TeacherToolPanels({
           <span>{isAr ? 'بيانات الطلاب CSV (الاسم، الرقم، الدرجة، الملاحظة)' : 'Students CSV (Name,ID,Mark,Comment)'}</span>
           <textarea className="text-input" rows={6} value={stage6.reportCardCsv} onChange={(e) => { onChange('reportCardCsv', e.target.value); }} placeholder={'Name,ID,Mark,Comment\nAhmed,101,94% (A),Excellent participation\nFatima,102,86% (B+),Strong analytical skills'} />
         </label>
+        <details className="result-more-menu">
+          <summary>{isAr ? '👪 ورقة متابعة فردية لولي الأمر (طالب واحد فقط — دون ترتيب الزملاء)' : '👪 Single-Student Parent Follow-Up Sheet (Excludes Peer Rankings)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'اسم الطالب' : 'Student name'}</span><input type="text" className="text-input" value={parentFollowUpStudent} onChange={(e) => { setParentFollowUpStudent(e.target.value); }} /></label>
+              <label className="field"><span>{isAr ? 'المادة' : 'Subject'}</span><input type="text" className="text-input" value={parentFollowUpSubject} onChange={(e) => { setParentFollowUpSubject(e.target.value); }} /></label>
+              <label className="field"><span>{isAr ? 'النتيجة / التقدير' : 'Score / level'}</span><input type="text" className="text-input" value={parentFollowUpScore} onChange={(e) => { setParentFollowUpScore(e.target.value); }} placeholder="18 / 20" /></label>
+            </div>
+            <label className="field"><span>{isAr ? 'مثال على مهارة متقنة أو تحتاج دعم' : 'Skill example'}</span><input type="text" className="text-input" value={parentFollowUpSkill} onChange={(e) => { setParentFollowUpSkill(e.target.value); }} placeholder={isAr ? 'حل المسائل اللفظية بخطوتين' : 'Solving two-step word problems'} /></label>
+            <label className="field"><span>{isAr ? 'خطوة تدريب منزلية مقترحة' : 'Home practice step'}</span><input type="text" className="text-input" value={parentFollowUpHomeStep} onChange={(e) => { setParentFollowUpHomeStep(e.target.value); }} placeholder={isAr ? 'حل 3 تمارين مشابهة يومياً لمدة 10 دقائق' : 'Practice 3 similar problems daily for 10 min'} /></label>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={parentFollowUpStudent.trim().length === 0}
+              onClick={() => {
+                void (async () => {
+                  const { executeParentFollowUpSheet } = await import('@core/engines/teacher/teacherStage2Engine');
+                  const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                  const out = await executeParentFollowUpSheet({
+                    schoolName: stage6.reportCardSchool,
+                    studentName: parentFollowUpStudent,
+                    studentId: '',
+                    subject: parentFollowUpSubject,
+                    scoreLabel: parentFollowUpScore,
+                    skillExamples: parentFollowUpSkill.trim().length > 0 ? [parentFollowUpSkill.trim()] : [],
+                    homePracticeStep: parentFollowUpHomeStep,
+                    teacherNote: stage6.reportCardIntro,
+                    language: stage6.reportCardLang,
+                  });
+                  const pdfArt = out.artifacts[0];
+                  if (pdfArt !== undefined) {
+                    triggerArtifactDownload(pdfArt);
+                    setParentFollowUpStatus(isAr ? `✓ تم تنزيل ورقة متابعة ${parentFollowUpStudent} (بيانات طالب واحد فقط دون ترتيب الزملاء).` : `✓ Downloaded individual sheet for ${parentFollowUpStudent} (peer rankings excluded).`);
+                  }
+                })();
+              }}
+            >
+              ⬇ {isAr ? 'تصدير ورقة متابعة ولي الأمر (PDF)' : 'Export Single-Student Follow-Up PDF'}
+            </button>
+            {parentFollowUpStatus !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{parentFollowUpStatus}</p>}
+          </div>
+        </details>
       </div>
     );
   }

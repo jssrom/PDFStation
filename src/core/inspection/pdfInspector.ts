@@ -1,4 +1,4 @@
-import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
 import { extractRootOutlines } from '../engines/structural/outlineBuilder';
 import { getVisualPageGeometry } from '../utils/pageGeometry';
 import type {
@@ -133,8 +133,10 @@ export async function inspectPdfBuffer(
   let isEncrypted = hasEncryptDict;
   let isCorrupted = false;
   let hasFormFields = false;
+  let estimatedHasTextLayer = true;
   let metadata: PdfMetadata = createEmptyMetadata();
   let existingBookmarks: readonly { readonly title: string; readonly pageNumber: number }[] = [];
+  const attachmentNames: string[] = [];
 
   try {
     const pdfDoc = await PDFDocument.load(bytes, {
@@ -212,6 +214,45 @@ export async function inspectPdfBuffer(
       }
     }
 
+    const namesDict = pdfDoc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
+    const efTree = namesDict?.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
+    const collectNameTreeNames = (node: PDFDict | undefined, depth = 0): void => {
+      if (node === undefined || depth > 8) return;
+      const namesArr = node.lookupMaybe(PDFName.of('Names'), PDFArray);
+      if (namesArr !== undefined) {
+        for (let ni = 0; ni < namesArr.size(); ni += 2) {
+          const k = namesArr.get(ni);
+          const nm = k instanceof PDFString || k instanceof PDFHexString ? k.decodeText().trim() : `attachment-${String(attachmentNames.length + 1)}`;
+          if (nm.length > 0) attachmentNames.push(nm);
+        }
+      }
+      const kidsArr = node.lookupMaybe(PDFName.of('Kids'), PDFArray);
+      if (kidsArr !== undefined) {
+        for (let ki = 0; ki < kidsArr.size(); ki += 1) {
+          collectNameTreeNames(kidsArr.lookupMaybe(ki, PDFDict), depth + 1);
+        }
+      }
+    };
+    collectNameTreeNames(efTree);
+    let anyPageHasFonts = false;
+    for (const pg of parsedPages) {
+      const resDict = pg.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
+      const fontDict = resDict?.lookupMaybe(PDFName.of('Font'), PDFDict);
+      if (fontDict !== undefined && fontDict.entries().length > 0) anyPageHasFonts = true;
+      const annots = pg.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+      if (annots === undefined) continue;
+      for (let ai = 0; ai < annots.size(); ai += 1) {
+        const aDict = annots.lookupMaybe(ai, PDFDict);
+        if (aDict?.get(PDFName.of('Subtype')) === PDFName.of('FileAttachment')) {
+          const tObj = aDict.get(PDFName.of('T'));
+          const nm = tObj instanceof PDFString || tObj instanceof PDFHexString ? tObj.decodeText().trim() : `annotation-file-${String(attachmentNames.length + 1)}`;
+          attachmentNames.push(nm);
+        }
+      }
+    }
+
+    if (parsedPages.length > 0) estimatedHasTextLayer = anyPageHasFonts;
+
     try {
       hasFormFields = pdfDoc.getForm().getFields().length > 0;
     } catch {
@@ -268,6 +309,8 @@ export async function inspectPdfBuffer(
     ...(confirmedScriptObjects.length > 0 ? { confirmedScriptObjects: confirmedScriptObjects.slice(0, 12) } : {}),
     ...(unverifiedScriptByteTokens.length > 0 ? { unverifiedScriptByteTokens } : {}),
     hasFormFields,
+    estimatedHasTextLayer,
+    ...(attachmentNames.length > 0 ? { attachmentCount: attachmentNames.length, attachmentNames: attachmentNames.slice(0, 20) } : { attachmentCount: 0 }),
     ...(firstPageGeometryMm !== undefined ? { firstPageGeometryMm } : {}),
     metadata,
     warnings,

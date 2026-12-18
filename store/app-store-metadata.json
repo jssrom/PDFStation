@@ -1,15 +1,27 @@
 {
-  "version": "5.1.0",
+  "version": "5.2.0",
   "bundleId": "org.pdfstation.app",
   "primaryCategory": "Productivity",
   "secondaryCategory": "Education",
   "privacyHeadline": "Data Not Collected — 100% On-Device PDF Processing",
+  "privacyAudit": {
+    "documentProcessingNetworkRequests": 0,
+    "ocrModelDownloadSeparateFromDocs": true,
+    "ocrDownloadOrigin": "https://cdn.jsdelivr.net",
+    "ocrOptInRequired": true,
+    "dataSafetyReconciliationDate": "2026-12-19"
+  },
   "screenshots": {
     "iphone69": {
       "resolution": "1320x2868",
       "locales": ["ar-SA", "en-US"],
       "firstSlideMessageEn": "Zero Uploads. Every PDF stays on your iPhone.",
-      "firstSlideMessageAr": "دون رفع أي ملف. كل ملفاتك تبقى داخل جهازك 100%."
+      "firstSlideMessageAr": "دون رفع أي ملف. كل ملفاتك تبقى داخل جهازك 100%.",
+      "arabicThreeStepStory": [
+        "1. دمج معاملة عربية من ملفين محلياً بدون إنترنت",
+        "2. توقيع النموذج باليد وإضافة التاريخ",
+        "3. إعادة النسخة الجاهزة مباشرة إلى تطبيق الملفات"
+      ]
     },
     "ipad13": {
       "resolution": "2064x2752",
@@ -17,7 +29,8 @@
     },
     "androidTabletAndChromebook": {
       "resolution": "1920x1200",
-      "focus": "Desktop-grade sidebar, Multi-doc Course Pack & Prepress Studio"
+      "focus": "Desktop-grade sidebar, SAF offline document picker, Multi-doc Course Pack & Prepress Studio",
+      "lowRamAppSwitchTestRequired": true
     }
   },
   "locales": {

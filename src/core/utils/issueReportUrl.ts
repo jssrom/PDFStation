@@ -1,4 +1,5 @@
 import { summarizeFeedbackForTool } from './feedbackStore';
+import { formatApproxSizeBucket } from './uxStage5Utils';
 
 export interface PrivateProblemReportContext {
   readonly appVersion: string;
@@ -6,6 +7,8 @@ export interface PrivateProblemReportContext {
   readonly locale: 'ar' | 'en';
   readonly errorCode?: string;
   readonly errorSummary?: string;
+  readonly failureStage?: string;
+  readonly approxFileBytes?: number;
   readonly includeDiagnostics?: boolean;
   readonly includeLocalFeedback?: boolean;
 }
@@ -72,6 +75,8 @@ export function buildPrivateProblemReportDraft(ctx: PrivateProblemReportContext)
     `- **Active Tool:** \`${ctx.toolId}\``,
     `- **UI Locale:** ${ctx.locale}`,
     `- **Error Code:** \`${safeCode}\``,
+    ...(ctx.failureStage !== undefined && ctx.failureStage.trim().length > 0 ? [`- **Failure Stage:** \`${sanitizeDiagnosticText(ctx.failureStage)}\``] : []),
+    ...(ctx.approxFileBytes !== undefined && ctx.approxFileBytes > 0 ? [`- **Approx. File Size Bucket:** ${formatApproxSizeBucket(ctx.approxFileBytes)}`] : []),
     ...(browserInfo !== null ? [`- **Browser (opted in):** ${browserInfo}`] : []),
     ...(scrubbedDetail !== null ? [`- **Scrubbed Summary (opted in):** ${scrubbedDetail}`] : []),
     ...(feedbackNote !== null ? [`- **Local Tool Rating Summary (opted in):** ${feedbackNote}`] : []),

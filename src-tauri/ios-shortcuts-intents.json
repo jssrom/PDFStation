@@ -1,11 +1,18 @@
 {
   "schema": "apple-app-intents-v1",
-  "appBundleId": "org.pdftoolbox.wasm.studio",
-  "version": "5.1.0",
+  "appBundleId": "org.pdfstation.app",
+  "version": "5.2.0",
+  "guideline42NativeValue": {
+    "shareSheetTwoFileMerge": true,
+    "workflowSummaryEn": "Select 2 PDFs in Apple Files -> Share -> PDF Station -> Merge locally -> Return merged copy directly to Files.",
+    "workflowSummaryAr": "اختر ملفَي PDF في تطبيق الملفات -> مشاركة -> محطة PDF -> دمج محلياً -> إعادة النسخة المدمجة مباشرة إلى الملفات.",
+    "worksFullyOffline": true
+  },
   "filesAppExtension": {
     "displayNameEn": "Quick PDF Station Action",
     "displayNameAr": "إجراء سريع عبر محطة PDF",
     "supportedUTIs": ["com.adobe.pdf", "public.jpeg", "public.png"],
+    "supportsMultipleSelection": true,
     "returnsCopyToSourceFolder": true
   },
   "shortcutsActions": [
@@ -15,6 +22,7 @@
       "titleAr": "دمج ملفات PDF محلياً",
       "inputs": ["files: [PDFDocument]"],
       "outputs": ["mergedPdf: PDFDocument"],
+      "chainsToNextShortcutStep": true,
       "structuredErrors": ["EMPTY_INPUT", "ENCRYPTED_FILE"]
     },
     {
@@ -23,6 +31,7 @@
       "titleAr": "ضغط PDF تحت حجم محدد (MB)",
       "inputs": ["file: PDFDocument", "maxSizeMb: Number (default 2)"],
       "outputs": ["compressedPdf: PDFDocument"],
+      "chainsToNextShortcutStep": true,
       "structuredErrors": ["TARGET_UNREACHABLE", "ENCRYPTED_FILE"]
     },
     {
@@ -31,6 +40,7 @@
       "titleAr": "تجهيز ملخص عدة شرائح في صفحة",
       "inputs": ["file: PDFDocument", "slidesPerPage: 2 | 4 | 6", "noteLines: Boolean"],
       "outputs": ["handoutPdf: PDFDocument"],
+      "chainsToNextShortcutStep": true,
       "structuredErrors": ["EMPTY_INPUT"]
     }
   ]

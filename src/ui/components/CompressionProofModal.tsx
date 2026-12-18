@@ -59,6 +59,7 @@ export function CompressionProofModal({
   const [webCand, setWebCand] = useState<CandidateSample | null>(null);
   const [balCand, setBalCand] = useState<CandidateSample | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [zoomMode, setZoomMode] = useState<'full' | 'crop-2x' | 'crop-3x'>('crop-2x');
 
   useEffect(() => {
     if (!open) return;
@@ -95,9 +96,14 @@ export function CompressionProofModal({
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={isAr ? 'مقارنة إعدادين للضغط' : 'Compare two compression candidates'} onClick={onClose}>
       <div ref={cardRef} className="modal-card modal-card--wide" onClick={(e) => { e.stopPropagation(); }}>
         <header className="modal-header">
-          <strong>⚖ {isAr ? 'مقارنة سريعة للصفحة 1: الوضوح مقابل الحجم' : 'Fast Page 1 Proof: Clarity vs Size'}</strong>
+          <strong>⚖ {isAr ? 'مقارنة قرار الضغط: أوضح عينة نصية بالتكبير نفسه' : 'Compression Decision Proof: Same-Zoom Text Comparison'}</strong>
           <button type="button" className="icon-btn" onClick={onClose} aria-label={isAr ? 'إغلاق' : 'Close'}>×</button>
         </header>
+        <div className="actions-row" style={{ marginBlock: '0 0.65rem' }}>
+          <button type="button" className={zoomMode === 'full' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setZoomMode('full'); }}>{isAr ? 'الصفحة كاملة (1×)' : 'Full page (1×)'}</button>
+          <button type="button" className={zoomMode === 'crop-2x' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setZoomMode('crop-2x'); }}>{isAr ? 'تركيز منطقة النص (2×)' : 'Text crop zoom (2×)'}</button>
+          <button type="button" className={zoomMode === 'crop-3x' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setZoomMode('crop-3x'); }}>{isAr ? 'فحص دقيق للحروف (3×)' : 'Detail glyph zoom (3×)'}</button>
+        </div>
 
         {error !== null ? (
           <div className="alert-banner alert-banner--danger" role="alert">{error}</div>
@@ -110,7 +116,9 @@ export function CompressionProofModal({
                 <strong>{isAr ? 'أصغر حجم (Web 96 DPI)' : 'Smallest (Web 96 DPI)'}</strong>
                 <span className="badge-pill">{fmtEstTotal(webCand.pageBytes)}</span>
               </div>
-              <img src={webCand.dataUrl} alt="Web 96 DPI sample" style={{ width: '100%', marginBlock: '0.5rem', borderRadius: '4px', border: '1px solid var(--border-subtle)' }} />
+              <div style={{ overflow: 'hidden', maxBlockSize: zoomMode === 'full' ? 'none' : '240px', marginBlock: '0.5rem', borderRadius: '4px', border: '1px solid var(--border-subtle)' }}>
+                <img src={webCand.dataUrl} alt="Web 96 DPI sample" style={{ width: '100%', display: 'block', transformOrigin: '50% 30%', transform: zoomMode === 'crop-3x' ? 'scale(3)' : zoomMode === 'crop-2x' ? 'scale(2)' : 'none' }} />
+              </div>
               <button type="button" className="btn btn--primary btn--sm" onClick={() => { onChoosePreset('web'); onClose(); }}>
                 {isAr ? 'اختيار وضع Web (أصغر حجم)' : 'Choose Web (Smallest)'}
               </button>
@@ -120,7 +128,9 @@ export function CompressionProofModal({
                 <strong>{isAr ? 'متوازن (Balanced 150 DPI)' : 'Balanced (150 DPI)'}</strong>
                 <span className="badge-pill">{fmtEstTotal(balCand.pageBytes)}</span>
               </div>
-              <img src={balCand.dataUrl} alt="Balanced 150 DPI sample" style={{ width: '100%', marginBlock: '0.5rem', borderRadius: '4px', border: '1px solid var(--border-subtle)' }} />
+              <div style={{ overflow: 'hidden', maxBlockSize: zoomMode === 'full' ? 'none' : '240px', marginBlock: '0.5rem', borderRadius: '4px', border: '1px solid var(--border-subtle)' }}>
+                <img src={balCand.dataUrl} alt="Balanced 150 DPI sample" style={{ width: '100%', display: 'block', transformOrigin: '50% 30%', transform: zoomMode === 'crop-3x' ? 'scale(3)' : zoomMode === 'crop-2x' ? 'scale(2)' : 'none' }} />
+              </div>
               <button type="button" className="btn btn--primary btn--sm" onClick={() => { onChoosePreset('balanced'); onClose(); }}>
                 {isAr ? 'اختيار وضع Balanced (أوضح نص)' : 'Choose Balanced (Crisper text)'}
               </button>

@@ -1,40 +1,32 @@
-# App Store (iOS / iPadOS) & Google Play (Android / Chromebook) Release Guide — v5.0.0
+# App Store (iOS / iPadOS) & Google Play (Android / Chromebook) Release Guide — v5.2.0
 
-## 1. Apple App Store (Tauri 2 iOS & iPadOS — Items 52–59)
+## 1. Apple App Store (Tauri 2 iOS & iPadOS — Readiness 57–60)
 
-1. **Unified Codebase & Files App Action Extension (`52`):**
-   - Initialize iOS from `src-tauri/`: `npx tauri ios init`.
-   - Merge `src-tauri/Info.ios.plist` for native **Open in PDF Station** (`com.adobe.pdf`), Camera scanning, and AES-256 export compliance.
-   - Implement the Files App Action Extension defined in `src-tauri/ios-shortcuts-intents.json` so users can invoke Merge / Compress / Make Handout directly from Apple Files and return a copy to the chosen folder.
-2. **Apple Pencil & iPad Multi-Window / Split View (`53`, `55`):**
-   - `SignaturePad` supports pressure-sensitive `pointerType === 'pen'` strokes with a dedicated **Palm Rejection** toggle alongside an accessible non-stylus path.
-   - Responsive iPad Split View CSS (`768px–1180px`) preserves undo history across window resizing and supports drag-and-drop between Files and PDF Station.
-3. **Siri Shortcuts / App Intents (`54`):**
-   - Expose the 3 local intents specified in `src-tauri/ios-shortcuts-intents.json` (`MergePdfsIntent`, `CompressToTargetSizeIntent`, `MakeHandoutIntent`) returning files and structured error codes for chained automations.
-4. **Accessibility Verification Before Claims (`56`):**
-   - Run the complete upload → sign/compress → export flow with **VoiceOver**, **Dynamic Type**, and **Switch Control** on a real iOS device before ticking accessibility badges in App Store Connect.
-5. **Accurate Privacy Submission & Encryption (`57`):**
-   - Link `PRIVACY.md` and select **Data Not Collected**; explicitly note the optional one-time OCR language pack download and private GitHub support link in Review Notes.
-   - `ITSAppUsesNonExemptEncryption = true` honestly discloses local MuPDF AES-256 encryption (French declaration applies only if distributing in France).
-6. **Memory Cap, Localized Product Pages & Reproducible Reviewer Path (`58`, `59`):**
-   - `getDeviceCapabilities()` caps iPhone Safari rasterization at `150 DPI` (`maxRenderDpi = 150`, 1 worker, 24-tile LRU cache).
-   - Use `store/app-store-metadata.json` for Arabic (`ar-SA`) and English (`en-US`) screenshots (`1320×2868` iPhone, `2064×2752` iPad) and Product Page Optimization experiments.
-   - Direct Apple reviewers to the built-in **Try Tool-Matched Sample PDF** button (`samplePdfGenerator.ts`) for instant zero-setup offline testing.
+1. **Native Share Sheet 2-File Merge & Guideline 4.2 Value (`57`):**
+   - Initialize iOS from `src-tauri/`: `npx tauri ios init`, merging `src-tauri/Info.ios.plist` (`com.adobe.pdf`, Camera scanning, `ITSAppUsesNonExemptEncryption = true`).
+   - Implement the Files App Action Extension (`src-tauri/ios-shortcuts-intents.json`) so users select **2 PDFs in Apple Files → Share → PDF Station → Merge locally → Return merged copy to Files**.
+   - Document this end-to-end native Files integration in App Store Review Notes to satisfy **Guideline 4.2 (Minimum Functionality)** beyond a web wrapper.
+2. **Testable Siri Shortcuts / App Intents (`58`):**
+   - Implement `CompressToTargetSizeIntent` and `MergePdfsIntent` (`src-tauri/ios-shortcuts-intents.json`) so a Shortcuts automation compresses a PDF to a user-specified MB cap and passes the resulting file directly to the next shortcut step.
+3. **Privacy Nutrition Label & Traffic Reconciliation (`59`):**
+   - Reconcile App Store Connect **Data Not Collected** against observed network traffic across the release build and all third-party libraries (`0` requests during document processing).
+   - Explicitly document optional one-time OCR model downloads (`cdn.jsdelivr.net`, user opt-in only) separately from zero-upload PDF processing.
+4. **Arabic Product Page Screenshots & Crop Verification (`60`):**
+   - Capture real-device Arabic screenshots (`1320×2868` iPhone, `2064×2752` iPad) showing the 3-step story: **(1) Merge Arabic packet → (2) Sign locally → (3) Return to Files**.
+   - Review safe-area cropping and RTL alignment on both iPhone and iPad before publishing.
 
 ---
 
-## 2. Google Play Store (Trusted Web Activity API 36 & Tauri 2 Android — Items 60–67)
+## 2. Google Play Store (Trusted Web Activity API 36 & Tauri 2 Android — Readiness 61–64)
 
-1. **Storage Access Framework & Multi-File Share Staging (`60`, `61`):**
-   - Use Android's **Storage Access Framework (SAF)** via `src-tauri/AndroidManifest.intent.xml` (`ACTION_VIEW`, `ACTION_SEND`, `ACTION_SEND_MULTIPLE`) without requesting broad `MANAGE_EXTERNAL_STORAGE`.
-   - Stage shared PDFs and ordered images locally, show their intended order, and let users cancel cleanly.
-2. **Process Recreation & Lower-Memory Profiling (`62`, `63`):**
-   - Checkpoint multi-file batch jobs at completed-file boundaries and profile a 100-page scan on a 4 GB RAM device; `getDeviceCapabilities()` automatically limits mobile workers to 1 and caps DPI.
-3. **Target API 36 & 16 KB Native Library Validation (`64`):**
-   - `twa/twa-manifest.json` targets **Android 16 (`targetSdkVersion: 36`, `compileSdkVersion: 36`)**.
-   - Run `./scripts/verify-android-16kb.sh path/to/app-release.aab` before uploading to verify 16 KB ELF alignment across all packaged `.so` libraries.
-4. **Digital Asset Links (`assetlinks.json`):**
-   - Replace `REPLACE_WITH_GOOGLE_PLAY_APP_SIGNING_SHA256_FINGERPRINT` in `public/.well-known/assetlinks.json` and mirror it at the root domain `https://jssrom.github.io/.well-known/assetlinks.json`.
-5. **Data Safety, Pre-Launch Reports & Localized Store Experiments (`65`, `66`, `67`):**
-   - Reconcile Data Safety ("No data collected / No data shared") against observed traffic (0 requests by default; optional one-time OCR pack only on opt-in).
-   - Use Google Play's **12-tester / 14-day closed test** and **Pre-launch report** with built-in sample fixtures, testing crash/layout reports on an Arabic-configured Android phone and running separate Arabic vs. English store listing experiments.
+1. **Trusted Digital Asset Links & Signed Launcher Shortcuts (`61`):**
+   - Verify `public/.well-known/assetlinks.json` (and root `https://jssrom.github.io/.well-known/assetlinks.json`) matches the **Google Play App Signing SHA-256 fingerprint**, package `org.pdfstation.app`, and host `jssrom.github.io`.
+   - Test both signed launcher shortcuts (`/PDFStation/?tool=compress`, `/PDFStation/?tool=merge`) from a signed AAB/APK build.
+2. **System Document Picker (SAF) Without Broad Storage Access (`62`):**
+   - Use Android's **Storage Access Framework** (`ACTION_OPEN_DOCUMENT`, `ACTION_SEND`, `ACTION_SEND_MULTIPLE` via `src-tauri/AndroidManifest.intent.xml`) for single and multi-file selection without `MANAGE_EXTERNAL_STORAGE`.
+   - Test reading a PDF from a cloud document provider when offline to verify clean user-facing error handling.
+3. **Google Play Data Safety Audit Log (`63`):**
+   - Re-audit Google Play **Data Safety** after any dependency change or diagnostic feature update (`store/app-store-metadata.json` → `privacyAudit`), maintaining a written log distinguishing optional OCR language-pack downloads from zero user-data transfer.
+4. **Low-RAM Phone, Tablet & Chromebook Testing Matrix (`64`):**
+   - Run the release candidate on a **low-RAM Android phone (≤ 4 GB)**, an **Android tablet**, and a **Chromebook**; verify multi-file merge completes cleanly after backgrounding and switching between apps.
+   - Target **Android 16 (`targetSdkVersion: 36`)** in `twa/twa-manifest.json` and run `./scripts/verify-android-16kb.sh app-release.aab` to confirm 16 KB ELF page alignment.

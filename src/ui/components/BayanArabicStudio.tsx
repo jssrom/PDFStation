@@ -216,6 +216,7 @@ function formatMathUnicode(expr: string): string {
 function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: string): boolean {
   const win = window.open('', '_blank', 'width=960,height=1100');
   if (win === null) return false;
+  win.opener = null;
 
   const doc = win.document;
   doc.documentElement.lang = 'ar';

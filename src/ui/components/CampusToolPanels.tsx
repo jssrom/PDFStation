@@ -17,7 +17,8 @@ import type {
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { CameraScannerPanel } from './CameraScannerPanel';
-import { isOcrPackInstalledLocally } from '@core/engines/campus/ocrAssetCache';
+import { getOcrCacheReadiness, type OcrCacheReadinessStatus } from '@core/engines/campus/ocrAssetCache';
+import { calculatePrintBudgetComparison } from '@core/engines/student/studentStage2Engine';
 import { dryRunPipelineSteps } from '@core/utils/uxIntelligence';
 import { GlossaryTerm } from './GlossaryTerm';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
@@ -46,6 +47,7 @@ export interface CampusOptionsState {
   readonly normalizeMarginMm: number;
   readonly targetSizeMb: number;
   readonly targetStripMetadata: boolean;
+  readonly targetIncludeArchiveCopy: boolean;
   readonly coverDirection: 'rtl' | 'ltr';
   readonly coverUniversity: string;
   readonly coverDepartment: string;
@@ -88,6 +90,7 @@ export interface CampusOptionsState {
   readonly stripWhiteout: boolean;
   readonly shareWatermarkText: string;
   readonly shareOwnerPassword: string;
+  readonly shareStripAttachments: boolean;
   readonly pipelineSteps: readonly PipelineStepKind[];
   readonly pipelineSaveName: string;
 }
@@ -113,6 +116,9 @@ export interface CampusToolPanelsProps {
   readonly onLoadPipeline: (pipeline: SavedPipeline) => void;
   readonly onDeletePipeline: (id: string) => void;
   readonly totalDocsCount: number;
+  readonly activeDocAttachmentCount?: number;
+  readonly activeDocAttachmentNames?: readonly string[];
+  readonly activeDocPageCount?: number;
 }
 
 const ALL_PIPELINE_STEPS: readonly { readonly id: PipelineStepKind; readonly ar: string; readonly en: string }[] = [
@@ -147,18 +153,24 @@ export function CampusToolPanels({
   onLoadPipeline,
   onDeletePipeline,
   totalDocsCount,
+  activeDocAttachmentCount = 0,
+  activeDocAttachmentNames = [],
+  activeDocPageCount = 0,
 }: CampusToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [opaqueRedactionPreview, setOpaqueRedactionPreview] = useState(false);
-  const [ocrCachedLocally, setOcrCachedLocally] = useState(false);
+  const [ocrReadiness, setOcrReadiness] = useState<OcrCacheReadinessStatus | null>(null);
+  const [printPricePerSheet, setPrintPricePerSheet] = useState(0.05);
+  const [printBudgetLimit, setPrintBudgetLimit] = useState(1.0);
+  const [printDoubleSided, setPrintDoubleSided] = useState(true);
 
   useEffect(() => {
     if (activeTool !== 'offline-ocr') return;
     let active = true;
     const isActive = (): boolean => active;
-    void isOcrPackInstalledLocally(campus.ocrLanguage).then((installed) => {
-      if (isActive()) setOcrCachedLocally(installed);
+    void getOcrCacheReadiness(campus.ocrLanguage).then((status) => {
+      if (isActive()) setOcrReadiness(status);
     });
     return () => { active = false; };
   }, [activeTool, campus.ocrLanguage]);
@@ -211,6 +223,61 @@ export function CampusToolPanels({
           <span>{isAr ? 'قص شريط العنوان المتكرر أعلى الشريحة' : 'Trim Repeated Top Title Bar'} ({campus.nupTrimHeaderPercent}%)</span>
           <input type="range" min={0} max={20} step={2} value={campus.nupTrimHeaderPercent} onChange={(e) => { onChange('nupTrimHeaderPercent', Number(e.target.value)); }} />
         </label>
+        <details className="result-more-menu">
+          <summary>{isAr ? '💰 حاسبة رصيد الطباعة ومعاينة أصغر خط (2 / 4 / 6 شرائح)' : '💰 Print Budget Calculator & Smallest-Font Preview (2 / 4 / 6-up)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field">
+                <span>{isAr ? 'سعر الورقة الواحدة' : 'Price per sheet'}</span>
+                <input type="number" min={0} step={0.01} className="text-input" value={printPricePerSheet} onChange={(e) => { setPrintPricePerSheet(Math.max(0, Number(e.target.value) || 0)); }} />
+              </label>
+              <label className="field">
+                <span>{isAr ? 'الحد الأقصى للميزانية' : 'Budget limit'}</span>
+                <input type="number" min={0} step={0.25} className="text-input" value={printBudgetLimit} onChange={(e) => { setPrintBudgetLimit(Math.max(0, Number(e.target.value) || 0)); }} />
+              </label>
+              <label className="checkbox-label" style={{ alignSelf: 'end' }}>
+                <input type="checkbox" checked={printDoubleSided} onChange={(e) => { setPrintDoubleSided(e.target.checked); }} />
+                <span>{isAr ? 'طباعة على الوجهين' : 'Double-sided (duplex)'}</span>
+              </label>
+            </div>
+            {(() => {
+              const rows = calculatePrintBudgetComparison({
+                totalPages: Math.max(1, activeDocPageCount || 24),
+                pricePerSheet: printPricePerSheet,
+                budgetLimit: printBudgetLimit,
+                doubleSided: printDoubleSided,
+                baseFontPt: 14,
+              });
+              const activeRow = rows.find((r) => r.slidesPerPage === campus.nupSlidesPerPage) ?? rows[0];
+              return (
+                <>
+                  <ul className="doc-list">
+                    {rows.map((r) => (
+                      <li key={r.slidesPerPage} className="doc-item">
+                        <span>
+                          <strong>{String(r.slidesPerPage)} {isAr ? 'شرائح/صفحة' : 'slides/page'}</strong> · {String(r.physicalSheets)} {isAr ? 'ورقة' : 'sheet(s)'} · {r.estimatedCost.toFixed(2)}
+                        </span>
+                        <span className={r.withinBudget ? 'badge-pill send-badge--ok' : 'badge-pill send-badge--over'}>
+                          {r.withinBudget ? (isAr ? 'ضمن الميزانية' : 'In budget') : (isAr ? 'تجاوز الميزانية' : 'Over budget')} · {String(r.smallestFontPt)} pt
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {activeRow !== undefined && (
+                    <div className="storage-explain-box" style={{ marginBlockStart: '0.45rem' }}>
+                      <div style={{ fontSize: '0.78rem', marginBlockEnd: '0.25rem' }}>
+                        {isAr ? `معاينة مقروئية أصغر خط متوقع لوضع ${String(activeRow.slidesPerPage)} شرائح (~${String(activeRow.smallestFontPt)} pt):` : `Estimated smallest body text preview for ${String(activeRow.slidesPerPage)}-up (~${String(activeRow.smallestFontPt)} pt):`}
+                      </div>
+                      <p style={{ margin: 0, fontSize: `${String(activeRow.smallestFontPt)}pt`, lineHeight: 1.4, color: 'var(--text-primary)' }}>
+                        {isAr ? 'مثال عملي لحجم النص المطبوع على ورقة A4 — Sample printed body text (2026).' : 'Sample printed body text on A4 — مثال عملي لحجم النص المطبوع (2026).'}
+                      </p>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        </details>
       </div>
     );
   }
@@ -339,6 +406,10 @@ export function CampusToolPanels({
           <input type="checkbox" checked={campus.targetStripMetadata} onChange={(e) => { onChange('targetStripMetadata', e.target.checked); }} />
           <span>{isAr ? 'مسح البيانات الوصفية لتوفير إضافي' : 'Strip metadata for extra savings'}</span>
         </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.targetIncludeArchiveCopy} onChange={(e) => { onChange('targetIncludeArchiveCopy', e.target.checked); }} />
+          <span>{isAr ? 'نسخة للإرسال + نسخة للأرشيف: تصدير ملفين (مضغوط تحت الحد + أصلي عالي الدقة)' : 'Dual export: output both the portal-cap send copy and a high-res archive copy'}</span>
+        </label>
       </div>
     );
   }
@@ -443,12 +514,27 @@ export function CampusToolPanels({
           />
           <label className="field"><span>{isAr ? 'خط عربي لطبقة البحث العربية (مطلوب للعربية)' : 'Arabic Font for Searchable Arabic Layer (Required for Arabic)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null ? <small className="text-safe">✓ {arabicFontName}</small> : campus.ocrLanguage.includes('ara') ? <small className="text-warn">{isAr ? 'أرفق ملف .ttf/.otf ليصبح النص العربي قابلاً للبحث والنسخ داخل PDF.' : 'Attach a .ttf/.otf font so Arabic text is searchable inside the exported PDF.'}</small> : null}</label>
         </div>
-        {ocrCachedLocally && (
-          <p className="field-hint text-safe" style={{ margin: 0 }}>
-            ✓ {isAr
-              ? 'حزمة OCR ومحرك WASM محفوظان محلياً — جاهز للعمل دون اتصال بالإنترنت.'
-              : 'OCR worker, WASM core & language data are cached locally — ready for offline use.'}
+        <div className="storage-explain-box" role="note">
+          <strong>💡 {isAr ? 'ما معنى OCR (التعرّف الضوئي)؟' : 'What does OCR do?'}</strong>
+          <p className="field-hint" style={{ margin: '0.25rem 0 0' }}>
+            {isAr
+              ? 'يحوّل صور الصفحات الممسوحة إلى نص حقيقي قابل للنسخ والبحث داخل الملف — قبل: [صورة ثابتة لا يمكن نسخ كلماتها] ← بعد: [ملف PDF يمكنك البحث فيه عن أي كلمة ونسخها].'
+              : 'Turns scanned word images into real selectable, searchable text — Before: [flat photo you cannot search or copy] → After: [searchable PDF where every word can be copied].'}
           </p>
+        </div>
+        {ocrReadiness !== null && (
+          <div className="actions-row" style={{ marginBlockStart: 0 }}>
+            <span className={ocrReadiness.runtimeReady ? 'badge-pill send-badge--ok' : 'badge-pill'}>
+              {ocrReadiness.runtimeReady
+                ? (isAr ? '✓ محرك OCR جاهز محلياً' : '✓ OCR runtime cached')
+                : (isAr ? 'محرك OCR غير مثبّت محلياً بعد' : 'OCR runtime not cached yet')}
+            </span>
+            <span className={ocrReadiness.languageReady ? 'badge-pill send-badge--ok' : 'badge-pill send-badge--over'}>
+              {ocrReadiness.languageReady
+                ? (isAr ? `✓ حزمة اللغة (${campus.ocrLanguage}) جاهزة دون اتصال` : `✓ Language pack (${campus.ocrLanguage}) ready offline`)
+                : (isAr ? `حزمة اللغة ناقصة: ${ocrReadiness.missingLanguages.join(', ')}` : `Missing language pack: ${ocrReadiness.missingLanguages.join(', ')}`)}
+            </span>
+          </div>
         )}
         <label className="checkbox-label">
           <input type="checkbox" checked={campus.ocrAllowDownload} onChange={(e) => { onChange('ocrAllowDownload', e.target.checked); }} />
@@ -517,7 +603,15 @@ export function CampusToolPanels({
   }
 
   if (activeTool === 'visual-diff') {
-    return <p className="field-hint" style={{ marginBlockStart: '0.75rem' }}>{totalDocsCount < 2 ? (isAr ? 'ارفع ملفي PDF (القديم ثم الجديد) للمقارنة البصرية.' : 'Upload 2 PDF files to compare visually.') : (isAr ? '✓ تم تحميل المسودتين.' : '✓ Two drafts ready.')}</p>;
+    return (
+      <div className="tool-panel">
+        <p className="field-hint" style={{ margin: 0 }}>
+          {totalDocsCount < 2
+            ? (isAr ? 'ارفع آخر مسودة (الملف 1) ونسخة التسليم النهائية (الملف 2) لتحديد الصفحات المتغيّرة وتنبيهك فوراً إن اختفت صفحة المراجع.' : 'Upload your last draft (File 1) and final submission (File 2) to highlight changed pages and alert if the References section disappeared.')
+            : (isAr ? '✓ تم تحميل المسودتين — سيتم فحص التغيّرات البصرية والتحقق من بقاء قسم المراجع (References / المراجع).' : '✓ Two drafts ready — will compare every page visually and verify that the References section is still present.')}
+        </p>
+      </div>
+    );
   }
 
   if (activeTool === 'true-redaction') {
@@ -529,6 +623,8 @@ export function CampusToolPanels({
           loadPdfBuffer={loadActivePdfBuffer}
           boxes={campus.redactionBoxes}
           opaqueBoxes={opaqueRedactionPreview}
+          boxHintAr="اسحب فوق الصفحة لرسم مستطيل الطمس النهائي"
+          boxHintEn="Click & drag on the page to draw a permanent redaction area"
           onAddBox={(box) => { onChange('redactionBoxes', [...campus.redactionBoxes, box]); }}
         />
         <button type="button" className="btn btn--sm" onClick={() => { onChange('redactionBoxes', [...campus.redactionBoxes, { pageIndex: 0, xRatio: 0.1, yRatio: 0.15, widthRatio: 0.35, heightRatio: 0.06 }]); }}>+ {isAr ? 'إضافة منطقة طمس يدوياً' : 'Add Redaction Region Manually'}</button>
@@ -574,10 +670,25 @@ export function CampusToolPanels({
             ? 'تنبيه أمني: قفل التعديل بكلمة مرور المالك هو قيد استرشادي لقارئات PDF فقط ولا يمنع فك القفل. للسرية الكاملة استخدم أداة التشفير AES-256 بكلمة مرور فتح.'
             : 'Security note: Owner-password edit locks are advisory viewer restrictions (any PDF tool can strip them). For true confidentiality, use Encrypt AES-256 with a user open password.'}
         </p>
+        <div className={activeDocAttachmentCount > 0 ? 'alert-banner alert-banner--warn' : 'alert-banner alert-banner--info'} role="status">
+          <span>
+            {activeDocAttachmentCount > 0
+              ? isAr
+                ? `تم رصد ${String(activeDocAttachmentCount)} مرفق مضمّن داخل الملف (${activeDocAttachmentNames.slice(0, 4).join('، ')}). سيتم مسح المرفقات تلقائياً مع الخيار أدناه.`
+                : `Detected ${String(activeDocAttachmentCount)} embedded attachment(s) (${activeDocAttachmentNames.slice(0, 4).join(', ')}). Attachments will be stripped when enabled below.`
+              : isAr
+                ? 'لا توجد مرفقات ملفات مضمّنة في هذا المستند. سيتم مسح بيانات XMP وInfo نهائياً.'
+                : 'No embedded file attachments detected. XMP and /Info metadata will be purged and verified.'}
+          </span>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.shareStripAttachments} onChange={(e) => { onChange('shareStripAttachments', e.target.checked); }} />
+          <span>{isAr ? 'إزالة جميع المرفقات المضمّنة (EmbeddedFiles وملفات التعليقات) قبل المشاركة' : 'Strip all embedded file attachments before sharing (recommended)'}</span>
+        </label>
         <div className="form-grid">
-        <label className="field"><span>{isAr ? 'علامة نسب الملخص' : 'Attribution Watermark'}</span><input type="text" className="text-input" value={campus.shareWatermarkText} onChange={(e) => { onChange('shareWatermarkText', e.target.value); }} /></label>
-        <label className="field"><span>{isAr ? 'كلمة مرور قفل التعديل' : 'Edit-Lock Password'}</span><input type="password" className="text-input" value={campus.shareOwnerPassword} onChange={(e) => { onChange('shareOwnerPassword', e.target.value); }} /></label>
-        <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <label className="field"><span>{isAr ? 'علامة نسب الملخص' : 'Attribution Watermark'}</span><input type="text" className="text-input" value={campus.shareWatermarkText} onChange={(e) => { onChange('shareWatermarkText', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'كلمة مرور قفل التعديل' : 'Edit-Lock Password'}</span><input type="password" className="text-input" value={campus.shareOwnerPassword} onChange={(e) => { onChange('shareOwnerPassword', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
         </div>
       </div>
     );
@@ -590,9 +701,20 @@ export function CampusToolPanels({
         <strong>{isAr ? `معاينة جافة للمسار (${String(dryRun.items.length)} خطوات):` : `Pipeline Dry-Run (${String(dryRun.items.length)} step(s)):`}</strong>
         <ol style={{ margin: '0.35rem 0 0', paddingInlineStart: '1.2rem', fontSize: '0.84rem' }}>
           {dryRun.items.map((it, idx) => (
-            <li key={`dr-${String(idx)}`}>
-              {isAr ? it.labelAr : it.labelEn}
-              {it.irreversible && <span className="badge-pill" style={{ marginInlineStart: '0.35rem' }}>{isAr ? 'لا يمكن التراجع' : 'Irreversible'}</span>}
+            <li key={`dr-${String(idx)}`} style={{ marginBlockEnd: '0.3rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <span>{isAr ? it.labelAr : it.labelEn}</span>
+                {it.irreversible && <span className="badge-pill">{isAr ? 'يزيل التعليقات/التوقيع الرقمي' : 'Strips comments / breaks digital sig'}</span>}
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => {
+                    onChange('pipelineSteps', campus.pipelineSteps.filter((s) => s !== it.step));
+                  }}
+                >
+                  × {isAr ? 'تعطيل هذه الخطوة' : 'Disable step'}
+                </button>
+              </div>
               {it.warningEn !== undefined && (
                 <div className="text-warn" style={{ fontSize: '0.8rem' }}>⚠ {isAr ? (it.warningAr ?? it.warningEn) : it.warningEn}</div>
               )}

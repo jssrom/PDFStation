@@ -12,3 +12,13 @@
 - **Zip-Slip & BiDi RLO Filename Protection:** Sanitizes all download and ZIP entry names.
 - **Canvas DoS Protection:** Clamps rendered canvas buffers to `<= 4096 px` and `<= 16 MP` and caps page range amplification.
 - **Tauri 2 Desktop Hardening:** Enforces canonicalized `ApprovedBatchScope` allowlists, skips symlinks (`symlink_metadata`), restricts reads/writes strictly to `.pdf` files within approved roots, and ships a minimal `capabilities/default.json`.
+
+## Dependency Audit Separation (Production vs. Dev Tooling)
+
+- **Production runtime (`npm audit --omit=dev`):** **0 vulnerabilities**. None of the dev/test runners (`vitest`, `tinypool`, `@vitest/mocker`, `playwright`, `workbox-build`) ship inside the browser bundle.
+- **Dev-tooling upgrade workflow:** To refresh test-runner transitive advisories in an isolated branch without impacting the published web app:
+  ```bash
+  git checkout -b chore/upgrade-dev-tooling
+  npm install -D vitest@latest vite-plugin-pwa@latest
+  npm audit --omit=dev && npm audit && npm run verify
+  ```

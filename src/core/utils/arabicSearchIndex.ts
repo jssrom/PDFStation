@@ -81,11 +81,27 @@ function buildIndexedLine(ordered: readonly PositionedTextItem[], reverseCharsWi
   return { text, charToItemIdx };
 }
 
+const NESTED_QUANTIFIER_REDOS_RX = /\([^)]*(?:[+*]|\{\d+,\d*\})[^)]*\)\s*(?:[+*]|\{\d+,\d*\})/;
+
+export function compileSafeUserRegex(pattern: string, flags: string): RegExp {
+  if (pattern.length > 160) {
+    throw new Error('Search regex pattern exceeds 160-character safety limit.');
+  }
+  if (NESTED_QUANTIFIER_REDOS_RX.test(pattern)) {
+    throw new Error('Unsafe nested quantifier regex blocked to prevent catastrophic backtracking (ReDoS).');
+  }
+  try {
+    return new RegExp(pattern, flags);
+  } catch {
+    throw new Error(`Invalid regular expression syntax: /${pattern}/`);
+  }
+}
+
 function compileNormalizedPatterns(rawTerms: readonly string[], caseSensitive: boolean): readonly RegExp[] {
   const flags = caseSensitive ? 'g' : 'gi';
   return rawTerms.map((term) => {
     if (term.startsWith('/') && term.endsWith('/') && term.length > 2) {
-      return new RegExp(term.slice(1, -1), flags);
+      return compileSafeUserRegex(term.slice(1, -1), flags);
     }
     const normalizedTerm = normalizeArabicForSearch(term, caseSensitive).replace(/\s+/g, ' ').trim();
     const escaped = normalizedTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');

@@ -20,6 +20,16 @@ import type { DocumentId } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { AcroFormFillerPanel } from './AcroFormFillerPanel';
 import { PhonePhotoRescuePanel } from './PhonePhotoRescuePanel';
+import { auditFamilyPacketsForDuplicates, type FamilyMemberPacketSpec, type FamilyPacketAuditResult } from '@core/utils/familyPacketAudit';
+import {
+  buildEmptyPacketTemplate,
+  computePacketRenewalDiff,
+  deletePacketTemplate,
+  instantiateTemplateAsEmptySlots,
+  loadSavedPacketTemplates,
+  savePacketTemplate,
+  type SavedPacketTemplate,
+} from '@core/utils/packetTemplateStore';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
@@ -158,6 +168,14 @@ export function EverydayToolPanels({
   const isAr = locale === 'ar';
   const [savedLayouts, setSavedLayouts] = useState<readonly SavedFormLayout[]>(loadSavedFormLayouts);
   const [layoutNameInput, setLayoutNameInput] = useState('');
+  const [savedPacketTemplates, setSavedPacketTemplates] = useState<readonly SavedPacketTemplate[]>(loadSavedPacketTemplates);
+  const [packetTemplateName, setPacketTemplateName] = useState('');
+  const [renewalBaselineSlots, setRenewalBaselineSlots] = useState<readonly PacketChecklistSlot[] | null>(null);
+  const [familyMembers, setFamilyMembers] = useState<readonly FamilyMemberPacketSpec[]>([
+    { memberId: 'fam-1', memberName: 'Member 1', nationalOrCivilId: '', docIds: [] },
+    { memberId: 'fam-2', memberName: 'Member 2', nationalOrCivilId: '', docIds: [] },
+  ]);
+  const [familyAudit, setFamilyAudit] = useState<FamilyPacketAuditResult | null>(null);
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
     const f = e.target.files?.[0];
@@ -1073,6 +1091,122 @@ export function EverydayToolPanels({
             </li>
           ))}
         </ul>
+
+        <details className="result-more-menu">
+          <summary>{isAr ? '📋 قالب المعاملة الفارغ ومعاينة تحديث ورقة واحدة' : '📋 Reusable Empty Packet Template & Single-Document Renewal Diff'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <input type="text" className="text-input" style={{ flex: 1 }} value={packetTemplateName} onChange={(e) => { setPacketTemplateName(e.target.value); }} placeholder={isAr ? 'اسم القالب (مثال: تجديد إقامة)' : 'Template name (e.g. Visa Renewal)'} />
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => {
+                  const tpl = buildEmptyPacketTemplate(packetTemplateName || everyday.packetTitle, everyday.packetSlots);
+                  setSavedPacketTemplates(savePacketTemplate(savedPacketTemplates, tpl));
+                  setPacketTemplateName('');
+                }}
+              >
+                💾 {isAr ? 'حفظ الترتيب كقالب فارغ' : 'Save Empty Template'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => { setRenewalBaselineSlots(everyday.packetSlots.map((s) => ({ ...s }))); }}
+              >
+                📌 {isAr ? 'حفظ لقطة للمقارنة عند التجديد' : 'Snapshot for Renewal Diff'}
+              </button>
+            </div>
+            {savedPacketTemplates.length > 0 && (
+              <div className="chips-scroll-row">
+                {savedPacketTemplates.map((tpl) => (
+                  <span key={tpl.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.15rem' }}>
+                    <button type="button" className="chip-pill" onClick={() => { onChange('packetSlots', instantiateTemplateAsEmptySlots(tpl)); }}>
+                      {tpl.name} ({String(tpl.slots.length)})
+                    </button>
+                    <button type="button" className="icon-btn" aria-label="Delete template" onClick={() => { setSavedPacketTemplates(deletePacketTemplate(savedPacketTemplates, tpl.id)); }}>×</button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {renewalBaselineSlots !== null && (() => {
+              const metaMap = Object.fromEntries(loadedDocsMeta.map((d) => [d.id, { fileName: d.fileName, pageCount: 1, fileSizeBytes: 0 }])) as Record<DocumentId, { readonly fileName: string; readonly pageCount: number; readonly fileSizeBytes: number }>;
+              const diffSummary = computePacketRenewalDiff(renewalBaselineSlots, everyday.packetSlots, metaMap);
+              return (
+                <div className="cost-preview-banner" role="status">
+                  <strong>{isAr ? `معاينة التحديث: ${String(diffSummary.changedCount)} خانة متغيّرة` : `Renewal diff: ${String(diffSummary.changedCount)} changed slot(s)`}</strong>
+                  <ul className="doc-list" style={{ marginBlockStart: '0.35rem' }}>
+                    {diffSummary.items.filter((it) => it.status !== 'still-empty').map((it) => (
+                      <li key={it.slotId} className="doc-item">
+                        <span><strong>{it.slotLabel}</strong>: {it.status === 'replaced' ? `${it.previousFileName ?? '—'} → ${it.newFileName ?? '—'}` : it.newFileName ?? it.previousFileName ?? it.status}</span>
+                        <span className={it.status === 'unchanged' ? 'badge-pill' : 'badge-pill send-badge--ok'}>{it.status}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
+          </div>
+        </details>
+
+        <details className="result-more-menu">
+          <summary>{isAr ? '👨‍👩‍👧‍👦 تجميع معاملات العائلة وفحص تكرار الهويات' : '👨‍👩‍👧‍👦 Family Document Packets & Duplicate-ID Audit'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => {
+                  setFamilyMembers([...familyMembers, { memberId: `fam-${String(Date.now())}`, memberName: isAr ? `فرد ${String(familyMembers.length + 1)}` : `Member ${String(familyMembers.length + 1)}`, nationalOrCivilId: '', docIds: [] }]);
+                }}
+              >
+                + {isAr ? 'إضافة فرد عائلة' : 'Add family member'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                onClick={() => { void auditFamilyPacketsForDuplicates(familyMembers).then(setFamilyAudit); }}
+              >
+                🔍 {isAr ? 'فحص تكرار الهويات والملفات' : 'Audit Duplicate IDs'}
+              </button>
+            </div>
+            <ul className="doc-list">
+              {familyMembers.map((fm, idx) => (
+                <li key={fm.memberId} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.4rem' }}>
+                  <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={fm.memberName} onChange={(e) => { setFamilyMembers(familyMembers.map((m, i) => (i === idx ? { ...m, memberName: e.target.value } : m))); }} placeholder={isAr ? 'الاسم' : 'Name'} />
+                  <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={fm.nationalOrCivilId} onChange={(e) => { setFamilyMembers(familyMembers.map((m, i) => (i === idx ? { ...m, nationalOrCivilId: e.target.value } : m))); }} placeholder={isAr ? 'رقم الهوية / الجواز' : 'Civil ID / Passport'} />
+                  <select
+                    className="select-input"
+                    style={{ flex: 1, minInlineSize: '150px' }}
+                    value={fm.docIds[0] ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFamilyMembers(familyMembers.map((m, i) => (i === idx ? { ...m, docIds: val === '' ? [] : [val as DocumentId] } : m)));
+                    }}
+                  >
+                    <option value="">{isAr ? '— اختر مستند الفرد —' : '— Select member PDF —'}</option>
+                    {loadedDocsMeta.map((d) => <option key={d.id} value={d.id}>{d.fileName}</option>)}
+                  </select>
+                </li>
+              ))}
+            </ul>
+            {familyAudit !== null && (
+              <div className={familyAudit.hasDuplicates ? 'alert-banner alert-banner--warn' : 'alert-banner alert-banner--safe'} role="status">
+                {familyAudit.hasDuplicates ? (
+                  <div>
+                    <strong>⚠ {isAr ? `تم رصد ${String(familyAudit.duplicates.length)} تكرار يحتاج مراجعة يدوية:` : `Detected ${String(familyAudit.duplicates.length)} duplicate(s) for manual review:`}</strong>
+                    <ul style={{ margin: '0.3rem 0 0', paddingInlineStart: '1.1rem' }}>
+                      {familyAudit.duplicates.map((d, di) => (
+                        <li key={`fdup-${String(di)}`}>{isAr ? d.detailAr : d.detailEn}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <span>✓ {isAr ? 'لا توجد أرقام هوية أو ملفات مكررة بين حزم العائلة.' : 'No duplicate IDs or shared files detected across family packets.'}</span>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
       </div>
     );
   }

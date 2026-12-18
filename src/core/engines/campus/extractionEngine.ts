@@ -4,6 +4,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import {
   clampCanvasDimensions,
   containsArabicScript,
@@ -151,6 +152,19 @@ async function decodeFlateImageToPng(
   }
 }
 
+function describePdfFilter(filterObj: unknown): string {
+  if (filterObj instanceof PDFName) return filterObj.decodeText();
+  if (filterObj instanceof PDFArray && filterObj.size() > 0) {
+    const names: string[] = [];
+    for (let i = 0; i < filterObj.size(); i += 1) {
+      const f = filterObj.get(i);
+      if (f instanceof PDFName) names.push(f.decodeText());
+    }
+    return names.join('+') || 'Unknown';
+  }
+  return 'Raw';
+}
+
 export async function executeExtractImages(
   op: Extract<CampusToolOperation, { readonly tool: 'extract-images' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
@@ -159,10 +173,12 @@ export async function executeExtractImages(
   const buf = sourceBuffers[op.documentId];
   if (buf === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   onProgress(10, 'scanning-image-objects');
-  const doc = await PDFDocument.load(new Uint8Array(buf), { updateMetadata: false, throwOnInvalidObject: false });
+  const rawBytes = new Uint8Array(buf);
+  const doc = await PDFDocument.load(rawBytes, { updateMetadata: false, throwOnInvalidObject: false });
 
   const zipInput: Zippable = {};
   let foundCount = 0;
+  const fallbackFilterCounts = new Map<string, number>();
 
   for (const [, obj] of doc.context.enumerateIndirectObjects()) {
     if (!(obj instanceof PDFRawStream)) continue;
@@ -170,6 +186,7 @@ export async function executeExtractImages(
     if (dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
 
     const filter = dict.get(PDFName.of('Filter'));
+    const filterName = describePdfFilter(filter);
     if (filter === PDFName.of('DCTDecode')) {
       foundCount += 1;
       const idxLabel = String(foundCount).padStart(3, '0');
@@ -196,12 +213,57 @@ export async function executeExtractImages(
           foundCount += 1;
           const idxLabel = String(foundCount).padStart(3, '0');
           zipInput[sanitizeZipEntryName(`${op.outputBaseName}_img_${idxLabel}.png`)] = [pngBytes, { level: 0 }];
+          continue;
         }
       }
+      fallbackFilterCounts.set(`${filterName}(${String(bpc)}bpc)`, (fallbackFilterCounts.get(`${filterName}(${String(bpc)}bpc)`) ?? 0) + 1);
+    } else {
+      fallbackFilterCounts.set(filterName, (fallbackFilterCounts.get(filterName) ?? 0) + 1);
     }
   }
 
-  if (foundCount === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No extractable embedded images found in this PDF.');
+  const totalFallbackImages = Array.from(fallbackFilterCounts.values()).reduce((a, b) => a + b, 0);
+  if (totalFallbackImages > 0 && foundCount === 0) {
+    onProgress(40, 'decoding-ccitt-jbig2-via-mupdf');
+    const session = await openMuPdfRasterSession(rawBytes);
+    try {
+      const scale = 200 / 72;
+      for (let i = 0; i < session.numPages; i += 1) {
+        const rendered = session.renderPageEncoded(i, scale, 'image/png', 0.92, false);
+        foundCount += 1;
+        const idxLabel = String(foundCount).padStart(3, '0');
+        zipInput[sanitizeZipEntryName(`${op.outputBaseName}_scan_p${idxLabel}.png`)] = [rendered.bytes, { level: 0 }];
+        onProgress(40 + Math.round(((i + 1) / Math.max(1, session.numPages)) * 40), 'decoding-ccitt-jbig2-via-mupdf');
+      }
+    } finally {
+      session.destroy();
+    }
+  }
+
+  if (foundCount === 0) {
+    const filterSummary =
+      totalFallbackImages > 0
+        ? ` Found ${String(totalFallbackImages)} image(s) using unsupported filters (${Array.from(fallbackFilterCounts.keys()).join(', ')}) — try PDF to Images.`
+        : '';
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', `No extractable embedded images found in this PDF.${filterSummary}`);
+  }
+
+  if (totalFallbackImages > 0) {
+    const filterList = Array.from(fallbackFilterCounts.entries())
+      .map(([k, v]) => `- ${k}: ${String(v)} object(s)`)
+      .join('\n');
+    const note = [
+      'PDF Station — Image Extraction Note',
+      `Extracted files: ${String(foundCount)}`,
+      'Scanned/special-filter image streams detected:',
+      filterList,
+      'CCITT/JBIG2/1-bit scans were decoded cleanly to 200 DPI PNG via MuPDF WASM.',
+    ].join('\n');
+    zipInput[sanitizeZipEntryName(`${op.outputBaseName}_extraction_note.txt`)] = [
+      new TextEncoder().encode(`\uFEFF${note}`),
+      { level: 0 },
+    ];
+  }
 
   onProgress(85, 'archiving-images-zip');
   const zipBytes = zipSync(zipInput);

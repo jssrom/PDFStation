@@ -18,6 +18,13 @@ export interface ThesisFormatRules {
   readonly minFontSizePt: number;
   readonly maxFontSizePt: number;
   readonly minLineSpacingRatio: number;
+  readonly strictMode?: boolean;
+  readonly regulationName?: string;
+  readonly regulationVersion?: string;
+  readonly effectiveDateIso?: string;
+  readonly marginToleranceMm?: number;
+  readonly fontTolerancePt?: number;
+  readonly lineSpacingTolerance?: number;
 }
 
 export type BrowserBatchAction = 'compress-balanced' | 'wipe-metadata' | 'flatten-sanitize' | 'rename-only';

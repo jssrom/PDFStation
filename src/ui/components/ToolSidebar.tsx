@@ -8,6 +8,7 @@ import {
 } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import type { SidebarDensity } from '@core/utils/preferencesStore';
+import { getToolCatalogCounts } from '@core/utils/stage6VisualUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface ToolSidebarProps {
@@ -81,12 +82,26 @@ export function ToolSidebar({
 
   return (
     <aside className={density === "compact" ? "tool-sidebar tool-sidebar--compact" : "tool-sidebar"} aria-label={isAr ? 'قائمة الأدوات المصنّفة حسب المهمة' : 'Tools by Job'}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBlockEnd: '0.35rem' }}>
-        <span className="field-hint" style={{ margin: 0, fontSize: '0.78rem' }}>{isAr ? 'الأدوات' : 'Tools'}</span>
-        <button type="button" className="btn btn--sm" onClick={onToggleDensity} title={isAr ? 'تبديل كثافة القائمة' : 'Toggle sidebar density'}>
-          {density === 'compact' ? (isAr ? 'عرض مريح' : 'Comfortable') : (isAr ? 'عرض مضغوط' : 'Compact')}
-        </button>
-      </div>
+      {(() => {
+        const counts = getToolCatalogCounts(isDesktopRuntime);
+        const activeAudLabel = audiences.find((a) => a.id === audienceFilter)?.label ?? dict.audiences.all;
+        return (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBlockEnd: '0.35rem' }}>
+              <span className="field-hint" style={{ margin: 0, fontSize: '0.78rem', fontWeight: 700 }}>
+                {isAr ? `${String(counts.primaryCount)} أداة رئيسية` : `${String(counts.primaryCount)} primary tools`}
+              </span>
+              <button type="button" className="btn btn--sm" onClick={onToggleDensity} title={isAr ? 'تبديل كثافة القائمة' : 'Toggle sidebar density'}>
+                {density === 'compact' ? (isAr ? 'عرض مريح' : 'Comfortable') : (isAr ? 'عرض مضغوط' : 'Compact')}
+              </button>
+            </div>
+            <div className="sidebar-active-category-bar" role="status" aria-live="polite">
+              <span>{isAr ? `الفئة النشطة: ${activeAudLabel}` : `Active category: ${activeAudLabel}`}</span>
+              <span className="badge-pill">{String(visibleTools.length)}</span>
+            </div>
+          </>
+        );
+      })()}
       <div className="audience-filter-bar" role="tablist" aria-label={dict.workspace.filterByRole}>
         {audiences.map((aud) => (
           <button

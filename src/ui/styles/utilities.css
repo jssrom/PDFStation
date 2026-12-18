@@ -882,9 +882,19 @@
       justify-content: flex-end;
       gap: 0.35rem;
     }
+    .header-privacy-wrap {
+      order: 9;
+      flex: 0 0 auto;
+    }
+    .header-privacy-wrap .privacy-badge {
+      min-block-size: 32px;
+      padding-block: 0.2rem;
+      padding-inline: 0.55rem;
+      font-size: 0.74rem;
+    }
     .header-search-btn {
       order: 10;
-      flex: 1 0 100%;
+      flex: 1 1 52%;
       justify-content: flex-start;
       min-block-size: 42px;
       background: var(--surface-card);
@@ -1097,5 +1107,211 @@
     margin-block-start: 1.5rem;
     padding-block-start: 1rem;
     border-block-start: 1px solid color-mix(in srgb, var(--border-subtle) 75%, transparent);
+  }
+
+  /* === Stage 5 UI Clarity & Accessibility (Suggestions 32, 33, 48) === */
+  .tool-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.14rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    background: var(--surface-elevated);
+  }
+  .tool-status-chip--selected {
+    color: var(--status-safe);
+    border-color: var(--status-safe-border);
+    background: var(--status-safe-bg);
+  }
+  .tool-status-chip--needs-input {
+    color: var(--status-warn);
+    border-color: var(--status-warn-border);
+    background: var(--status-warn-bg);
+  }
+  .tool-status-chip--running {
+    color: var(--status-info);
+    border-color: var(--status-info-border);
+    background: var(--status-info-bg);
+  }
+
+  .mobile-drawer-toggle { display: none; }
+  @media (max-width: 768px) {
+    .mobile-drawer-toggle { display: inline-flex; }
+    .tool-panel-drawer-wrap[data-drawer-open='false'] {
+      display: none;
+    }
+  }
+
+  [data-low-vision='true'] {
+    font-size: 130%;
+  }
+  [data-low-vision='true'] .intent-grid,
+  [data-low-vision='true'] .form-grid {
+    grid-template-columns: 1fr !important;
+  }
+  [data-low-vision='true'] .sticky-action-bar {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 25;
+    background: var(--surface-card);
+    padding-block: 0.65rem;
+    border-block-start: 2px solid var(--accent-primary);
+  }
+
+  /* === Stage 6 Non-Brand Rhythm, Layout, Thumbnails & Result Polish (Suggestions 65, 68–79) === */
+  .workspace-card {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .tool-panel {
+    gap: 12px;
+  }
+
+  /* Suggestion 69: Keep "في مكان واحد" unbroken at 390px, relax wrap on enlarged/low-vision scales */
+  .ar-unit-nowrap {
+    white-space: nowrap;
+  }
+  [data-low-vision='true'] .ar-unit-nowrap,
+  [data-easy-mode='true'] .ar-unit-nowrap {
+    white-space: normal;
+  }
+
+  /* Suggestion 71: Active sidebar library category bar */
+  .sidebar-active-category-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    margin-block-end: 8px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  /* Suggestion 73 & 78: Fixed-scale neutral thumbnail frame + size badge + gentle reduced-motion-safe animation */
+  .thumb-tile {
+    animation: page-insert-pop 180ms ease-out;
+  }
+  .thumb-canvas-wrap {
+    aspect-ratio: 1 / 1.15;
+    background: var(--surface-canvas);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+  }
+  .thumb-canvas-wrap canvas {
+    background: #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+    object-fit: contain;
+  }
+  .thumb-size-badge {
+    position: absolute;
+    inset-block-start: 6px;
+    inset-inline-end: 6px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: var(--surface-elevated);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-subtle);
+    pointer-events: none;
+  }
+
+  /* Suggestion 76: Clickable quality-issue map strip */
+  .quality-map-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-block: 8px;
+  }
+  .quality-map-dot {
+    min-inline-size: 26px;
+    block-size: 24px;
+    padding: 0 6px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+  }
+  .quality-map-dot--ok {
+    border-color: var(--status-safe-border);
+    background: var(--status-safe-bg);
+    color: var(--status-safe);
+  }
+  .quality-map-dot--warn {
+    border-color: var(--status-warn-border);
+    background: var(--status-warn-bg);
+    color: var(--status-warn);
+  }
+  .quality-map-dot--fail {
+    border-color: var(--status-danger-border);
+    background: var(--status-danger-bg);
+    color: var(--status-danger);
+  }
+
+  /* Suggestion 79: Unified Result Card Hero Block */
+  .result-hero-block {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+  }
+  .result-hero-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-inline-size: 0;
+    flex: 1 1 220px;
+  }
+  .result-hero-thumb {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 40px;
+    block-size: 40px;
+    border-radius: 8px;
+    background: var(--surface-card);
+    border: 1px solid var(--border-subtle);
+    font-size: 1.25rem;
+    flex-shrink: 0;
+  }
+  .result-hero-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @keyframes page-insert-pop {
+    from { opacity: 0.72; transform: scale(0.97); }
+    to { opacity: 1; transform: scale(1); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .thumb-tile,
+    .intent-card,
+    .btn {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 }

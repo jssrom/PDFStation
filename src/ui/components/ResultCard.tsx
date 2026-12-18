@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { OperationResult, OutputArtifact } from '@core/types';
 import { recordLocalFeedback } from '@core/utils/feedbackStore';
 import { sanitizeFileName } from '@core/utils/securityUtils';
+import { buildQualityIssueMap } from '@core/utils/stage6VisualUtils';
+import { getPostSaveLocationHint } from '@core/utils/uxStage5Utils';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
 import { SizeLimitBar } from './SizeLimitBar';
@@ -65,6 +67,8 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
   const isAr = locale === 'ar';
   const [copied, setCopied] = useState(false);
   const [customNames, setCustomNames] = useState<Readonly<Record<number, string>>>({});
+  const [testOpenPw, setTestOpenPw] = useState('');
+  const [testOpenStatus, setTestOpenStatus] = useState<'idle' | 'ok' | 'fail'>('idle');
 
   useEffect(() => {
     setDownloadedItem(null);
@@ -134,7 +138,14 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             </p>
           )}
           {report.keptOriginal ? (
-            <p className="alert-body">{dict.compression.noSavingsNotice}</p>
+            <>
+              <p className="alert-body">{dict.compression.noSavingsNotice}</p>
+              <SizeLimitBar
+                originalBytes={report.originalBytes}
+                resultBytes={report.compressedBytes}
+                limitBytes={report.targetBytes ?? 5_000_000}
+              />
+            </>
           ) : (
             <>
               <div className="compression-metrics">
@@ -165,6 +176,50 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         <p className="alert-body">
           {isAr ? `تمت إزالة ${String(result.strippedLinksCount)} رابط تشعبي من المستند بنجاح.` : `Removed ${String(result.strippedLinksCount)} clickable hyperlink(s) from the document.`}
         </p>
+      )}
+
+      {result.tool === 'encrypt' && result.artifacts[0] !== undefined && (
+        <div className="storage-explain-box" style={{ marginBlock: '0.65rem' }} role="region" aria-label={isAr ? 'اختبار فتح النسخة المحمية' : 'Test-open encrypted copy'}>
+          <strong>🔑 {isAr ? 'اختبار فتح النسخة المشفّرة قبل مغادرة الأداة:' : 'Verify Encrypted Copy Before Leaving:'}</strong>
+          <div className="actions-row" style={{ marginBlockStart: '0.35rem' }}>
+            <input
+              type="password"
+              className="text-input"
+              style={{ maxInlineSize: '210px' }}
+              value={testOpenPw}
+              onChange={(e) => { setTestOpenPw(e.target.value); setTestOpenStatus('idle'); }}
+              placeholder={isAr ? 'أدخل كلمة مرور الفتح للتجربة' : 'Enter open password to test'}
+            />
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={testOpenPw.length === 0}
+              onClick={() => {
+                const art = result.artifacts[0];
+                if (art === undefined) return;
+                void (async () => {
+                  try {
+                    const { loadMuPdfWasm } = await import('@core/engines/wasm/wasmLoader');
+                    const mupdf = await loadMuPdfWasm();
+                    const muDoc = mupdf.PDFDocument.openDocument(new Uint8Array(art.buffer), 'application/pdf');
+                    try {
+                      const ok = !muDoc.needsPassword() || muDoc.authenticatePassword(testOpenPw);
+                      setTestOpenStatus(ok ? 'ok' : 'fail');
+                    } finally {
+                      muDoc.destroy();
+                    }
+                  } catch {
+                    setTestOpenStatus('fail');
+                  }
+                })();
+              }}
+            >
+              ✓ {isAr ? 'اختبار الفتح محلياً' : 'Test Open Locally'}
+            </button>
+            {testOpenStatus === 'ok' && <span className="badge-pill send-badge--ok">✓ {isAr ? 'كلمة المرور تفتح الملف بنجاح' : 'Password opens file cleanly'}</span>}
+            {testOpenStatus === 'fail' && <span className="badge-pill send-badge--over">× {isAr ? 'كلمة المرور غير صحيحة' : 'Password rejected'}</span>}
+          </div>
+        </div>
       )}
 
       {result.generatedOwnerPassword !== undefined && (
@@ -200,6 +255,34 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                   : isAr ? '⚠ ملاحظات قبل الطباعة' : '⚠ Preflight Warnings'}
             </strong>
           </p>
+          {(() => {
+            const firstPdf = result.artifacts.find((a) => a.mimeType === 'application/pdf');
+            const mappedIssues = preflight.issues
+              .filter((iss) => iss.severity !== 'pass')
+              .map((iss, idx) => ({
+                pageNumber1: Math.min(Math.max(1, preflight.pageCount), idx + 1),
+                severity: iss.severity === 'fail' ? ('fail' as const) : ('warn' as const),
+                label: iss.message,
+              }));
+            const markers = buildQualityIssueMap(preflight.pageCount, mappedIssues);
+            return (
+              <div className="quality-map-strip" role="group" aria-label={isAr ? 'خريطة جودة الصفحات' : 'Page quality map'}>
+                {markers.slice(0, 32).map((mk) => (
+                  <button
+                    key={`qm-${String(mk.pageNumber1)}`}
+                    type="button"
+                    className={`quality-map-dot quality-map-dot--${mk.severity}`}
+                    title={mk.summary}
+                    onClick={() => {
+                      if (firstPdf !== undefined) onOpenQuickViewer(firstPdf.fileName, firstPdf.buffer);
+                    }}
+                  >
+                    {String(mk.pageNumber1)}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
           <ul className="doc-list">
             {preflight.issues.map((issue) => (
               <li key={issue.code} className="doc-item">
@@ -213,6 +296,11 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
       {diff !== undefined && (
         <div className="preflight-box">
           <p><strong>{isAr ? `المقارنة البصرية: ${String(diff.changedPageCount)} صفحة مختلفة` : `Visual Diff: ${String(diff.changedPageCount)} changed page(s)`}</strong></p>
+          {diff.referencesMissingAlert === true && (
+            <div className="alert-banner alert-banner--danger" role="alert" style={{ marginBlock: '0.45rem' }}>
+              <span>⚠ {isAr ? 'تنبيه حرج: صفحة المراجع (References / المراجع) كانت موجودة في المسودة السابقة واختفت من نسخة التسليم النهائية!' : (diff.referencesAlertNote ?? 'Warning: References section found in Draft A is missing from Draft B!')}</span>
+            </div>
+          )}
           <div className="diff-legend-bar" aria-label={isAr ? 'دليل ألوان المقارنة' : 'Visual diff legend'}>
             <span><span className="diff-dot" style={{ background: '#0072B2' }} />{isAr ? 'مضاف (أزرق)' : 'Added (Blue)'}</span>
             <span><span className="diff-dot" style={{ background: '#D55E00' }} />{isAr ? 'محذوف (برتقالي)' : 'Removed (Orange)'}</span>
@@ -264,10 +352,31 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
 
         return (
           <div key={`${artifact.fileName}-${String(idx)}`} className="artifact-row">
-            <div className="actions-row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
+            <div className="result-hero-block">
+              <div className="result-hero-meta">
+                <span className="result-hero-thumb" aria-hidden="true">{isPdf ? '📄' : '📦'}</span>
+                <div style={{ minInlineSize: 0 }}>
+                  <strong className="result-hero-name" title={safeFinalName}><bdi>{safeFinalName}</bdi></strong>
+                  <div className="field-hint" style={{ margin: 0 }}>{formatBytes(artifact.byteLength)} · {artifact.mimeType.split('/')[1]?.toUpperCase() ?? 'FILE'}</div>
+                </div>
+              </div>
               <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedItem({ index: idx, fileName: safeFinalName }); onArtifactDownloaded?.(safeFinalName); }}>
                 ⬇ {dict.actions.download} ({formatBytes(artifact.byteLength)})
               </button>
+            </div>
+            <div className="actions-row" style={{ marginBlockStart: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                {isPdf && canCompareBeforeAfter && (
+                  <button type="button" className="btn btn--sm" onClick={() => { onOpenBeforeAfter(artifact.buffer); }}>
+                    ◧ {isAr ? 'مقارنة قبل ↔ بعد' : 'Compare Before ↔ After'}
+                  </button>
+                )}
+                {isPdf && (
+                  <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace'); }}>
+                    ➜ {isAr ? 'إرسال إلى أداة أخرى' : 'Send to another tool'}
+                  </button>
+                )}
+              </div>
               {isPdf && (
                 <div className="send-badges">
                   {badges.map((b) => (
@@ -356,11 +465,17 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
               </button>
             </div>
           </div>
-          <small className="field-hint" style={{ margin: '0.25rem 0 0' }}>
-            {isAr
-              ? 'أين تجده؟ آيفون (Safari): سهم التنزيلات بشريط العنوان أو تطبيق الملفات ← التنزيلات • الكمبيوتر/أندرويد: مجلد Downloads.'
-              : 'Where to find it: iPhone Safari → Downloads arrow / Files app • Desktop & Android → browser Downloads folder.'}
-          </small>
+          {(() => {
+            const locHint = getPostSaveLocationHint(
+              downloadedItem.fileName,
+              typeof navigator !== 'undefined' ? navigator.userAgent : '',
+            );
+            return (
+              <small className="field-hint" style={{ margin: '0.25rem 0 0' }}>
+                {isAr ? locHint.hintAr : locHint.hintEn}
+              </small>
+            );
+          })()}
         </div>
       )}
 

@@ -108,7 +108,7 @@ describe('v5.0 Stage 6 Designers Pro Suite (Items 21–31) & Mobile Store Releas
     const intents = JSON.parse(
       fs.readFileSync(path.join(REPO_ROOT, 'src-tauri/ios-shortcuts-intents.json'), 'utf8'),
     ) as { version: string; shortcutsActions: readonly { identifier: string }[] };
-    expect(intents.version).toBe('5.1.0');
+    expect(intents.version).toBe('5.2.0');
     expect(intents.shortcutsActions.map((a) => a.identifier)).toContain('CompressToTargetSizeIntent');
 
     const script = fs.readFileSync(path.join(REPO_ROOT, 'scripts/verify-android-16kb.sh'), 'utf8');

@@ -16,6 +16,8 @@ import { StudentToolPanels, type Stage5OptionsState } from './StudentToolPanels'
 import { formatSelectedIndicesToRange } from '@core/utils/pageSelectionFormatter';
 import type { PreferredDigitStyle } from '@core/utils/preferencesStore';
 import { describePageRangeSentence } from '@core/utils/uxIntelligence';
+import { classifyPaperSizeBadge } from '@core/utils/stage6VisualUtils';
+import { buildArabicRangeThumbnailPreview } from '@core/utils/uxStage5Utils';
 import { CompressionProofModal } from './CompressionProofModal';
 import { GlossaryTerm } from './GlossaryTerm';
 import { NumericUnitField } from './NumericUnitField';
@@ -127,6 +129,7 @@ export interface ToolPanelProps {
   readonly onRotatePage: (index: number) => void;
   readonly onDeletePage: (index: number) => void;
   readonly onExtractSinglePage?: (pageNumber1Based: number) => void;
+  readonly onQuickShareSinglePage?: (pageRef: PageReference, pageNumber1Based: number, format: 'pdf' | 'png') => void;
   readonly sourceDocBadges?: Readonly<Record<string, SourceDocBadge>>;
   readonly defaultDigits?: PreferredDigitStyle;
   readonly hasRescuedPhoto?: boolean;
@@ -151,6 +154,9 @@ export interface ToolPanelProps {
   readonly activeDocPageCount: number;
   readonly workspaceResetCount?: number;
   readonly activePageGeometryMm?: { readonly widthMm: number; readonly heightMm: number; readonly rotation: 0 | 90 | 180 | 270; readonly mixedSizes: boolean } | null;
+  readonly activeDocEncrypted?: boolean;
+  readonly activeDocAttachmentCount?: number;
+  readonly activeDocAttachmentNames?: readonly string[];
 }
 
 const DESIGNER_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -412,6 +418,9 @@ export function ToolPanel(props: ToolPanelProps) {
           onLoadPipeline={props.onLoadPipeline}
           onDeletePipeline={props.onDeletePipeline}
           totalDocsCount={props.totalDocsCount}
+          activeDocAttachmentCount={props.activeDocAttachmentCount ?? 0}
+          activeDocAttachmentNames={props.activeDocAttachmentNames ?? []}
+          activeDocPageCount={props.activeDocPageCount}
         />
       );
     }
@@ -454,7 +463,9 @@ export function ToolPanel(props: ToolPanelProps) {
                 onRotatePage={props.onRotatePage}
                 onDeletePage={props.onDeletePage}
             {...(props.sourceDocBadges !== undefined ? { sourceDocBadges: props.sourceDocBadges } : {})}
+            {...(props.activePageGeometryMm !== undefined && props.activePageGeometryMm !== null ? { pageSizeBadgeText: isAr ? classifyPaperSizeBadge(props.activePageGeometryMm.widthMm, props.activePageGeometryMm.heightMm).badgeAr : classifyPaperSizeBadge(props.activePageGeometryMm.widthMm, props.activePageGeometryMm.heightMm).badgeEn } : {})}
             {...(props.onExtractSinglePage !== undefined ? { onExtractSinglePage: props.onExtractSinglePage } : {})}
+          {...(props.onQuickShareSinglePage !== undefined ? { onQuickShareSinglePage: props.onQuickShareSinglePage } : {})}
               />
             </div>
           )}
@@ -488,6 +499,22 @@ export function ToolPanel(props: ToolPanelProps) {
                           <bdi>{info.previewFileNames.join(' · ')}</bdi>
                         </div>
                       )}
+                      {(() => {
+                        const rangeThumbs = buildArabicRangeThumbnailPreview(options.splitRangeExpr, props.activeDocPageCount, 4);
+                        if (!rangeThumbs.valid || rangeThumbs.previewPages1.length === 0) return null;
+                        return (
+                          <div className="range-mini-strip" aria-label={isAr ? 'معاينة الصفحات المختارة' : 'Matched page previews'} style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginBlockStart: '0.35rem' }}>
+                            {rangeThumbs.previewPages1.map((pg1) => (
+                              <span key={`rt-${String(pg1)}`} className="badge-pill send-badge--ok">
+                                📄 {isAr ? `ص ${String(pg1)}` : `p.${String(pg1)}`}
+                              </span>
+                            ))}
+                            {rangeThumbs.hasMore && (
+                              <span className="badge-pill">+{String(rangeThumbs.totalMatchedPages - rangeThumbs.previewPages1.length)}</span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })()}
@@ -671,6 +698,14 @@ export function ToolPanel(props: ToolPanelProps) {
             <input type="checkbox" checked={showPasswords} onChange={(e) => { setShowPasswords(e.target.checked); }} />
             <span>{isAr ? 'إظهار كلمات المرور' : 'Show passwords'}</span>
           </label>
+          <div className="storage-explain-box" role="note">
+            <strong>🔐 {isAr ? 'الفرق بين كلمة مرور الفتح وقيود التعديل:' : 'Open Password vs. Edit Restrictions:'}</strong>
+            <p className="field-hint" style={{ margin: '0.2rem 0 0' }}>
+              {isAr
+                ? '«كلمة مرور الفتح» تشفّر محتوى الملف بـ AES-256 وتمنع فتحه دونها، أما «كلمة مرور المالك / الصلاحيات» فهي قيود استرشادية للقارئات فقط. بعد التشفير يمكنك اختبار فتح النسخة مباشرة من بطاقة النتيجة.'
+                : 'The "User Open Password" encrypts file content with AES-256 so nobody can open it without the password; "Owner / Permissions" are advisory viewer restrictions. Test-open your encrypted copy in the Result Card before leaving.'}
+            </p>
+          </div>
           <p className="field-hint text-warn">
             {isAr
               ? 'تنبيه مهم: التشفير محلي 100% ولا توجد طريقة لاستعادة كلمة المرور إذا نسيتها.'
@@ -694,7 +729,23 @@ export function ToolPanel(props: ToolPanelProps) {
     }
 
     if (activeTool === 'unlock') {
-      return <div className="tool-panel"><label className="field" style={{ maxInlineSize: '280px' }}><span>{isAr ? 'كلمة المرور' : 'Password'}</span><input type="password" className="text-input" value={options.unlockPassword} onChange={(e) => { onChange('unlockPassword', e.target.value); }} /></label></div>;
+      return (
+        <div className="tool-panel">
+          {props.hasDocs && props.activeDocEncrypted === false && (
+            <div className="alert-banner alert-banner--info" role="status">
+              <span>
+                ℹ {isAr
+                  ? 'هذا المستند غير مشفّر ومفتوح بالفعل — لا يحتاج لإزالة كلمة مرور.'
+                  : 'This PDF is already unencrypted and unlocked — no password removal is needed.'}
+              </span>
+            </div>
+          )}
+          <label className="field" style={{ maxInlineSize: '280px' }}>
+            <span>{isAr ? 'كلمة المرور' : 'Password'}</span>
+            <input type="password" className="text-input" value={options.unlockPassword} onChange={(e) => { onChange('unlockPassword', e.target.value); }} />
+          </label>
+        </div>
+      );
     }
 
     if (activeTool === 'watermark-and-number') {
