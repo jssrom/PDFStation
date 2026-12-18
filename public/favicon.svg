@@ -1,8 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="16" fill="#0369a1" />
-  <path d="M19 14h18l10 10v26a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4V18a4 4 0 0 1 4-4Z" fill="#f8fafc" />
-  <path d="M37 14v10h10" fill="#bae6fd" />
-  <rect x="22" y="30" width="20" height="3.5" rx="1.75" fill="#0369a1" />
-  <rect x="22" y="38" width="20" height="3.5" rx="1.75" fill="#0369a1" />
-  <rect x="22" y="46" width="12" height="3.5" rx="1.75" fill="#10b981" />
+  <defs>
+    <linearGradient id="ps-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#13223a" />
+      <stop offset="100%" stop-color="#0a1221" />
+    </linearGradient>
+    <linearGradient id="ps-dock" x1="12" y1="53" x2="52" y2="53" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#69decf" />
+      <stop offset="100%" stop-color="#2dd4bf" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#ps-bg)" stroke="#2b4166" stroke-width="2" />
+  <path d="M19 11h19l11 11v22a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4V15a4 4 0 0 1 4-4Z" fill="#f8fafc" />
+  <path d="M38 11v11h11L38 11Z" fill="#69decf" />
+  <rect x="21" y="26.5" width="21" height="3.5" rx="1.75" fill="#121d30" />
+  <rect x="21" y="33.2" width="21" height="3.5" rx="1.75" fill="#243652" />
+  <rect x="21" y="39.9" width="13" height="3.5" rx="1.75" fill="#00695f" />
+  <rect x="12" y="51" width="40" height="4.4" rx="2.2" fill="url(#ps-dock)" />
+  <rect x="28" y="52.2" width="8" height="2" rx="1" fill="#09201e" />
 </svg>
