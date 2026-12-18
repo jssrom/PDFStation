@@ -1,4 +1,5 @@
-import { PDFDocument, PageSizes, StandardFonts } from 'pdf-lib';
+import { unzlibSync } from 'fflate';
+import { PDFArray, PDFDocument, PDFName, PDFRawStream, PDFRef, PageSizes, StandardFonts } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ARABIC_REPAIR_OPTIONS,
@@ -64,7 +65,17 @@ describe('v5.0.4 Stage C Arabic Text, Search Redaction & Offline OCR Suite (F21â
     const saved = await outDoc.save({ useObjectStreams: false });
     const rawPdf = new TextDecoder('latin1').decode(saved);
     expect(rawPdf).toContain('/ActualText');
-    expect(rawPdf).toContain('/Span');
+    const reloaded = await PDFDocument.load(saved);
+    const contentsObj = reloaded.getPage(0).node.get(PDFName.of('Contents'));
+    const streamRef = contentsObj instanceof PDFArray ? contentsObj.get(0) : contentsObj;
+    const rawStream = streamRef instanceof PDFRef ? reloaded.context.lookup(streamRef) : streamRef;
+    expect(rawStream instanceof PDFRawStream).toBe(true);
+    if (rawStream instanceof PDFRawStream) {
+      const decodedStream = new TextDecoder('latin1').decode(unzlibSync(rawStream.contents));
+      expect(decodedStream).toContain('/Span');
+      expect(decodedStream).toContain('BDC');
+      expect(decodedStream).toContain('EMC');
+    }
   });
 
   it('F22: pins all OCR assets under one versioned jsDelivr origin and rejects uncached offline runs without remote download', async () => {

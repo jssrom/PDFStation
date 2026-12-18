@@ -25,8 +25,8 @@ describe('v4.0 Stage 3 Look, Colour, Theme & Organization Suite', () => {
   it('Colour 21 & 22: provides 4 WCAG AA-compliant accent presets in both themes and resolves system/dark/light', () => {
     expect(ACCENT_PRESETS).toHaveLength(4);
     for (const preset of ACCENT_PRESETS) {
-      expect(contrastRatio('#ffffff', preset.darkStrong)).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio('#ffffff', preset.lightStrong)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(preset.darkOnPrimary ?? '#ffffff', preset.darkStrong)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(preset.lightOnPrimary ?? '#ffffff', preset.lightStrong)).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(preset.darkPrimary, '#131f36')).toBeGreaterThanOrEqual(4.5);
       expect(contrastRatio(preset.lightPrimary, '#ffffff')).toBeGreaterThanOrEqual(4.5);
     }

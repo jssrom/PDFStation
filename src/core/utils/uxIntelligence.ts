@@ -152,7 +152,7 @@ const QUESTION_MAP: readonly EverydayQuestionMatch[] = [
     questionAr: 'الملف كبير جداً وما ينرفع على البوابة أو الواتساب',
     proposedActionEn: 'Open Target Size Compress (fit under 2 MB or 5 MB)',
     proposedActionAr: 'فتح الضغط لحجم محدد (تحت 2 MB أو 5 MB)',
-    triggers: ['too big', 'large', 'whatsapp', 'portal', 'upload', 'shrink', 'كبير', 'ما ينرفع', 'واتساب', 'بوابة', 'تصغير', 'اصغر', 'حجم'],
+    triggers: ['too big', 'make it smaller', 'smaller', 'large', 'whatsapp', 'portal', 'upload', 'shrink', 'كبير', 'ما ينرفع', 'واتساب', 'بوابة', 'صغر الملف', 'صغر', 'تصغير', 'اصغر', 'حجم'],
   },
   {
     toolId: 'id-card-merge',
@@ -200,7 +200,7 @@ const QUESTION_MAP: readonly EverydayQuestionMatch[] = [
     questionAr: 'إخفاء رقم الهوية أو المعلومات السرية نهائياً',
     proposedActionEn: 'Open True Pixel Redaction',
     proposedActionAr: 'فتح الطمس الحقيقي للمعلومات السرية',
-    triggers: ['black out', 'hide private', 'redact', 'طمس', 'اخفاء', 'إخفاء', 'سري'],
+    triggers: ['black out', 'remove my id', 'hide private', 'hide', 'redact', 'طمس', 'اخفاء الهوية', 'رقم الهوية', 'اخفاء', 'إخفاء', 'سري'],
   },
 ];
 
@@ -211,12 +211,23 @@ export function matchEverydayQuestions(rawQuery: string): readonly EverydayQuest
   const q = normalizeForSearch(rawQuery);
   if (q.length < 2) return [];
   const words = q.split(/\s+/).filter((w) => w.length >= 2);
-  return QUESTION_MAP.filter((entry) =>
-    entry.triggers.some((t) => {
+  const scored: { readonly entry: EverydayQuestionMatch; readonly score: number }[] = [];
+  for (const entry of QUESTION_MAP) {
+    let best = 0;
+    for (const t of entry.triggers) {
       const nt = normalizeForSearch(t);
-      return q.includes(nt) || words.some((w) => nt.includes(w) && w.length >= 3);
-    }),
-  ).slice(0, 3);
+      if (q.includes(nt)) {
+        best = Math.max(best, 100 + nt.length);
+      } else if (words.some((w) => nt.includes(w) && w.length >= 3)) {
+        best = Math.max(best, 10 + nt.length);
+      }
+    }
+    if (best > 0) scored.push({ entry, score: best });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3)
+    .map((s) => s.entry);
 }
 
 function formatDigitStyle(numStr: string, style: PreferredDigitStyle): string {
