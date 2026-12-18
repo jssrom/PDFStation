@@ -3,7 +3,7 @@ import type { RedactionBox } from '../types.campus';
 import { normalizeLocalizedDigits } from './csvUtils';
 import { reverseGraphemeClusters } from './securityUtils';
 
-const TASHKEEL_AND_TATWEEL_RX = /[\u0640\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+const TASHKEEL_AND_TATWEEL_RX = /(?:\u0640|[\u064B-\u065F]|\u0670|[\u06D6-\u06ED])/g;
 const INVISIBLE_BIDI_RX = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 const ARABIC_CHAR_RX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 

@@ -443,7 +443,7 @@ export async function executePhotoToText(
     const blob = new Blob([op.photoBuffer], { type: op.photoMimeType });
     const res = await worker.recognize(blob);
     const text = res.data.text.trim();
-    const txtBytes = new TextEncoder().encode(`﻿${text}`);
+    const txtBytes = new TextEncoder().encode(`\uFEFF${text}`);
     onProgress(100, 'done');
     return {
       extractedText: text || '(No text detected in this photo)',

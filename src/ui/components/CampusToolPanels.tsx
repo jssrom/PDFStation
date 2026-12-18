@@ -17,6 +17,7 @@ import type {
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { CameraScannerPanel } from './CameraScannerPanel';
+import { isOcrPackInstalledLocally } from '@core/engines/campus/ocrAssetCache';
 import { dryRunPipelineSteps } from '@core/utils/uxIntelligence';
 import { GlossaryTerm } from './GlossaryTerm';
 import { PrintSheetDiagram } from './PrintSheetDiagram';

@@ -1,6 +1,6 @@
 import fontkit from '@pdf-lib/fontkit';
 import { zipSync, type Zippable } from 'fflate';
-import { degrees, PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFRef, PageSizes } from 'pdf-lib';
+import { degrees, PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRef, PDFString, PageSizes } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type {
   DocumentId,

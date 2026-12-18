@@ -11,7 +11,7 @@ import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
-import { clampCanvasDimensions, getLocalIsoDate, prepareArabicPdfText, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { clampCanvasDimensions, containsArabicScript, getLocalIsoDate, prepareArabicPdfText, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import { escapeCsvCell } from '../campus/extractionEngine';
 import { computeCurrencyTotals, formatCurrencyTotal } from '../student/studentAndBatchEngine';
 import { remapOutlinePageRef } from '../structural/outlineBuilder';

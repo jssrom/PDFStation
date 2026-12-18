@@ -102,6 +102,7 @@ export function StudentToolPanels({
   const isAr = locale === 'ar';
   const [thesisStep, setThesisStep] = useState<'details' | 'abstract' | 'toc'>('details');
   const [verifyReceiptHash, setVerifyReceiptHash] = useState('');
+  const [uploadRuleText, setUploadRuleText] = useState('');
   const [verifyResultMsg, setVerifyResultMsg] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
