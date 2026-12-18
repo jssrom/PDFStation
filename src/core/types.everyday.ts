@@ -15,6 +15,15 @@ export interface FormFillOverlayItem {
 }
 
 export type TypoFontFamily = 'sans' | 'serif' | 'mono';
+export type ErrandPresetKind = 'visa-application' | 'ministry-portal' | 'university-admission';
+export type PassportPhotoSizeKind = '40x60mm' | '35x45mm' | '51x51mm';
+export type OfficialLetterKind = 'salary-certificate' | 'leave-request' | 'no-objection';
+
+export interface AttachmentUploadItem {
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly buffer: ArrayBuffer;
+}
 
 export interface TypoPatchItem {
   readonly id: string;
@@ -36,6 +45,29 @@ export interface ReceiptEntryInput {
   readonly storeName: string;
   readonly purchaseDate: string;
   readonly amountText: string;
+  readonly taxText?: string;
+}
+
+export interface PacketChecklistSlot {
+  readonly id: string;
+  readonly label: string;
+  readonly required: boolean;
+  readonly assignedDocId: DocumentId | null;
+}
+
+export interface AcroFormFieldValue {
+  readonly name: string;
+  readonly kind: 'text' | 'checkbox' | 'dropdown' | 'radio';
+  readonly value: string | boolean;
+}
+
+export interface ApprovedSignaturePlacement {
+  readonly id: string;
+  readonly pageIndex: number; // 0-based
+  readonly xRatio: number;
+  readonly yRatio: number;
+  readonly matchedLabel: string;
+  readonly approved: boolean;
 }
 
 export type EverydayToolOperation =
@@ -125,6 +157,8 @@ export type EverydayToolOperation =
       readonly tool: 'booklet-maker';
       readonly documentId: DocumentId;
       readonly rtlBinding: boolean;
+      readonly creepMmPerSheet?: number;
+      readonly lowInkProof?: boolean; // Designer 29: numbered fold-simulation low-ink proof
       readonly outputFileName: string;
     }
   // 16. Strip Hyperlinks
@@ -158,5 +192,115 @@ export type EverydayToolOperation =
       readonly documentId: DocumentId;
       readonly patches: readonly TypoPatchItem[];
       readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputFileName: string;
+    }
+  // Stage 5 Normal User 1: Offline Word (.docx), Excel (.xlsx), PowerPoint (.pptx) to PDF
+  | {
+      readonly tool: 'office-to-pdf';
+      readonly fileName: string;
+      readonly fileBuffer: ArrayBuffer;
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputFileName: string;
+    }
+  // Stage 5 Normal User 2: Ready-made Errand Presets (Visa, Ministry, University)
+  | {
+      readonly tool: 'errand-presets';
+      readonly documentId: DocumentId;
+      readonly preset: ErrandPresetKind;
+      readonly outputFileName: string;
+    }
+  // Stage 5 Normal User 3: Passport & ID Photo Sheets (4x6 cm, 3.5x4.5 cm, 2x2 in on A4)
+  | {
+      readonly tool: 'passport-photo-sheet';
+      readonly photoMimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+      readonly photoBuffer: ArrayBuffer;
+      readonly photoSize: PassportPhotoSizeKind;
+      readonly copiesCount: number; // 0 = fill whole A4 sheet
+      readonly drawCutGuides: boolean;
+      readonly outputFileName: string;
+    }
+  // Stage 5 Normal User 4: Bilingual Letter Templates (Salary, Leave, NOC + signature/stamp)
+  | {
+      readonly tool: 'letter-templates';
+      readonly templateKind: OfficialLetterKind;
+      readonly language: 'ar' | 'en';
+      readonly recipientName: string;
+      readonly organizationName: string;
+      readonly senderName: string;
+      readonly senderIdNumber: string;
+      readonly senderJobTitle: string;
+      readonly detailsText: string;
+      readonly dateText: string;
+      readonly includeOfficialStamp: boolean;
+      readonly signaturePngBytes?: ArrayBuffer;
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputFileName: string;
+    }
+  // Stage 5 Normal User 5: Quick Copy Text from a Photo (OCR without creating a PDF)
+  | {
+      readonly tool: 'photo-to-text';
+      readonly photoMimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+      readonly photoBuffer: ArrayBuffer;
+      readonly language: 'ara+eng' | 'ara' | 'eng';
+      readonly allowRemoteModelDownload?: boolean;
+      readonly outputFileName: string;
+    }
+  // Stage 5 Normal User 6: PDF Attachments Manager (List/Extract or Embed files inside a PDF)
+  | {
+      readonly tool: 'pdf-attachments';
+      readonly documentId: DocumentId;
+      readonly mode: 'extract' | 'attach';
+      readonly attachmentsToAdd?: readonly AttachmentUploadItem[];
+      readonly outputFileName: string;
+    }
+  // v5 Stage 3 — Everyday 01: Application Packet Checklist Builder
+  | {
+      readonly tool: 'application-packet';
+      readonly packetTitle: string;
+      readonly slots: readonly PacketChecklistSlot[];
+      readonly addBookmarks: boolean;
+      readonly outputFileName: string;
+    }
+  // v5 Stage 3 — Everyday 02: Find Repeated / Duplicate Pages
+  | {
+      readonly tool: 'find-duplicate-pages';
+      readonly documentIds: readonly DocumentId[];
+      readonly fileNamesById: Readonly<Record<DocumentId, string>>;
+      readonly mode: 'report-only' | 'remove-duplicates';
+      readonly similarityThreshold: number; // 0.75..0.98
+      readonly outputFileName: string;
+    }
+  // v5 Stage 3 — Everyday 03: Rescue Phone Photo (rectified 4-corner photo -> clean A4 PDF)
+  | {
+      readonly tool: 'rescue-phone-photo';
+      readonly rectifiedImageBuffer: ArrayBuffer;
+      readonly mimeType: 'image/jpeg' | 'image/png';
+      readonly enhanceContrast: boolean;
+      readonly outputFileName: string;
+    }
+  // v5 Stage 3 — Everyday 04: Split by Bookmarks (PDF outline -> named chapter PDFs ZIP)
+  | {
+      readonly tool: 'split-by-bookmarks';
+      readonly documentId: DocumentId;
+      readonly includeFrontMatter: boolean;
+      readonly outputZipName: string;
+    }
+  // v5 Stage 3 — Everyday 05: Fill Real AcroForm Fields (editable, flattened, or both)
+  | {
+      readonly tool: 'fill-acroform';
+      readonly documentId: DocumentId;
+      readonly values: readonly AcroFormFieldValue[];
+      readonly exportMode: 'editable' | 'flattened' | 'both-zip';
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 3 — Everyday 06: Smart Signature Lines (detect repeated lines & stamp approved placements)
+  | {
+      readonly tool: 'smart-signature-lines';
+      readonly documentId: DocumentId;
+      readonly mode: 'detect-only' | 'stamp-approved';
+      readonly placements?: readonly ApprovedSignaturePlacement[];
+      readonly signaturePngBytes?: ArrayBuffer;
+      readonly includeDateStamp: boolean;
+      readonly widthPt: number;
       readonly outputFileName: string;
     };

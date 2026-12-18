@@ -99,8 +99,14 @@ export async function executeBleedCropMarks(
     const mediaH = trimH + slugPt * 2;
     const page = outDoc.addPage([mediaW, mediaH]);
 
-    // Draw original page centered inside the TrimBox
-    page.drawPage(emb, { x: slugPt, y: slugPt, width: trimW, height: trimH });
+    if (op.bleedFillMode === 'extend-edge' && bleedPt > 0) {
+      const scale = Math.max((trimW + bleedPt * 2) / Math.max(1, trimW), (trimH + bleedPt * 2) / Math.max(1, trimH));
+      const drawW = trimW * scale;
+      const drawH = trimH * scale;
+      page.drawPage(emb, { x: slugPt - (drawW - trimW) / 2, y: slugPt - (drawH - trimH) / 2, width: drawW, height: drawH });
+    } else {
+      page.drawPage(emb, { x: slugPt, y: slugPt, width: trimW, height: trimH });
+    }
 
     // Set true print-shop PDF boxes
     page.setTrimBox(slugPt, slugPt, trimW, trimH);
@@ -338,6 +344,7 @@ export async function executeFontInspector(
 
     const subObj = obj.get(PDFName.of('Subtype'));
     const subtype = subObj instanceof PDFName ? subObj.decodeText() : 'Unknown';
+    if (subtype === 'CIDFontType0' || subtype === 'CIDFontType2') continue;
     const baseObj = obj.get(PDFName.of('BaseFont'));
     const baseFont = baseObj instanceof PDFName ? baseObj.decodeText() : 'UnnamedFont';
     const subset = /^[A-Z]{6}\+/.test(baseFont);

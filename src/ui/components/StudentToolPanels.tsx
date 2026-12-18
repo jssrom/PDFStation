@@ -1,8 +1,10 @@
-import type { ChangeEvent } from 'react';
-import type { BookmarkNodeInput, FrontMatterStyle } from '@core/types.campus';
-import type { BrowserBatchAction } from '@core/types.student';
+import { useState, type ChangeEvent } from 'react';
+import type { BookmarkNodeInput, FrontMatterStyle, RedactionBox } from '@core/types.campus';
+import type { BrowserBatchAction, GlossaryTermEntry, OcclusionMaskBox, ThesisFormatRules } from '@core/types.student';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
+import { GlossaryTerm } from './GlossaryTerm';
+import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage5OptionsState {
@@ -46,6 +48,31 @@ export interface Stage5OptionsState {
   readonly thesisChapters: readonly BookmarkNodeInput[];
   readonly thesisFrontStyle: FrontMatterStyle;
   readonly thesisMainDigits: 'arabic-indic' | 'western';
+  // Stage 6 Student Revision Suite
+  readonly formatRules: ThesisFormatRules;
+  readonly cheatSheetBoxes: readonly RedactionBox[];
+  readonly cheatSheetColumns: 2 | 3;
+  readonly cheatSheetTitle: string;
+  readonly coursePackTitle: string;
+  readonly coursePackSemester: string;
+  readonly notebookRemoveGrid: boolean;
+  readonly notebookDarkenStrength: number;
+  readonly notebookDpi: 150 | 200;
+  readonly pastPaperBoxes: readonly RedactionBox[];
+  readonly pastPaperBundleKeyZip: boolean;
+  // v5 Stage 4 Student Pro Suite (09-14)
+  readonly citationContextChars: number;
+  readonly occlusionMasks: readonly OcclusionMaskBox[];
+  readonly occlusionDeckTitle: string;
+  readonly occlusionExportAnkiZip: boolean;
+  readonly glossaryTitle: string;
+  readonly glossaryEntries: readonly GlossaryTermEntry[];
+  readonly glossaryAutoExtract: boolean;
+  readonly readingWpm: number;
+  readonly readingTargetMinutes: number;
+  readonly readingStartPage: number;
+  readonly readingExcludeRefPages: number;
+  readonly receiptCourseName: string;
 }
 
 export interface StudentToolPanelsProps {
@@ -56,6 +83,8 @@ export interface StudentToolPanelsProps {
   readonly onSelectArabicFont: (file: File) => void;
   readonly totalDocsCount: number;
   readonly loadedDocsMeta: readonly { readonly id: string; readonly fileName: string }[];
+  readonly activeDocKey?: string | null;
+  readonly loadActivePdfBuffer?: () => Promise<ArrayBuffer | null>;
 }
 
 export function StudentToolPanels({
@@ -66,9 +95,14 @@ export function StudentToolPanels({
   onSelectArabicFont,
   totalDocsCount,
   loadedDocsMeta,
+  activeDocKey = null,
+  loadActivePdfBuffer,
 }: StudentToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
+  const [thesisStep, setThesisStep] = useState<'details' | 'abstract' | 'toc'>('details');
+  const [verifyReceiptHash, setVerifyReceiptHash] = useState('');
+  const [verifyResultMsg, setVerifyResultMsg] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
     const f = e.target.files?.[0];
@@ -281,6 +315,345 @@ export function StudentToolPanels({
     );
   }
 
+  if (activeTool === 'source-linked-citations') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field">
+          <span>{isAr ? 'طول الاقتباس السياقي المحيط (حرف)' : 'Surrounding quotation context (chars each side)'}</span>
+          <input type="number" min={40} max={260} step={20} className="text-input" value={stage5.citationContextChars} onChange={(e) => { onChange('citationContextChars', Math.min(260, Math.max(40, Number(e.target.value) || 100))); }} />
+        </label>
+        <p className="field-hint" style={{ alignSelf: 'end', margin: 0 }}>
+          {isAr
+            ? 'يصدّر كل تظليل مع رقم الصفحة المطبوع (/PageLabels) ورقم PDF واسم الفصل واقتباس محيط، ويميّز الصفحات غير المؤكدة.'
+            : 'Exports each highlight with printed page label, PDF index, chapter title, and surrounding quotation, flagging uncertain page labels.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'image-occlusion-cards') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'عنوان مجموعة البطاقات' : 'Revision deck title'}</span><input type="text" className="text-input" value={stage5.occlusionDeckTitle} onChange={(e) => { onChange('occlusionDeckTitle', e.target.value); }} placeholder="Anatomy / Circuit Diagram Cards" /></label>
+          <label className="checkbox-label" style={{ alignSelf: 'end' }}>
+            <input type="checkbox" checked={stage5.occlusionExportAnkiZip} onChange={(e) => { onChange('occlusionExportAnkiZip', e.target.checked); }} />
+            <span>{isAr ? 'تضمين صور وملف CSV للاستيراد إلى Anki (ZIP)' : 'Include Anki-ready images + CSV (ZIP)'}</span>
+          </label>
+        </div>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'ارسم مربعاً فوق كل تسمية في الرسم؛ ستُخفى كل تسمية بمفردها في بطاقة اختبار مرتبطة بالشريحة الأصلية.'
+            : 'Draw a box over each diagram label; every card hides one label at a time and links the answer back to the original slide.'}
+        </p>
+        {loadActivePdfBuffer !== undefined && (
+          <InteractivePageCanvas
+            mode="box"
+            docKey={activeDocKey}
+            loadPdfBuffer={loadActivePdfBuffer}
+            boxes={stage5.occlusionMasks}
+            onAddBox={(box) => {
+              onChange('occlusionMasks', [
+                ...stage5.occlusionMasks,
+                { ...box, label: `Label ${String(stage5.occlusionMasks.length + 1)}` },
+              ]);
+            }}
+          />
+        )}
+        {stage5.occlusionMasks.length > 0 && (
+          <ul className="doc-list">
+            {stage5.occlusionMasks.map((m, idx) => (
+              <li key={`occ-${String(idx)}`} className="doc-item">
+                <span><strong>#{String(idx + 1)}</strong> (p.{String(m.pageIndex + 1)})</span>
+                <input
+                  type="text"
+                  className="text-input"
+                  style={{ flex: 1 }}
+                  value={m.label}
+                  placeholder={isAr ? 'اسم التسمية المخفية (الإجابة)' : 'Hidden label answer'}
+                  onChange={(e) => {
+                    onChange('occlusionMasks', stage5.occlusionMasks.map((item, i) => (i === idx ? { ...item, label: e.target.value } : item)));
+                  }}
+                />
+                <button type="button" className="icon-btn" onClick={() => { onChange('occlusionMasks', stage5.occlusionMasks.filter((_, i) => i !== idx)); }}>×</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTool === 'thesis-consistency-check') {
+    return (
+      <div className="tool-panel">
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'يقارن أرقام وعناوين الفصول الظاهرة مع بنود فهرس المحتويات وإشارات PDF المرجعية (Bookmarks) لكشف أي فجوة أو عدم تطابق في أرقام الصفحات.'
+            : 'Compares visible chapter numbers and headings against Table of Contents lines and PDF bookmark destinations to highlight mismatched pairs.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'arabic-tech-glossary') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'عنوان المسرد التقني' : 'Glossary title'}</span><input type="text" className="text-input" value={stage5.glossaryTitle} onChange={(e) => { onChange('glossaryTitle', e.target.value); }} placeholder="Thermodynamics Bilingual Glossary" /></label>
+          <label className="field"><span>{isAr ? 'خط عربي (.ttf / .otf)' : 'Arabic font (.ttf / .otf)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={stage5.glossaryAutoExtract} onChange={(e) => { onChange('glossaryAutoExtract', e.target.checked); }} />
+          <span>{isAr ? 'استخراج المصطلحات الثنائية تلقائياً من الملف المرفوع مثل: الإنتروبيا (Entropy)' : 'Auto-extract bilingual "Arabic (English)" pairs from loaded PDF'}</span>
+        </label>
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <button type="button" className="btn btn--sm" onClick={() => {
+            onChange('glossaryEntries', [
+              ...stage5.glossaryEntries,
+              { id: `gl-${String(Date.now())}`, arabicTerm: '', englishTerm: '', symbol: '', pageRef: '' },
+            ]);
+          }}>+ {isAr ? 'إضافة مصطلح تقني' : 'Add technical term'}</button>
+        </div>
+        <ul className="doc-list">
+          {stage5.glossaryEntries.map((entry, idx) => (
+            <li key={entry.id} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
+              <input type="text" dir="rtl" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={entry.arabicTerm} placeholder={isAr ? 'المصطلح العربي' : 'Arabic term'} onChange={(e) => { onChange('glossaryEntries', stage5.glossaryEntries.map((g, i) => (i === idx ? { ...g, arabicTerm: e.target.value } : g))); }} />
+              <input type="text" dir="ltr" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={entry.englishTerm} placeholder="English term" onChange={(e) => { onChange('glossaryEntries', stage5.glossaryEntries.map((g, i) => (i === idx ? { ...g, englishTerm: e.target.value } : g))); }} />
+              <input type="text" dir="ltr" className="text-input" style={{ inlineSize: '90px' }} value={entry.symbol} placeholder="ΔS / F=ma" onChange={(e) => { onChange('glossaryEntries', stage5.glossaryEntries.map((g, i) => (i === idx ? { ...g, symbol: e.target.value } : g))); }} />
+              <input type="text" dir="ltr" className="text-input" style={{ inlineSize: '74px' }} value={entry.pageRef} placeholder="p.12" onChange={(e) => { onChange('glossaryEntries', stage5.glossaryEntries.map((g, i) => (i === idx ? { ...g, pageRef: e.target.value } : g))); }} />
+              <button type="button" className="icon-btn" onClick={() => { onChange('glossaryEntries', stage5.glossaryEntries.filter((_, i) => i !== idx)); }}>×</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  if (activeTool === 'reading-queue-builder') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field"><span>{isAr ? 'سرعة القراءة (كلمة/دقيقة)' : 'Reading speed (WPM)'}</span><input type="number" min={60} max={600} step={10} className="text-input" value={stage5.readingWpm} onChange={(e) => { onChange('readingWpm', Math.min(600, Math.max(60, Number(e.target.value) || 180))); }} /></label>
+        <label className="field"><span>{isAr ? 'الوقت المتاح للجلسة (دقيقة)' : 'Available study time (minutes)'}</span><input type="number" min={3} max={240} step={5} className="text-input" value={stage5.readingTargetMinutes} onChange={(e) => { onChange('readingTargetMinutes', Math.min(240, Math.max(3, Number(e.target.value) || 20))); }} /></label>
+        <label className="field"><span>{isAr ? 'ابدأ من الصفحة (نقطة الاستكمال)' : 'Start at page (resume point)'}</span><input type="number" min={1} className="text-input" value={stage5.readingStartPage} onChange={(e) => { onChange('readingStartPage', Math.max(1, Number(e.target.value) || 1)); }} /></label>
+        <label className="field"><span>{isAr ? 'استبعاد آخر N صفحة (المراجع)' : 'Exclude last N reference pages'}</span><input type="number" min={0} max={50} className="text-input" value={stage5.readingExcludeRefPages} onChange={(e) => { onChange('readingExcludeRefPages', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'submission-receipt') {
+    const handleVerifyFile = (e: ChangeEvent<HTMLInputElement>): void => {
+      const f = e.target.files?.[0];
+      if (f !== undefined) {
+        void f.arrayBuffer().then(async (buf) => {
+          const digest = await crypto.subtle.digest('SHA-256', buf);
+          const hex = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+          const expected = verifyReceiptHash.trim().toLowerCase();
+          if (expected.length === 0) {
+            setVerifyResultMsg({ ok: true, text: `SHA-256: ${hex}` });
+          } else if (hex === expected) {
+            setVerifyResultMsg({ ok: true, text: isAr ? `✓ تطابق تام! الملف "${f.name}" يطابق بصمة الإيصال.` : `✓ Exact match! "${f.name}" matches the receipt SHA-256.` });
+          } else {
+            setVerifyResultMsg({ ok: false, text: isAr ? `⚠ عدم تطابق! الملف "${f.name}" مختلف عن نسخة الإيصال.` : `⚠ Mismatch! "${f.name}" differs from the verified receipt copy.` });
+          }
+        });
+      }
+      e.target.value = '';
+    };
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'اسم المقرر / التسليم' : 'Course / assignment title'}</span><input type="text" className="text-input" value={stage5.receiptCourseName} onChange={(e) => { onChange('receiptCourseName', e.target.value); }} placeholder="CS301 — Final Project" /></label>
+          <label className="field"><span>{isAr ? 'الحد الأقصى للبوابة (MB)' : 'Portal size limit (MB)'}</span><input type="number" min={1} max={100} className="text-input" value={stage5.lmsMaxSizeMb} onChange={(e) => { onChange('lmsMaxSizeMb', Math.max(1, Number(e.target.value) || 5)); }} /></label>
+        </div>
+        <details className="result-more-menu" style={{ marginBlockStart: 0 }}>
+          <summary>🔍 {isAr ? 'إعادة فحص ومطابقة ملف قبل الرفع (SHA-256)' : 'Recheck exact file against a receipt before upload (SHA-256)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.45rem' }}>
+            <label className="field">
+              <span>{isAr ? 'الصق بصمة SHA-256 من الإيصال' : 'Paste SHA-256 checksum from your receipt'}</span>
+              <input type="text" dir="ltr" className="text-input" value={verifyReceiptHash} onChange={(e) => { setVerifyReceiptHash(e.target.value); }} placeholder="e3b0c44298fc1c14..." />
+            </label>
+            <label className="btn btn--sm">
+              <span>📄 {isAr ? 'اختر الملف المراد مطابقته' : 'Select file to verify checksum'}</span>
+              <input type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={handleVerifyFile} />
+            </label>
+            {verifyResultMsg !== null && (
+              <p className={verifyResultMsg.ok ? 'field-hint text-safe' : 'field-hint text-warn'} style={{ margin: 0, wordBreak: 'break-all' }}>
+                {verifyResultMsg.text}
+              </p>
+            )}
+          </div>
+        </details>
+      </div>
+    );
+  }
+
+  if (activeTool === 'citation-crosscheck') {
+    return (
+      <div className="tool-panel">
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'يفحص الاقتباسات داخل النص مثل (Al-Harthi, 2025) أو [1] ويقارنها بقائمة المراجع ليكشف الاقتباسات المفقودة أو المراجع غير المستشهد بها.'
+            : 'Scans in-text citations such as (Al-Harthi, 2025) or [1] against your Reference list to flag missing or uncited entries.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'thesis-format-check') {
+    const exportRulesJson = (): void => {
+      const blob = new Blob([JSON.stringify(stage5.formatRules, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'university-format-rules.json';
+      a.click();
+      window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+    };
+    const importRulesJson = (e: ChangeEvent<HTMLInputElement>): void => {
+      const f = e.target.files?.[0];
+      if (f !== undefined) {
+        void f.text().then((txt) => {
+          try {
+            const p = JSON.parse(txt) as Record<string, unknown>;
+            onChange('formatRules', {
+              minMarginMm: typeof p['minMarginMm'] === 'number' ? p['minMarginMm'] : stage5.formatRules.minMarginMm,
+              minFontSizePt: typeof p['minFontSizePt'] === 'number' ? p['minFontSizePt'] : stage5.formatRules.minFontSizePt,
+              maxFontSizePt: typeof p['maxFontSizePt'] === 'number' ? p['maxFontSizePt'] : stage5.formatRules.maxFontSizePt,
+              minLineSpacingRatio: typeof p['minLineSpacingRatio'] === 'number' ? p['minLineSpacingRatio'] : stage5.formatRules.minLineSpacingRatio,
+            });
+          } catch { /* ignore malformed json */ }
+        });
+      }
+      e.target.value = '';
+    };
+    return (
+      <div className="tool-panel">
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <button type="button" className="btn btn--sm" onClick={exportRulesJson}>⬇ {isAr ? 'تصدير قواعد الجامعة (JSON)' : 'Export rules (JSON)'}</button>
+          <label className="btn btn--sm">
+            <span>⬆ {isAr ? 'استيراد قواعد (JSON)' : 'Import rules (JSON)'}</span>
+            <input type="file" accept="application/json,.json" onChange={importRulesJson} style={{ display: 'none' }} />
+          </label>
+        </div>
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'أقل هامش مسموح (مم)' : 'Minimum margin (mm)'}</span><input type="number" min={5} max={50} className="text-input" value={stage5.formatRules.minMarginMm} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minMarginMm: Math.max(5, Number(e.target.value) || 20) }); }} /></label>
+          <label className="field"><span>{isAr ? 'أصغر حجم خط للمتن (pt)' : 'Min body font (pt)'}</span><input type="number" min={8} max={18} className="text-input" value={stage5.formatRules.minFontSizePt} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minFontSizePt: Math.max(8, Number(e.target.value) || 11) }); }} /></label>
+          <label className="field"><span>{isAr ? 'أكبر حجم خط للمتن (pt)' : 'Max body font (pt)'}</span><input type="number" min={10} max={24} className="text-input" value={stage5.formatRules.maxFontSizePt} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, maxFontSizePt: Math.max(10, Number(e.target.value) || 14) }); }} /></label>
+          <label className="field"><span>{isAr ? 'أقل تباعد أسطر (مثال: 1.5)' : 'Min line spacing (e.g. 1.5)'}</span><input type="number" min={1} max={3} step={0.1} className="text-input" value={stage5.formatRules.minLineSpacingRatio} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minLineSpacingRatio: Math.max(1, Number(e.target.value) || 1.2) }); }} /></label>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTool === 'cheat-sheet-builder') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'عنوان ورقة المراجعة' : 'Revision sheet title'}</span><input type="text" className="text-input" value={stage5.cheatSheetTitle} onChange={(e) => { onChange('cheatSheetTitle', e.target.value); }} placeholder="Physics Formula Sheet" /></label>
+          <SegmentedControl
+            label={isAr ? 'عدد الأعمدة في A4' : 'Columns on A4'}
+            value={stage5.cheatSheetColumns}
+            onChange={(val) => { onChange('cheatSheetColumns', val); }}
+            options={[
+              { value: 2 as const, label: isAr ? 'عمودان (أوضح)' : '2 columns (clearer)' },
+              { value: 3 as const, label: isAr ? '3 أعمدة (أكثر كثافة)' : '3 columns (dense)' },
+            ]}
+          />
+        </div>
+        {loadActivePdfBuffer !== undefined && (
+          <InteractivePageCanvas
+            mode="box"
+            docKey={activeDocKey}
+            loadPdfBuffer={loadActivePdfBuffer}
+            boxes={stage5.cheatSheetBoxes}
+            onAddBox={(box) => { onChange('cheatSheetBoxes', [...stage5.cheatSheetBoxes, box]); }}
+          />
+        )}
+        {stage5.cheatSheetBoxes.length > 0 && (
+          <div className="actions-row" style={{ marginBlockStart: 0 }}>
+            <span className="meta-chip">{isAr ? `المقتطفات المحددة: ${String(stage5.cheatSheetBoxes.length)}` : `Selected snippets: ${String(stage5.cheatSheetBoxes.length)}`}</span>
+            <button type="button" className="btn btn--sm" onClick={() => { onChange('cheatSheetBoxes', []); }}>{isAr ? 'مسح الكل' : 'Clear snippets'}</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTool === 'course-pack-builder') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'اسم المقرر الدراسي' : 'Course title'}</span><input type="text" className="text-input" value={stage5.coursePackTitle} onChange={(e) => { onChange('coursePackTitle', e.target.value); }} placeholder="MECH 310 — Thermodynamics" /></label>
+          <label className="field"><span>{isAr ? 'الفصل الدراسي' : 'Semester'}</span><input type="text" className="text-input" value={stage5.coursePackSemester} onChange={(e) => { onChange('coursePackSemester', e.target.value); }} placeholder="Fall 2026" /></label>
+          <label className="field"><span>{isAr ? 'خط عربي لعناوين المحاضرات (اختياري)' : 'Arabic font (optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? `المحاضرات المرفوعة حالياً: ${String(totalDocsCount)} — سيتم استخراج عنوان كل محاضرة من صفحتها الأولى وإنشاء فواصل وفهرس محتويات وفهارس جانبية تلقائياً.`
+            : `Loaded lectures: ${String(totalDocsCount)} — each lecture will be auto-titled from page 1 with divider pages, TOC, and clickable bookmarks.`}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'clean-notebook-scans') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label="DPI"
+            value={stage5.notebookDpi}
+            onChange={(val) => { onChange('notebookDpi', val); }}
+            options={[
+              { value: 150 as const, label: '150 DPI' },
+              { value: 200 as const, label: '200 DPI (Crisp)' },
+            ]}
+          />
+          <label className="field">
+            <span>{isAr ? `درجة تغميق الخط اليدوي (${String(stage5.notebookDarkenStrength)})` : `Handwriting ink darkening (${String(stage5.notebookDarkenStrength)})`}</span>
+            <input type="range" min={1} max={3} step={0.5} value={stage5.notebookDarkenStrength} onChange={(e) => { onChange('notebookDarkenStrength', Number(e.target.value) || 2); }} />
+          </label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={stage5.notebookRemoveGrid} onChange={(e) => { onChange('notebookRemoveGrid', e.target.checked); }} />
+          <span>{isAr ? 'إزالة السطور الملونة وشبكة المربعات من خلفية الدفتر' : 'Remove coloured ruled lines and graph grid from notebook background'}</span>
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'past-paper-selftest') {
+    return (
+      <div className="tool-panel">
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'ارسم مربعات فوق مناطق الإجابات المحلولة لتحويلها إلى فراغات تدريب مرقّمة.'
+            : 'Draw boxes over solved answers to turn them into numbered practice areas.'}
+        </p>
+        {loadActivePdfBuffer !== undefined && (
+          <InteractivePageCanvas
+            mode="box"
+            docKey={activeDocKey}
+            loadPdfBuffer={loadActivePdfBuffer}
+            boxes={stage5.pastPaperBoxes}
+            onAddBox={(box) => { onChange('pastPaperBoxes', [...stage5.pastPaperBoxes, box]); }}
+          />
+        )}
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <span className="meta-chip">{isAr ? `مناطق الإجابات المخفية: ${String(stage5.pastPaperBoxes.length)}` : `Hidden answer regions: ${String(stage5.pastPaperBoxes.length)}`}</span>
+          {stage5.pastPaperBoxes.length > 0 && (
+            <button type="button" className="btn btn--sm" onClick={() => { onChange('pastPaperBoxes', []); }}>{isAr ? 'مسح المربعات' : 'Clear boxes'}</button>
+          )}
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={stage5.pastPaperBundleKeyZip} onChange={(e) => { onChange('pastPaperBundleKeyZip', e.target.checked); }} />
+          <span>{isAr ? 'حفظ نسخة التدريب + الورقة الأصلية المحلولة كمفتاح إجابة في ملف ZIP' : 'Bundle practice copy + original solved paper as Answer Key in a ZIP'}</span>
+        </label>
+      </div>
+    );
+  }
+
   // Thesis-Ready Wizard (Student 1 & 2) with JSON University Template Export / Import!
   const exportThesisTemplateJson = (): void => {
     const payload = {
@@ -326,16 +699,27 @@ export function StudentToolPanels({
 
   return (
     <div className="tool-panel">
-      <div className="actions-row" style={{ marginBlockStart: 0 }}>
+      <SegmentedControl
+        label={isAr ? 'خطوات إعداد الرسالة' : 'Thesis wizard steps'}
+        value={thesisStep}
+        onChange={setThesisStep}
+        options={[
+          { value: 'details' as const, label: isAr ? '١. البيانات والغلاف' : '1. Details & cover' },
+          { value: 'abstract' as const, label: isAr ? '٢. الإقرار والملخص' : '2. Declaration & abstract' },
+          { value: 'toc' as const, label: isAr ? '٣. الفهرس والترقيم' : '3. Contents & numbering' },
+        ]}
+      />
+      <div className="actions-row" style={{ marginBlockStart: '0.25rem' }}>
         <button type="button" className="btn btn--sm" onClick={exportThesisTemplateJson}>
-          ⬇ {isAr ? 'تصدير قالب الجامعة (JSON)' : 'Export University Template (JSON)'}
+          ⬇ {isAr ? 'تصدير قالب الجامعة (JSON)' : 'Export university template (JSON)'}
         </button>
         <label className="btn btn--sm">
-          <span>⬆ {isAr ? 'استيراد قالب (JSON)' : 'Import Template (JSON)'}</span>
+          <span>⬆ {isAr ? 'استيراد قالب (JSON)' : 'Import template (JSON)'}</span>
           <input type="file" accept="application/json,.json" onChange={importThesisTemplateJson} style={{ display: 'none' }} />
         </label>
       </div>
 
+      {thesisStep === 'details' && (
       <div className="form-grid">
         <label className="field"><span>{isAr ? 'الاتجاه' : 'Direction'}</span><select className="select-input" value={stage5.thesisDirection} onChange={(e) => { onChange('thesisDirection', e.target.value as 'rtl' | 'ltr'); }}><option value="ltr">English (LTR)</option><option value="rtl">العربية (RTL)</option></select></label>
         <label className="field"><span>{isAr ? 'قالب الغلاف' : 'Cover Template'}</span><select className="select-input" value={stage5.thesisTemplate} onChange={(e) => { onChange('thesisTemplate', e.target.value as 'classic' | 'modern' | 'calligraphic'); }}><option value="classic">{isAr ? 'كلاسيكي' : 'Classic'}</option><option value="modern">{isAr ? 'عصري' : 'Modern'}</option><option value="calligraphic">{isAr ? 'زخرفي' : 'Calligraphic'}</option></select></label>
@@ -348,7 +732,10 @@ export function StudentToolPanels({
         <label className="field"><span>{isAr ? 'المشرف' : 'Supervisor'}</span><input type="text" className="text-input" value={stage5.thesisSupervisor} onChange={(e) => { onChange('thesisSupervisor', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
       </div>
+      )}
 
+      {thesisStep === 'abstract' && (
+      <>
       <label className="checkbox-label">
         <input type="checkbox" checked={stage5.thesisIncludeDeclaration} onChange={(e) => { onChange('thesisIncludeDeclaration', e.target.checked); }} />
         <span>{isAr ? 'إضافة صفحة إقرار الأمانة العلمية' : 'Include Declaration of Originality page'}</span>
@@ -374,6 +761,11 @@ export function StudentToolPanels({
         </div>
       )}
 
+      </>
+      )}
+
+      {thesisStep === 'toc' && (
+      <>
       <label className="checkbox-label">
         <input type="checkbox" checked={stage5.thesisIncludeToc} onChange={(e) => { onChange('thesisIncludeToc', e.target.checked); }} />
         <span>{isAr ? 'توليد صفحة فهرس محتويات تلقائية من الفصول أدناه + PageLabels' : 'Auto-generate Table of Contents page + real PDF /PageLabels'}</span>
@@ -392,6 +784,8 @@ export function StudentToolPanels({
           </li>
         ))}
       </ul>
+      </>
+      )}
     </div>
   );
 }

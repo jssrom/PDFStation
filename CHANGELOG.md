@@ -1,42 +1,26 @@
 # Changelog
 
-All notable changes to **PDF Studio (`PDFToolbox-WASM`)** are documented here.
+## [5.0.0] — 2026-12-18
 
-## [3.0.0] — 2026-12-17
+Built directly on top of the audit-hardened `v4.0.0` foundation (all 28 audit findings `F01`–`F28` resolved, including conservative full-run Redact by Search, multi-page Anonymous Marking, scoped Panic Clear, per-document metadata drafts, enforced password confirmation, and ESLint/Playwright CI hardening), delivering all **97 product, design, role, and mobile-store recommendations** across 6 cumulative stages.
 
-### Critical Reliability & Accuracy Fixes (Stage 1)
-- **Fixed white-paper rasterization (`alpha = false`):** Resolved transparent-black paper reads in MuPDF across Invert Dark Slides, Remove Blanks, Visual Diff, Split Submissions, Auto-Crop, and True Redaction.
-- **Fixed mixed-direction Arabic/digit/English PDF drawing (`bidiPdfDraw.ts`):** Numbers, dates, student IDs, and English words inside Arabic runs now render in proper reading order across all engines.
-- **Fixed rotated-page geometry (`pageGeometry.ts`):** Corrected 90° and 270° corner coordinate transforms with CropBox offsets.
-- **Hardened Redact by Search:** Mapped exact character sub-spans via `viewport.convertToViewportRectangle()` and added mandatory post-redaction text verification.
-- **Restored True Offline PWA Mode:** Workbox now precaches `.wasm`, `.mjs`, and app workers (`35 MB` limit) with a Playwright offline E2E check.
-- **Upgraded OCR, Receipt Totals & Exam Builder:** Added opt-in cached OCR + Unicode Arabic layer, 3-decimal/Arabic-Indic multi-currency receipt totals (`OMR`, `KWD`, `BHD`), and genuine seeded Version B exam page shuffling with an Answer Key Map.
+### v5 Stage 1 — Visual Design, Structure & Document Feedback (`68`–`97`)
+- Added above-the-fold `Choose files` + `Try sample` hero bar, compressed single-row header, Settings unread dot (retiring persistent top What's New banner), 2-tab Pinned/Recent shelf (4 items + More), balanced `4×2` home grid collapsing into an active-job breadcrumb, aligned file rows with extension-preserving truncation, and collapsible prior-output shelf.
+- Tuned quiet light (`#F4F7FB`) & neutral dark (`#090F1D` / `#111B2E`) palettes, bilingual text scale, `1.65` Arabic line-height with zero letter-spacing, flat cards, opaque action bar, and two-ring focus indicators.
+- Upgraded thumbnails with `1:1.414` paper aspect ratio, rotation badges, source-doc `A`/`B`/`C` tabs, and `→ #N` drag destination ghosts; added `SizeLimitBar`, synchronized Zoom/Pan + Side-by-Side `BeforeAfterSlider`, Visual Diff clickable shape strip, `RedactionProofView`, `PrintSheetDiagram`, real `Reading / Processing / Writing` phases, and `EmptyStateIllustration`.
 
-### 22 Bug Fixes & 9 Logical Improvements (Stage 2)
-- Merge preserves remapped chapter bookmarks and `/AcroForm` fillable fields; Replace Page remaps bookmarks.
-- Print Preflight parses content streams (`q/Q/cm/Do`) for real placed-image DPI; Visual Diff header matches row statuses.
-- RTL alignment on generated Group Dividers, Thesis Declaration, paginated Thesis TOC, and Sign-In sheets; RFC-4180 CSV parser; `/QuadPoints` highlight text extraction; full XMP PDF/A check; real 2-sheet landscape A4 magnification for 150% Large Print; `<bdi>` filenames; legacy backup migration.
+### v5 Stage 2 — UI, UX & Ease of Use (`32`–`51`)
+- Added accepted-format dropzone badges, explicit `Slot A / Slot B + Swap` (`PairedDocSlots`), Command Palette parent paths & Gulf Arabic / everyday question matching, `NumericUnitField` with commit validation, single-tab-stop keyboard-complete `VirtualizedThumbnailGrid` with localized Arabic/English ARIA labels, dismissible inspection routes, destructive-cost previews, 2-candidate Page 1 `CompressionProofModal`, Pipeline Dry-Run validator, tool-matched built-in sample PDFs, Western/Arabic-Indic page-range sentences, inline fix-in-place buttons, plain-language 3-tier storage guide, and honest Save-again recovery guidance.
 
-### Architecture, WCAG Contrast & UX Polish (Stages 3–4)
-- Replaced monolithic sidebar arrays with modular `toolRegistry.ts`, job-based `ToolSidebar` with role filters, `UnifiedToolFrame` mode tabs, domain-named folders (`arabic`, `student`, `teacher`, `raster`, `designer`), expanded `ar.ts`/`en.ts` locales, and CSS `@layer` cascade files.
-- Upgraded colour palette to WCAG AA/AAA contrast (`#0369a1` at `5.93:1`, visible `3.16:1+` borders, `>= 4.5:1` status sets, quiet group hue dots), added `BrandLogo`, `og-preview.png`, `AppFooter` + About modal, private Report-a-Problem builder, `#styleguide`, segmented controls, action-named buttons, Replace-vs-Keep chaining, `beforeunload` guard, and persisted tool settings.
+### v5 Stage 3 — Everyday Users Pro Suite (`01`–`08`)
+- Added **Application Packet Checklist Builder**, **Find & Remove Repeated Pages**, **Rescue Phone Photo** (4-corner movable 8-DOF homography warp), **Split by Bookmarks**, **Fill Real AcroForm Fields** (editable/flattened/both), **Smart Repeated Signature-Line Detection**, **Receipt Reconciliation** (tax columns, duplicate date+amount alerts, 3-decimal OMR), and **Shared-PC Local Auto-Clear Timer**.
 
-### New Feature Suites (Stages 5–7)
-- **Normal User (8):** Web Share Target + `file_handlers`, Split by Size, Repair Damaged PDF, Auto-Straighten Sideways Pages, Session-Scoped Password Memory, Repeat Last Job, Fix Typo in Place, and Saved Reusable Form Layouts.
-- **Student & Teacher (12):** Offline BibTeX/RIS References (APA/IEEE), Chapter Word Count vs. Limit, Side-by-Side Bilingual Abstract, Highlight-to-Quiz Sheet, Camera Auto-Capture Burst, Read Page Aloud, Marks Back to Roster CSV, Tap-to-Fill Rubric Stamp, Comment Bank, Anonymous Marking + Name Restore, Arabic/Maths/Graph Practice Paper, and Exam Room Desk Labels & Seating Plan.
-- **Designer Print Studio (6):** 3 mm Bleed & Crop Marks (`/TrimBox`/`/BleedBox`), RGB/CMYK/Spot Colour Preflight, Font Inspector, Export to SVG & Transparent PNG, Step-and-Repeat Imposition (A4/SRA3), and Page Colour Palette Extractor (Hex + CSS + Swatch Card PDF).
+### v5 Stage 4 — Student Pro Suite (`09`–`14`)
+- Added **Source-Linked Highlight Citations** (printed `/PageLabels`, PDF index, chapter, context quotes & uncertain label flags), **Image-Occlusion Lecture Revision Cards** (PDF + Anki ZIP), **Thesis Consistency Checker** (headings vs. TOC vs. bookmarks), **Arabic Technical Glossary Builder** (auto-extraction + PDF/CSV), **WPM Reading Queue Packet Builder**, and **SHA-256 Submission Receipt + Pre-Upload Verifier**.
 
----
-### ملخص التحديث (العربية — الإصدار 3.0.0)
-- إصلاح جميع الأخطاء الحرجة الثمانية (العمل دون اتصال، عرض الأرقام والإنجليزية داخل العربية، إحداثيات الصفحات المدوّرة 90°/270°، دقة الطمس بالبحث والتحقق منه، مجموع العملات بـ 3 خانات عشرية للريال العماني، وخلط صفحات نسخة الاختبار B مع خريطة الإجابة).
-- إعادة هيكلة المشروع بسجل أدوات موحّد وتصنيف حسب المهمة مع فلاتر الأدوار (الكل / يومي / طالب / معلم) وتحسين تباين الألوان وفق WCAG.
-- إضافة 26 أداة وميزة جديدة للمستخدم اليومي والطلاب والمعلمين ومصممي الطباعة (إصلاح الملفات التالفة، التقسيم بالحجم، تصحيح الأخطاء المطبعية، المراجع من BibTeX/RIS، حساب كلمات الفصول، التصحيح المجهول، ورق الخط العربي والبياني، هوامش القص 3 مم، فحص ألوان CMYK/RGB والخطوط، تصدير SVG/PNG شفاف، وتكرار البطاقات على A4/SRA3).
+### v5 Stage 5 — Teacher Pro Suite (`15`–`20`)
+- Added **OMR Completed Bubble-Sheet Reader** with ambiguous/double/light-mark review queue, **Locked Question-Block Shuffling** (`blockGroupId`) in Question Bank, **Cross-Teacher Rubric Moderation Comparator**, **Private Student Feedback Return** with recipient-match confirmation, **Pre-Split Scanned Stack Verification**, and **Accessible Exam Variants** (Large Print, Extra Spacing, High Contrast).
 
-## [2.1.0] — 2026-12-17
-- Integrated the 5-stage **BayanPDF Arabic Repair & Native RTL Vector PDF Export Studio**.
-
-## [2.0.0] — 2026-12-17
-- Expanded suite with Student Academic tools, Teacher Classroom batch suite, and Everyday quick flows.
-
-## [1.0.0] — 2026-12-16
-- Initial offline-first WebAssembly PDF utility release (Merge, Split, Organize, Compress, AES-256, Arabic Watermarks, and Tauri 2 Desktop Pro).
+### v5 Stage 6 — Designers Pro Suite (`21`–`31`) & Mobile Store Scaffolds (`52`–`67`)
+- Added **Visual Page Box Inspector**, **Actual Bleed Coverage Checker**, **CMYK Plate Separations Preview**, **Hairline Thin-Line Finder**, **Translated AR/EN Layout Comparator**, **Reusable Vector Region SVG Extractor**, **Low-Ink Booklet Imposition Proof**, **Typography & Arabic Glyph Audit**, and **Print Handoff Package ZIP**.
+- Added `src-tauri/ios-shortcuts-intents.json` (iOS Files Extension & Siri Shortcuts manifest), `scripts/verify-android-16kb.sh` (Android 16 KB ELF page-size verifier), and complete App Store & Google Play release checklists.

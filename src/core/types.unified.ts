@@ -11,7 +11,7 @@ import type { EverydayToolOperation } from './types.everyday';
 import type { Stage5ToolOperation } from './types.student';
 import type { DesignerToolOperation } from './types.designer';
 import type { Stage6ToolOperation } from './types.teacher';
-import type { SecurityOperation, WatermarkAndNumberingOperation } from './types.v2';
+import type { SecurityOperation, WatermarkAndNumberingOperation } from './types.securityAndBatch';
 
 export type UnifiedToolOperation =
   | ToolOperation
@@ -23,7 +23,7 @@ export type UnifiedToolOperation =
   | Stage6ToolOperation
   | DesignerToolOperation;
 
-export type ActiveWorkspaceTool = UnifiedToolOperation['tool'] | 'desktop-batch' | 'bayan-arabic-studio';
+export type ActiveWorkspaceTool = UnifiedToolOperation['tool'] | 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure';
 
 export type UnifiedWorkerRequest =
   | {
@@ -102,7 +102,15 @@ export function extractUnifiedTransferables(request: UnifiedWorkerRequest): Tran
       op.tool === 'bibtex-references' ||
       op.tool === 'highlights-to-quiz' ||
       op.tool === 'practice-paper' ||
-      op.tool === 'exam-room-labels'
+      op.tool === 'exam-room-labels' ||
+      op.tool === 'office-to-pdf' ||
+      op.tool === 'course-pack-builder' ||
+      op.tool === 'question-bank-exam' ||
+      op.tool === 'report-card-merge' ||
+      op.tool === 'ministry-plan-template' ||
+      op.tool === 'arabic-tech-glossary' ||
+      op.tool === 'private-feedback-return' ||
+      op.tool === 'accessible-exam-variants'
     ) {
       if (op.arabicFontBytes !== undefined) seen.add(op.arabicFontBytes);
     } else if (op.tool === 'sign-handwritten') {
@@ -115,6 +123,22 @@ export function extractUnifiedTransferables(request: UnifiedWorkerRequest): Tran
     } else if (op.tool === 'receipts-binder') {
       for (const r of op.receipts) seen.add(r.buffer);
       if (op.arabicFontBytes !== undefined) seen.add(op.arabicFontBytes);
+    } else if (op.tool === 'passport-photo-sheet' || op.tool === 'photo-to-text') {
+      seen.add(op.photoBuffer);
+    } else if (op.tool === 'letter-templates') {
+      if (op.signaturePngBytes !== undefined) seen.add(op.signaturePngBytes);
+      if (op.arabicFontBytes !== undefined) seen.add(op.arabicFontBytes);
+    } else if (op.tool === 'pdf-attachments' && op.attachmentsToAdd !== undefined) {
+      for (const att of op.attachmentsToAdd) seen.add(att.buffer);
+    } else if (op.tool === 'portfolio-builder' && op.images !== undefined) {
+      for (const img of op.images) seen.add(img.buffer);
+    } else if (op.tool === 'rescue-phone-photo') {
+      seen.add(op.rectifiedImageBuffer);
+    } else if (op.tool === 'smart-signature-lines' && op.signaturePngBytes !== undefined) {
+      seen.add(op.signaturePngBytes);
+    }
+    if (op.tool === 'office-to-pdf') {
+      seen.add(op.fileBuffer);
     }
   }
 

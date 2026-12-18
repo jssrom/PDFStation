@@ -34,6 +34,11 @@ export function localizeToolboxError(
       ? 'حجم الملف يتجاوز مساحة الذاكرة المتاحة على جهازك. جرّب تقسيم الملف أولاً أو إغلاق التبويبات الأخرى.'
       : 'File size exceeds available device memory. Try splitting the PDF first or closing other tabs.';
   }
+  if (code === 'ARABIC_FONT_REQUIRED') {
+    return isAr
+      ? 'تم رصد نص عربي ولكن لم يتم إرفاق خط عربي (.ttf / .otf). أرفق خطاً عربياً في خيارات الأداة حتى لا تختفي الحروف العربية من ملف PDF الناتج.'
+      : 'Arabic text was detected, but no Arabic TTF/OTF font was attached. Please select an Arabic font file in the tool options so Arabic letters are not omitted.';
+  }
   if (code === 'OCR_MODELS_NOT_INSTALLED') {
     return isAr
       ? 'حزمة التعرّف الضوئي (OCR) غير محمّلة على جهازك بعد. فعّل خيار «تنزيل حزمة OCR لمرة واحدة (~12 MB)» أعلاه ليتم حفظها محلياً والعمل بدون إنترنت لاحقاً.'

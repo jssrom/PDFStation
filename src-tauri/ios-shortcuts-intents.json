@@ -1,0 +1,37 @@
+{
+  "schema": "apple-app-intents-v1",
+  "appBundleId": "org.pdftoolbox.wasm.studio",
+  "version": "5.0.0",
+  "filesAppExtension": {
+    "displayNameEn": "Quick PDF Studio Action",
+    "displayNameAr": "إجراء سريع عبر استوديو PDF",
+    "supportedUTIs": ["com.adobe.pdf", "public.jpeg", "public.png"],
+    "returnsCopyToSourceFolder": true
+  },
+  "shortcutsActions": [
+    {
+      "identifier": "MergePdfsIntent",
+      "titleEn": "Merge PDFs Locally",
+      "titleAr": "دمج ملفات PDF محلياً",
+      "inputs": ["files: [PDFDocument]"],
+      "outputs": ["mergedPdf: PDFDocument"],
+      "structuredErrors": ["EMPTY_INPUT", "ENCRYPTED_FILE"]
+    },
+    {
+      "identifier": "CompressToTargetSizeIntent",
+      "titleEn": "Compress PDF Under Target MB",
+      "titleAr": "ضغط PDF تحت حجم محدد (MB)",
+      "inputs": ["file: PDFDocument", "maxSizeMb: Number (default 2)"],
+      "outputs": ["compressedPdf: PDFDocument"],
+      "structuredErrors": ["TARGET_UNREACHABLE", "ENCRYPTED_FILE"]
+    },
+    {
+      "identifier": "MakeHandoutIntent",
+      "titleEn": "Create Slides-per-Page Handout",
+      "titleAr": "تجهيز ملخص عدة شرائح في صفحة",
+      "inputs": ["file: PDFDocument", "slidesPerPage: 2 | 4 | 6", "noteLines: Boolean"],
+      "outputs": ["handoutPdf: PDFDocument"],
+      "structuredErrors": ["EMPTY_INPUT"]
+    }
+  ]
+}

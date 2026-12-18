@@ -49,7 +49,7 @@ describe('Stage 6 Student & Teacher Expansion Suite (12 Features)', () => {
     const apa = formatCitation(first, 'apa', 'en', 1);
     const ieee = formatCitation(first, 'ieee', 'en', 1);
     expect(apa).toContain('Al-Kindi, M., & Al-Harthi, F. (2026).');
-    expect(ieee).toContain('[1] Al-Kindi, M., and Al-Harthi, F.,');
+    expect(ieee).toContain('[1] M. Al-Kindi and F. Al-Harthi,');
 
     const ris = 'TY  - JOUR\nAU  - Smith, J.\nTI  - Offline PDF Tools\nPY  - 2025\nJO  - Web Review\nER  -';
     expect(parseBibTexAndRis(ris)).toHaveLength(1);
@@ -154,11 +154,13 @@ describe('Stage 6 Student & Teacher Expansion Suite (12 Features)', () => {
       { [d1]: b1, [d2]: b2 },
       () => {},
     );
+    expect(anonOut).toHaveLength(2);
     const entries = unzipSync(new Uint8Array(anonOut[0]?.buffer ?? new ArrayBuffer(0)));
     expect(Object.keys(entries)).toContain('BLIND-001.pdf');
-    expect(Object.keys(entries)).toContain('anonymous_key_KEEP_PRIVATE.csv');
+    expect(Object.keys(entries)).not.toContain('anonymous_key_KEEP_PRIVATE.csv');
+    expect(anonOut[1]?.fileName).toBe('anonymous_key_KEEP_PRIVATE.csv');
 
-    const keyCsv = new TextDecoder().decode(entries['anonymous_key_KEEP_PRIVATE.csv']);
+    const keyCsv = new TextDecoder().decode(new Uint8Array(anonOut[1]?.buffer ?? new ArrayBuffer(0)));
     const restored = restoreNamesToAnonymousMarksCsv(keyCsv, 'Code,Score\nBLIND-001,19/20\nBLIND-002,17/20');
     expect(restored).toContain('ahmed.pdf,19/20');
     expect(restored).toContain('fatima.pdf,17/20');

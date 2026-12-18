@@ -37,23 +37,46 @@ import {
   type SupportedImageMime,
 } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
-import type { ReceiptEntryInput } from '@core/types.everyday';
-import type { DesktopBatchProgress } from '@core/types.v2';
+import type { PortfolioImageItem } from '@core/types.designer';
+import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
+import type { DesktopBatchProgress } from '@core/types.securityAndBatch';
 import type { ActiveWorkspaceTool, UnifiedToolOperation } from '@core/types.unified';
+import { getSourceDocBadge, mapWorkerStageToPhase, truncateFilenamePreserveExt, type SourceDocBadge } from '@core/utils/docIdentity';
 import { localizeToolboxError } from '@core/utils/errorLocalizer';
 import { formatPageCount, getCommandShortcutHint } from '@core/utils/i18nHelpers';
-import { getToolEntry, getVisibleSidebarToolCount, TOOL_JOB_GROUPS, TOOL_REGISTRY, type ToolAudienceFilter } from '@core/registry/toolRegistry';
+import { getPrimaryToolFor, getToolEntry, getVisibleSidebarToolCount, TOOL_JOB_GROUPS, TOOL_REGISTRY, type ToolAudienceFilter } from '@core/registry/toolRegistry';
+import {
+  detectSupportedImageMime,
+  formatBytes,
+  INITIAL_CAMPUS,
+  INITIAL_DESIGNER,
+  INITIAL_EVERYDAY,
+  INITIAL_OPTIONS,
+  INITIAL_STAGE5,
+  INITIAL_STAGE6,
+} from '@core/state/workspaceDefaults';
 import { loadPersonalProfile, savePersonalProfile, type SavedPersonalProfile } from '@core/utils/personalProfileStore';
 import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
-import { buildCleanOutputName, getLocalIsoDate } from '@core/utils/securityUtils';
+import { buildCleanOutputName, containsArabicScript, getLocalIsoDate, sanitizeFileName } from '@core/utils/securityUtils';
+import { CONFIRM_BEFORE_RUN_TOOLS, getFailureRecoveryActions } from '@core/utils/toolLimitsAndRecovery';
+import { getDestructiveCostPreview } from '@core/utils/uxIntelligence';
 import { buildPrivateProblemReportUrl } from '@core/utils/issueReportUrl';
 import {
+  ACCENT_PRESETS,
   CURRENT_WHATS_NEW_VERSION,
+  loadAccentPreset,
+  loadThemePreference,
   loadUserPreferences,
   recordRecentTool,
+  resolveEffectiveTheme,
+  saveAccentPreset,
+  saveThemePreference,
   saveUserPreferences,
   togglePinnedTool,
+  type AccentPresetId,
+  type DocumentDirectionPref,
   type PreferredDigitStyle,
+  type ThemePreference,
   type UserPreferences,
 } from '@core/utils/preferencesStore';
 import { clearAllSessionPasswords, rememberSessionPassword } from '@core/utils/sessionPasswordStore';
@@ -78,7 +101,12 @@ import { InspectionAlerts } from '@ui/components/InspectionAlerts';
 import { AppFooter } from '@ui/components/AppFooter';
 import { BrandLogo } from '@ui/components/BrandLogo';
 import { Icon } from '@ui/components/Icon';
+import { EmptyStateIllustration } from '@ui/components/EmptyStateIllustration';
+import { FileConfirmBanner } from '@ui/components/FileConfirmBanner';
+import { PairedDocSlots } from '@ui/components/PairedDocSlots';
+import { ShortcutsModal } from '@ui/components/ShortcutsModal';
 import { StyleGuideView } from '@ui/components/StyleGuideView';
+import { WelcomeRoleCard } from '@ui/components/WelcomeRoleCard';
 import { IntentHome } from '@ui/components/IntentHome';
 import { LightboxModal } from '@ui/components/LightboxModal';
 import { PanicClearButton } from '@ui/components/PanicClearButton';
@@ -96,271 +124,14 @@ interface LoadedDocument {
   readonly memoryBuffer?: ArrayBuffer;
 }
 
-const THEME_STORAGE_KEY = 'pdftoolbox.theme';
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '5.0.0';
 const GENERATOR_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isGenerator === true).map((t) => t.id));
 const READ_ONLY_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isReadOnly === true).map((t) => t.id));
 const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isMultiDoc === true).map((t) => t.id));
 const SAME_PAGE_COMPARE_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.supportsBeforeAfter === true).map((t) => t.id));
 
-const INITIAL_OPTIONS: ToolOptionsState = {
-  preserveOutline: true,
-  splitKind: 'ranges',
-  splitRangeExpr: '1-1',
-  splitInterval: 2,
-  splitAsZip: true,
-  compressionPreset: 'balanced',
-  flattenForms: true,
-  flattenAnnotations: true,
-  removeScripts: true,
-  metaTitle: '',
-  metaAuthor: '',
-  metaSubject: '',
-  metaKeywords: '',
-  paperSize: 'A4',
-  orientation: 'auto',
-  marginMm: 10,
-  exportImageFormat: 'image/png',
-  exportImageDpi: 150,
-  exportImagesAsZip: true,
-  userPassword: '',
-  ownerPassword: '',
-  unlockPassword: '',
-  permissions: { allowPrinting: true, allowCopying: false, allowModifying: false, allowAnnotations: false },
-  watermarkText: '',
-  watermarkPosition: 'diagonal',
-  watermarkOpacity: 0.25,
-  watermarkFontSize: 42,
-  enablePageNumbers: true,
-  pageNumberFormat: 'arabic-indic',
-  pageNumberTemplate: 'صفحة {n} من {total}',
-  arabicFontName: null,
-  batchInputDir: '',
-  batchOutputDir: '',
-  batchRecursive: true,
-  batchOperationKind: 'compress',
-};
-
-const INITIAL_CAMPUS: CampusOptionsState = {
-  nupSlidesPerPage: 4,
-  nupIncludeNotes: true,
-  nupOrientation: 'portrait',
-  nupRtlOrder: false,
-  nupIncludeSlideNumbers: true,
-  nupTrimHeaderPercent: 0,
-  invertOnlyDark: true,
-  invertDpi: 150,
-  cropPaddingPt: 12,
-  cropWhiteThreshold: 242,
-  cropUniformAllPages: true,
-  notePattern: 'ruled',
-  noteInsertMode: 'after-each',
-  noteInterval: 1,
-  normalizeTargetSize: 'A4',
-  normalizeOrientation: 'portrait',
-  normalizeMarginMm: 8,
-  targetSizeMb: 2,
-  targetStripMetadata: true,
-  coverDirection: 'ltr',
-  coverUniversity: 'University Name',
-  coverDepartment: 'Department',
-  coverCourse: 'CS301',
-  coverTitle: 'Project Report',
-  coverStudentName: '',
-  coverStudentId: '',
-  coverInstructor: '',
-  coverDate: getLocalIsoDate(),
-  coverTemplate: 'classic',
-  coverAccentColor: '#143d75',
-  coverLogoName: null,
-  bookmarks: [{ id: 'bm-1', title: 'Chapter 1: Introduction', pageNumber: 1 }],
-  mixedSkipFirst: 1,
-  mixedFrontMatterEnd: 3,
-  mixedFrontStyle: 'roman',
-  mixedMainDigits: 'western',
-  sigPageNumber: 1,
-  sigPlacement: 'bottom-end',
-  sigWidthPt: 140,
-  sigIncludeDate: true,
-  arabicReverseVisual: false,
-  arabicOutputFormat: 'txt',
-  ocrLanguage: 'ara+eng',
-  ocrDpi: 150,
-  ocrAllowDownload: false,
-  scannerFilter: 'whiteboard-clean',
-  scannerCropInset: 0.04,
-  scannerPaperSize: 'A4',
-  blankWhiteRatio: 0.992,
-  markdownText: '',
-  markdownDirection: 'ltr',
-  markdownPaperSize: 'A4',
-  redactionBoxes: [],
-  redactionDpi: 150,
-  stripTopMm: 14,
-  stripBottomMm: 14,
-  stripLeftMm: 0,
-  stripRightMm: 0,
-  stripWhiteout: true,
-  shareWatermarkText: '',
-  shareOwnerPassword: '',
-  pipelineSteps: ['normalize-a4', 'wipe-metadata', 'compress-target-5mb'],
-  pipelineSaveName: '',
-};
-
-const INITIAL_EVERYDAY: EverydayOptionsState = {
-  idRealCardScale: true,
-  idDrawCutGuides: true,
-  idFrontName: null,
-  idBackName: null,
-  fillItems: [],
-  stampKind: 'true-copy',
-  stampCustomLabel: '',
-  stampPlacement: 'top-right',
-  stampAllPages: true,
-  stampTargetPage: 1,
-  stampScale: 1,
-  stampSealStyle: 'gulf-round-seal',
-  stampCustomXRatio: null,
-  stampCustomYRatio: null,
-  receiptsSummaryCover: true,
-  receiptsExportCsv: true,
-  qrPayload: '',
-  qrCaption: 'Scan QR',
-  qrPlacement: 'bottom-right',
-  qrSizeMm: 28,
-  qrPageNumber: 1,
-  replaceTargetPage: 1,
-  replaceSourcePage: 1,
-  grayscaleDpi: 150,
-  bookletRtlBinding: true,
-  splitMaxSizeMb: 10,
-  typoPatches: [],
-  typoDefaultFontFamily: 'sans',
-  typoDefaultFontSize: 12,
-};
-
-const INITIAL_STAGE5: Stage5OptionsState = {
-  batchAction: 'compress-balanced',
-  batchNamePattern: '{name}-processed',
-  collateReverseBacks: true,
-  groupProjectTitle: 'Group Project Report',
-  groupContinuousNumbers: true,
-  groupMemberNames: {},
-  lmsMaxSizeMb: 5,
-  lmsRequireA4: true,
-  thesisDirection: 'ltr',
-  thesisTemplate: 'classic',
-  thesisAccentColor: '#143d75',
-  thesisUniversity: '',
-  thesisDepartment: '',
-  thesisTitle: '',
-  thesisStudentName: '',
-  thesisStudentId: '',
-  thesisSupervisor: '',
-  thesisDate: getLocalIsoDate(),
-  thesisIncludeDeclaration: true,
-  thesisDeclarationText: '',
-  thesisIncludeBilingualAbstract: false,
-  thesisAbstractArabic: '',
-  thesisAbstractEnglish: '',
-  thesisIncludeToc: true,
-  bibText: '',
-  bibStyle: 'apa',
-  bibLanguage: 'en',
-  wcLimitPerChapter: 5000,
-  wcExcludeCover: 1,
-  wcExcludeLast: 1,
-  quizTitle: '',
-  thesisChapters: [{ id: 'ch-1', title: 'Chapter 1: Introduction', pageNumber: 1 }],
-  thesisFrontStyle: 'roman',
-  thesisMainDigits: 'western',
-};
-
-const INITIAL_STAGE6: Stage6OptionsState = {
-  examTitle: 'Midterm Exam',
-  examCourseCode: '',
-  examIncludeVersionB: true,
-  examStudentHeaderBox: true,
-  classRosterCsv: '',
-  classIncludeQr: true,
-  gradeMarks: [],
-  gradeAddSummaryPage: true,
-  gradeStudentLabel: '',
-  gradeStudentIdForRoster: '',
-  gradeRosterCsv: '',
-  gradeRosterColumn: 'Grade',
-  gradeRubricRows: [],
-  bubbleExamTitle: 'OMR Bubble Answer Sheet',
-  bubbleQuestionCount: 40,
-  bubbleChoices: 4,
-  bubbleQrPayload: '',
-  accessibleMode: 'a3-large-print',
-  redactSearchPatterns: '',
-  redactCaseSensitive: false,
-  redactSearchDpi: 150,
-  perPageQrLinks: '',
-  perPageQrPlacement: 'bottom-right',
-  perPageQrSizeMm: 24,
-  signInTitle: 'Class Attendance Sheet',
-  signInDate: getLocalIsoDate(),
-  signInDirection: 'ltr',
-  signInRoster: '',
-  splitDropSeparators: true,
-  anonCodePrefix: 'ANON',
-  anonMaskTopRatio: 0.02,
-  anonMaskHeightRatio: 0.08,
-  practiceKind: 'arabic-handwriting',
-  practicePaperSize: 'A4',
-  practicePageCount: 2,
-  practiceTitle: '',
-  roomRosterCsv: '',
-  roomName: 'Hall A-101',
-  roomExamTitle: 'Final Exam',
-  roomDirection: 'ltr',
-  roomIncludePlan: true,
-  roomSeatsPerRow: 4,
-};
-
-const INITIAL_DESIGNER: DesignerOptionsState = {
-  bleedMm: 3,
-  markLengthMm: 5,
-  includeRegMarks: true,
-  exportFormat: 'svg',
-  exportDpi: 300,
-  exportPageRange: '',
-  stepSourcePage: 1,
-  stepSheetSize: 'A4',
-  stepGapMm: 4,
-  stepCropMarks: true,
-  palettePageNumber: 1,
-  paletteMaxColors: 8,
-};
-
-function resolveInitialTheme(): 'dark' | 'light' {
-  try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'dark' || saved === 'light') return saved;
-  } catch { /* ignore */ }
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-}
-
 function makeJobId(): JobId {
   return asJobId(`job-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`);
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${String(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function detectSupportedImageMime(file: File): SupportedImageMime | null {
-  if (file.type === 'image/jpeg' || file.type === 'image/png' || file.type === 'image/webp') return file.type;
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  return null;
 }
 
 export function App() {
@@ -372,7 +143,9 @@ export function App() {
   const thumbnailCache = useMemo(() => new ThumbnailLruCache(capabilities.thumbnailCacheLimit), [capabilities.thumbnailCacheLimit]);
   const thumbnailRenderer = useMemo(() => new PdfThumbnailRenderer(), []);
 
-  const [theme, setTheme] = useState<'dark' | 'light'>(resolveInitialTheme);
+  const [themePref, setThemePref] = useState<ThemePreference>(loadThemePreference);
+  const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>(() => resolveEffectiveTheme(loadThemePreference()));
+  const [accentId, setAccentId] = useState<AccentPresetId>(loadAccentPreset);
   const [guardState, setGuardState] = useState<OfflineGuardState>(() => offlineGuard.getState());
   const [prefs, setPrefs] = useState<UserPreferences>(loadUserPreferences);
   const [activeTool, setActiveTool] = useState<ActiveWorkspaceTool>('merge');
@@ -402,6 +175,52 @@ export function App() {
     if (typeof window === 'undefined') return false;
     return window.location.hash === '#styleguide' || window.location.search.includes('styleguide=1');
   });
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [windowDragActive, setWindowDragActive] = useState(false);
+  const [swUpdateReady, setSwUpdateReady] = useState(false);
+  const [confirmedFileKey, setConfirmedFileKey] = useState<string | null>(null);
+  const [shelfTab, setShelfTab] = useState<'pinned' | 'recent'>('recent');
+  const [shelfExpanded, setShelfExpanded] = useState(false);
+  const [homeGridOpen, setHomeGridOpen] = useState(false);
+  const [progressStageKey, setProgressStageKey] = useState<string>('');
+  const [sampleOutcomeNote, setSampleOutcomeNote] = useState<string | null>(null);
+  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.easyMode = prefs.easyMode ? 'true' : 'false';
+  }, [prefs.easyMode]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    let active = true;
+    void navigator.serviceWorker.getRegistration().then((reg) => {
+      if (!active || reg === undefined) return;
+      if (reg.waiting !== null) setSwUpdateReady(true);
+      reg.addEventListener('updatefound', () => {
+        const next = reg.installing;
+        if (next === null) return;
+        next.addEventListener('statechange', () => {
+          if (next.state === 'installed' && navigator.serviceWorker.controller !== null) {
+            setSwUpdateReady(true);
+          }
+        });
+      });
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); };
+  }, []);
 
 
   useEffect(() => {
@@ -422,6 +241,15 @@ export function App() {
   const [receipts, setReceipts] = useState<readonly ReceiptEntryInput[]>([]);
   const [idFront, setIdFront] = useState<{ readonly mimeType: SupportedImageMime; readonly buffer: ArrayBuffer } | null>(null);
   const [idBack, setIdBack] = useState<{ readonly mimeType: SupportedImageMime; readonly buffer: ArrayBuffer } | null>(null);
+  const [officeFile, setOfficeFile] = useState<{ readonly fileName: string; readonly buffer: ArrayBuffer } | null>(null);
+  const [passportPhoto, setPassportPhoto] = useState<{ readonly mimeType: SupportedImageMime; readonly buffer: ArrayBuffer } | null>(null);
+  const [photoForOcr, setPhotoForOcr] = useState<{ readonly mimeType: SupportedImageMime; readonly buffer: ArrayBuffer } | null>(null);
+  const [attachmentUploads, setAttachmentUploads] = useState<readonly AttachmentUploadItem[]>([]);
+  const [portfolioImages, setPortfolioImages] = useState<readonly PortfolioImageItem[]>([]);
+  const [rescuedPhoto, setRescuedPhoto] = useState<{ readonly buffer: ArrayBuffer; readonly fileName: string } | null>(null);
+  // Everyday 08: Local Auto-Clear Timer for shared computers (0 = off, else minutes)
+  const [autoClearMinutes, setAutoClearMinutes] = useState<0 | 10 | 30>(0);
+  const [autoClearRemainingSec, setAutoClearRemainingSec] = useState<number | null>(null);
 
   const [options, setOptions] = useState<ToolOptionsState>(() => {
     const saved = loadPersistedToolSettings();
@@ -475,6 +303,9 @@ export function App() {
   const [signaturePng, setSignaturePng] = useState<ArrayBuffer | null>(null);
 
   const [acknowledgedSignedDocIds, setAcknowledgedSignedDocIds] = useState<ReadonlySet<DocumentId>>(() => new Set());
+  const [metadataDrafts, setMetadataDrafts] = useState<
+    Readonly<Record<string, { readonly title: string; readonly author: string; readonly subject: string; readonly keywords: string }>>
+  >({});
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [etaSeconds, setEtaSeconds] = useState<number | null>(null);
@@ -495,6 +326,43 @@ export function App() {
   docsRef.current = docs;
 
   const targetDoc = useMemo(() => docs.find((d) => d.id === selectedDocId) ?? docs[0] ?? null, [docs, selectedDocId]);
+  const sourceDocBadges = useMemo(() => {
+    const map: Record<string, SourceDocBadge> = {};
+    docs.forEach((d, idx) => { map[d.id] = getSourceDocBadge(idx); });
+    return map;
+  }, [docs]);
+
+  const activeGridEntries = useMemo(() => {
+    const entries: { readonly page: PageReference; readonly globalIndex: number }[] = [];
+    for (let i = 0; i < workspacePages.length; i += 1) {
+      const p = workspacePages[i];
+      if (p === undefined) continue;
+      if (activeTool === 'organize' && targetDoc !== null && p.documentId !== targetDoc.id) continue;
+      entries.push({ page: p, globalIndex: i });
+    }
+    return entries;
+  }, [activeTool, targetDoc, workspacePages]);
+  const activeGridPages = useMemo(() => activeGridEntries.map((e) => e.page), [activeGridEntries]);
+
+  useEffect(() => {
+    setSelectedPages(new Set());
+    setLastSelectedIdx(null);
+  }, [activeTool, selectedDocId]);
+
+  useEffect(() => {
+    if (targetDoc === null) {
+      setOptions((prev) => ({ ...prev, metaTitle: '', metaAuthor: '', metaSubject: '', metaKeywords: '' }));
+      return;
+    }
+    const draft = metadataDrafts[targetDoc.id];
+    setOptions((prev) => ({
+      ...prev,
+      metaTitle: draft !== undefined ? draft.title : (targetDoc.report.metadata.title ?? ''),
+      metaAuthor: draft !== undefined ? draft.author : (targetDoc.report.metadata.author ?? ''),
+      metaSubject: draft !== undefined ? draft.subject : (targetDoc.report.metadata.subject ?? ''),
+      metaKeywords: draft !== undefined ? draft.keywords : targetDoc.report.metadata.keywords.join(', '),
+    }));
+  }, [metadataDrafts, targetDoc]);
 
   useEffect(() => {
     const existing = targetDoc?.report.existingBookmarks;
@@ -511,9 +379,34 @@ export function App() {
   }, [targetDoc]);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try { window.localStorage.setItem(THEME_STORAGE_KEY, theme); } catch { /* ignore */ }
-  }, [theme]);
+    const applyAppearance = (): void => {
+      const resolved = resolveEffectiveTheme(themePref);
+      setEffectiveTheme(resolved);
+      document.documentElement.dataset.theme = resolved;
+      saveThemePreference(themePref);
+
+      const preset = ACCENT_PRESETS.find((p) => p.id === accentId) ?? ACCENT_PRESETS[0];
+      if (preset !== undefined) {
+        const root = document.documentElement.style;
+        root.setProperty('--accent-primary', resolved === 'dark' ? preset.darkPrimary : preset.lightPrimary);
+        root.setProperty('--accent-strong', resolved === 'dark' ? preset.darkStrong : preset.lightStrong);
+        root.setProperty('--accent-focus', resolved === 'dark' ? preset.darkPrimary : preset.lightStrong);
+      }
+      saveAccentPreset(accentId);
+    };
+    applyAppearance();
+
+    if (themePref === 'system' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      mq.addEventListener('change', applyAppearance);
+      return () => { mq.removeEventListener('change', applyAppearance); };
+    }
+    return undefined;
+  }, [accentId, themePref]);
+
+  const cycleThemePref = useCallback(() => {
+    setThemePref((prev) => (prev === 'dark' ? 'light' : prev === 'light' ? 'system' : 'dark'));
+  }, []);
 
   useEffect(() => { saveUserPreferences(prefs); }, [prefs]);
 
@@ -548,7 +441,7 @@ export function App() {
     setOptions((prev) =>
       prev.userPassword === '' && prev.ownerPassword === '' && prev.unlockPassword === ''
         ? prev
-        : { ...prev, userPassword: '', ownerPassword: '', unlockPassword: '' },
+        : { ...prev, userPassword: '', confirmUserPassword: '', ownerPassword: '', unlockPassword: '' },
     );
     setCampus((prev) => (prev.shareOwnerPassword === '' ? prev : { ...prev, shareOwnerPassword: '' }));
   }, []);
@@ -564,7 +457,26 @@ export function App() {
     setPrefs((prev) => ({ ...prev, recentTools: recordRecentTool(prev.recentTools, tool) }));
   }, [clearSensitivePasswords]);
 
-  const updateOption = useCallback(<K extends keyof ToolOptionsState>(key: K, value: ToolOptionsState[K]) => { setOptions((prev) => ({ ...prev, [key]: value })); }, []);
+  const updateOption = useCallback(<K extends keyof ToolOptionsState>(key: K, value: ToolOptionsState[K]) => {
+    setOptions((prev) => {
+      const next = { ...prev, [key]: value };
+      if (
+        targetDoc !== null &&
+        (key === 'metaTitle' || key === 'metaAuthor' || key === 'metaSubject' || key === 'metaKeywords')
+      ) {
+        setMetadataDrafts((d) => ({
+          ...d,
+          [targetDoc.id]: {
+            title: next.metaTitle,
+            author: next.metaAuthor,
+            subject: next.metaSubject,
+            keywords: next.metaKeywords,
+          },
+        }));
+      }
+      return next;
+    });
+  }, [targetDoc]);
   const updateCampus = useCallback(<K extends keyof CampusOptionsState>(key: K, value: CampusOptionsState[K]) => { setCampus((prev) => ({ ...prev, [key]: value })); }, []);
   const updateEveryday = useCallback(<K extends keyof EverydayOptionsState>(key: K, value: EverydayOptionsState[K]) => { setEveryday((prev) => ({ ...prev, [key]: value })); }, []);
   const updateStage5 = useCallback(<K extends keyof Stage5OptionsState>(key: K, value: Stage5OptionsState[K]) => { setStage5((prev) => ({ ...prev, [key]: value })); }, []);
@@ -643,8 +555,6 @@ export function App() {
               for (let p = 0; p < loadedEntry.report.pageCount; p += 1) added.push({ documentId: docId, sourcePageIndex: p, rotation: 0 });
               return [...prev, ...added];
             });
-            if (loadedEntry.report.metadata.title !== null && options.metaTitle === '') updateOption('metaTitle', loadedEntry.report.metadata.title);
-            if (loadedEntry.report.metadata.author !== null && options.metaAuthor === '') updateOption('metaAuthor', loadedEntry.report.metadata.author);
           } catch (err) {
             setErrorMsg(err instanceof Error ? err.message : dict.errors.unknownError);
           }
@@ -659,12 +569,21 @@ export function App() {
         }
       }
 
+      if (prefs.documentDirection === 'auto') {
+        const hasArabicFile = files.some((f) => containsArabicScript(f.name));
+        if (hasArabicFile) {
+          setCampus((prev) => ({ ...prev, coverDirection: 'rtl', mixedMainDigits: 'arabic-indic' }));
+          setStage5((prev) => ({ ...prev, thesisDirection: 'rtl', thesisMainDigits: 'arabic-indic' }));
+          setStage6((prev) => ({ ...prev, signInDirection: 'rtl', roomDirection: 'rtl' }));
+        }
+      }
+
       if (newlyBackedUp.length > 0 && prefs.enableSessionBackup) {
         setRecoverableSession([]);
         void persistSessionBackup(newlyBackedUp);
       }
     },
-    [capabilities.opfsThresholdBytes, dict.errors.unknownError, isAr, options.metaAuthor, options.metaTitle, pagesHistory, prefs.enableSessionBackup, updateOption],
+    [capabilities.opfsThresholdBytes, dict.errors.unknownError, isAr, pagesHistory, prefs.documentDirection, prefs.enableSessionBackup, updateOption],
   );
 
   useEffect(() => { registerPwaFileLaunchConsumer((sharedFiles) => { void ingestFiles(sharedFiles); }); }, [ingestFiles]);
@@ -673,15 +592,16 @@ export function App() {
     if (loadingSample) return;
     setLoadingSample(true);
     try {
-      const { generateBuiltInSamplePdf } = await import('@core/utils/samplePdfGenerator');
-      const sampleFile = await generateBuiltInSamplePdf();
-      await ingestFiles([sampleFile]);
+      const { generateSampleForTool } = await import('@core/utils/samplePdfGenerator');
+      const bundle = await generateSampleForTool(activeTool);
+      await ingestFiles(bundle.files);
+      setSampleOutcomeNote(isAr ? bundle.expectedOutcomeAr : bundle.expectedOutcomeEn);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : dict.errors.unknownError);
     } finally {
       setLoadingSample(false);
     }
-  }, [dict.errors.unknownError, ingestFiles, loadingSample]);
+  }, [activeTool, dict.errors.unknownError, ingestFiles, isAr, loadingSample]);
 
   const handleRestoreSession = useCallback(async () => {
     const restored = await restoreFilesFromSession(recoverableSession);
@@ -703,14 +623,59 @@ export function App() {
     if (e.dataTransfer.files.length > 0) void ingestFiles(Array.from(e.dataTransfer.files));
   }, [ingestFiles]);
 
+  useEffect(() => {
+    let dragDepth = 0;
+    const hasFiles = (e: globalThis.DragEvent): boolean =>
+      e.dataTransfer !== null && Array.from(e.dataTransfer.types).includes('Files');
+    const onDragEnter = (e: globalThis.DragEvent): void => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth += 1;
+      setWindowDragActive(true);
+    };
+    const onDragOver = (e: globalThis.DragEvent): void => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+    };
+    const onDragLeave = (e: globalThis.DragEvent): void => {
+      if (!hasFiles(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setWindowDragActive(false);
+    };
+    const onDropWindow = (e: globalThis.DragEvent): void => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      dragDepth = 0;
+      setWindowDragActive(false);
+      setIsDraggingFiles(false);
+      const dropped = e.dataTransfer?.files;
+      if (dropped !== undefined && dropped.length > 0) {
+        void ingestFiles(Array.from(dropped));
+      }
+    };
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDropWindow);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDropWindow);
+    };
+  }, [ingestFiles]);
+
   const handleReorderPages = useCallback((fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex) return;
+    const gFrom = activeGridEntries[fromIndex]?.globalIndex;
+    const gTo = activeGridEntries[toIndex]?.globalIndex;
+    if (gFrom === undefined || gTo === undefined) return;
     pagesHistory.set((prev) => {
-      if (fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length) return prev;
+      if (gFrom < 0 || gTo < 0 || gFrom >= prev.length || gTo >= prev.length) return prev;
       const next = [...prev];
-      const [moved] = next.splice(fromIndex, 1);
+      const [moved] = next.splice(gFrom, 1);
       if (moved === undefined) return prev;
-      next.splice(toIndex, 0, moved);
+      next.splice(gTo, 0, moved);
       return next;
     });
     setSelectedPages((prevSel) => {
@@ -724,11 +689,13 @@ export function App() {
       }
       return nextSel;
     });
-  }, [pagesHistory]);
+  }, [activeGridEntries, pagesHistory]);
 
   const handleRotatePage = useCallback((index: number) => {
-    pagesHistory.set((prev) => prev.map((page, i) => (i === index ? { ...page, rotation: ((page.rotation + 90) % 360) as PageRotation } : page)));
-  }, [pagesHistory]);
+    const gIdx = activeGridEntries[index]?.globalIndex;
+    if (gIdx === undefined) return;
+    pagesHistory.set((prev) => prev.map((page, i) => (i === gIdx ? { ...page, rotation: ((page.rotation + 90) % 360) as PageRotation } : page)));
+  }, [activeGridEntries, pagesHistory]);
 
   const showUndoToast = useCallback((msg: string) => {
     setUndoToastMsg(msg);
@@ -740,10 +707,12 @@ export function App() {
   }, []);
 
   const handleDeletePage = useCallback((index: number) => {
-    pagesHistory.set((prev) => prev.filter((_, i) => i !== index));
+    const gIdx = activeGridEntries[index]?.globalIndex;
+    if (gIdx === undefined) return;
+    pagesHistory.set((prev) => prev.filter((_, i) => i !== gIdx));
     setSelectedPages(new Set());
     showUndoToast(isAr ? 'تم حذف صفحة واحدة.' : 'Deleted 1 page.');
-  }, [isAr, pagesHistory, showUndoToast]);
+  }, [activeGridEntries, isAr, pagesHistory, showUndoToast]);
 
   const handleToggleSelectPage = useCallback((index: number, shiftKey: boolean) => {
     setSelectedPages((prev) => {
@@ -761,7 +730,7 @@ export function App() {
     setSelectedPages((prev) => {
       const next = new Set<number>();
       if (mode === 'none') return next;
-      for (let i = 0; i < workspacePages.length; i += 1) {
+      for (let i = 0; i < activeGridPages.length; i += 1) {
         if (mode === 'all') next.add(i);
         else if (mode === 'odd' && i % 2 === 0) next.add(i);
         else if (mode === 'even' && i % 2 === 1) next.add(i);
@@ -769,20 +738,30 @@ export function App() {
       }
       return next;
     });
-  }, [workspacePages.length]);
+  }, [activeGridPages.length]);
 
   const handleBulkRotateSelected = useCallback(() => {
     if (selectedPages.size === 0) return;
-    pagesHistory.set((prev) => prev.map((page, i) => (selectedPages.has(i) ? { ...page, rotation: ((page.rotation + 90) % 360) as PageRotation } : page)));
-  }, [pagesHistory, selectedPages]);
+    const globalTargets = new Set<number>();
+    for (const localIdx of selectedPages) {
+      const gIdx = activeGridEntries[localIdx]?.globalIndex;
+      if (gIdx !== undefined) globalTargets.add(gIdx);
+    }
+    pagesHistory.set((prev) => prev.map((page, i) => (globalTargets.has(i) ? { ...page, rotation: ((page.rotation + 90) % 360) as PageRotation } : page)));
+  }, [activeGridEntries, pagesHistory, selectedPages]);
 
   const handleBulkDeleteSelected = useCallback(() => {
     if (selectedPages.size === 0) return;
-    const removedCount = selectedPages.size;
-    pagesHistory.set((prev) => prev.filter((_, i) => !selectedPages.has(i)));
+    const globalTargets = new Set<number>();
+    for (const localIdx of selectedPages) {
+      const gIdx = activeGridEntries[localIdx]?.globalIndex;
+      if (gIdx !== undefined) globalTargets.add(gIdx);
+    }
+    const removedCount = globalTargets.size;
+    pagesHistory.set((prev) => prev.filter((_, i) => !globalTargets.has(i)));
     setSelectedPages(new Set());
     showUndoToast(isAr ? `تم حذف ${String(removedCount)} صفحات.` : `Deleted ${String(removedCount)} page(s).`);
-  }, [isAr, pagesHistory, selectedPages, showUndoToast]);
+  }, [activeGridEntries, isAr, pagesHistory, selectedPages, showUndoToast]);
 
   const removeDocument = useCallback(async (docId: DocumentId) => {
     thumbnailCache.clearDocument(docId);
@@ -814,6 +793,12 @@ export function App() {
     setReceipts([]);
     setIdFront(null);
     setIdBack(null);
+    setOfficeFile(null);
+    setPassportPhoto(null);
+    setPhotoForOcr(null);
+    setAttachmentUploads([]);
+    setPortfolioImages([]);
+    setRescuedPhoto(null);
     setArabicFontBuffer(null);
     setCoverLogo(null);
     setSignaturePng(null);
@@ -824,7 +809,39 @@ export function App() {
     setLastComparedDocId(null);
     setErrorMsg(null);
     setAcknowledgedSignedDocIds(new Set());
+    setMetadataDrafts({});
+    setSessionOutputs([]);
+    setStage6((prev) => ({
+      ...prev,
+      classRosterCsv: '',
+      signInRoster: '',
+      roomRosterCsv: '',
+      gradeMarks: [],
+      gradeReportCsv: '',
+      attendScanRoster: '',
+      reportCardCsv: '',
+    }));
+    setEveryday((prev) => ({ ...prev, fillItems: [], typoPatches: [] }));
   }, [clearSensitivePasswords, pagesHistory, thumbnailCache, thumbnailRenderer]);
+
+  useEffect(() => {
+    if (autoClearMinutes === 0) {
+      setAutoClearRemainingSec(null);
+      return;
+    }
+    const deadline = Date.now() + autoClearMinutes * 60_000;
+    setAutoClearRemainingSec(autoClearMinutes * 60);
+    const id = window.setInterval(() => {
+      const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setAutoClearRemainingSec(left);
+      if (left <= 0) {
+        window.clearInterval(id);
+        setAutoClearMinutes(0);
+        void clearWorkspace();
+      }
+    }, 1000);
+    return () => { window.clearInterval(id); };
+  }, [autoClearMinutes, clearWorkspace]);
 
   const handleContinueWithArtifact = useCallback(
     async (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both' = 'replace') => {
@@ -899,8 +916,14 @@ export function App() {
 
   const executeTool = useCallback(
     async (wipeMetadata = false) => {
-      if (activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio') return;
-      if (unacknowledgedSignedDocs.length > 0) {
+      if (activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio' || activeTool === 'drawing-measure') return;
+      if ((activeTool === 'merge' && workspacePages.length === 0 && docs.length > 0) || (activeTool === 'organize' && activeGridPages.length === 0 && docs.length > 0)) {
+      return isAr ? 'لم تتبقَّ صفحات في الشبكة — اضغط "تراجع" لاستعادتها.' : 'No pages left — click Undo to restore deleted pages.';
+    }
+    if (activeTool === 'encrypt' && docs.length > 0 && (options.userPassword.trim().length === 0 || options.userPassword !== options.confirmUserPassword)) {
+      return isAr ? 'أدخل كلمة مرور الفتح وطابقها في خانة التأكيد.' : 'Enter and confirm a matching open password to continue.';
+    }
+    if (unacknowledgedSignedDocs.length > 0) {
         setErrorMsg(isAr ? 'يرجى تأكيد تنبيه التوقيع الرقمي أولاً.' : 'Please acknowledge the digital signature notice first.');
         return;
       }
@@ -964,7 +987,7 @@ export function App() {
         case 'booklet-maker':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
-          operation = { tool: 'booklet-maker', documentId: primaryDoc.id, rtlBinding: everyday.bookletRtlBinding, outputFileName: `booklet-${primaryDoc.report.fileName}` };
+          operation = { tool: 'booklet-maker', documentId: primaryDoc.id, rtlBinding: everyday.bookletRtlBinding, creepMmPerSheet: everyday.bookletCreepMm, lowInkProof: everyday.bookletLowInkProof, outputFileName: `booklet-${primaryDoc.report.fileName}` };
           break;
         case 'split-by-size':
           if (primaryDoc === null) return;
@@ -980,6 +1003,156 @@ export function App() {
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]);
           operation = { tool: 'auto-straighten', documentId: primaryDoc.id, outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'straightened') };
+          break;
+        case 'office-to-pdf':
+          if (officeFile === null) return;
+          operation = {
+            tool: 'office-to-pdf',
+            fileName: officeFile.fileName,
+            fileBuffer: cloneBufferForTransfer(officeFile.buffer),
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputFileName: `${officeFile.fileName.replace(/\.[^.]+$/, '')}.pdf`,
+          };
+          break;
+        case 'errand-presets':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'errand-presets',
+            documentId: primaryDoc.id,
+            preset: everyday.errandPreset,
+            outputFileName: buildCleanOutputName(primaryDoc.report.fileName, everyday.errandPreset),
+          };
+          break;
+        case 'passport-photo-sheet':
+          if (passportPhoto === null) return;
+          operation = {
+            tool: 'passport-photo-sheet',
+            photoMimeType: passportPhoto.mimeType,
+            photoBuffer: cloneBufferForTransfer(passportPhoto.buffer),
+            photoSize: everyday.passportPhotoSize,
+            copiesCount: everyday.passportCopiesCount,
+            drawCutGuides: everyday.passportCutGuides,
+            outputFileName: `passport-photos-${everyday.passportPhotoSize}-a4.pdf`,
+          };
+          break;
+        case 'letter-templates':
+          operation = {
+            tool: 'letter-templates',
+            templateKind: everyday.letterKind,
+            language: everyday.letterLanguage,
+            recipientName: everyday.letterRecipient,
+            organizationName: everyday.letterOrganization,
+            senderName: everyday.letterSenderName,
+            senderIdNumber: everyday.letterSenderId,
+            senderJobTitle: everyday.letterSenderTitle,
+            detailsText: everyday.letterDetails,
+            dateText: getLocalIsoDate(),
+            includeOfficialStamp: everyday.letterIncludeStamp,
+            ...(signaturePng !== null ? { signaturePngBytes: cloneBufferForTransfer(signaturePng) } : {}),
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputFileName: `${everyday.letterKind}-${everyday.letterLanguage}.pdf`,
+          };
+          break;
+        case 'photo-to-text':
+          if (photoForOcr === null) return;
+          operation = {
+            tool: 'photo-to-text',
+            photoMimeType: photoForOcr.mimeType,
+            photoBuffer: cloneBufferForTransfer(photoForOcr.buffer),
+            language: everyday.photoOcrLanguage,
+            allowRemoteModelDownload: everyday.photoOcrAllowDownload,
+            outputFileName: 'photo-text.txt',
+          };
+          break;
+        case 'application-packet': {
+          const slotDocIds = everyday.packetSlots.map((s) => s.assignedDocId).filter((id): id is DocumentId => id !== null);
+          if (slotDocIds.length === 0) return;
+          await loadNeeded(slotDocIds);
+          operation = {
+            tool: 'application-packet',
+            packetTitle: everyday.packetTitle,
+            slots: everyday.packetSlots,
+            addBookmarks: everyday.packetAddBookmarks,
+            outputFileName: sanitizeFileName(everyday.packetTitle || 'application-packet', '.pdf'),
+          };
+          break;
+        }
+        case 'find-duplicate-pages': {
+          if (docs.length === 0) return;
+          const ids = docs.map((d) => d.id);
+          await loadNeeded(ids);
+          const names = {} as Record<DocumentId, string>;
+          for (const d of docs) names[d.id] = d.report.fileName;
+          operation = {
+            tool: 'find-duplicate-pages',
+            documentIds: ids,
+            fileNamesById: names,
+            mode: everyday.dupMode,
+            similarityThreshold: everyday.dupThreshold,
+            outputFileName: 'deduplicated.pdf',
+          };
+          break;
+        }
+        case 'rescue-phone-photo':
+          if (rescuedPhoto === null) return;
+          operation = {
+            tool: 'rescue-phone-photo',
+            rectifiedImageBuffer: cloneBufferForTransfer(rescuedPhoto.buffer),
+            mimeType: 'image/jpeg',
+            enhanceContrast: true,
+            outputFileName: rescuedPhoto.fileName,
+          };
+          break;
+        case 'split-by-bookmarks':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'split-by-bookmarks',
+            documentId: primaryDoc.id,
+            includeFrontMatter: everyday.bookmarksIncludeFrontMatter,
+            outputZipName: `${baseName}-chapters.zip`,
+          };
+          break;
+        case 'fill-acroform':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'fill-acroform',
+            documentId: primaryDoc.id,
+            values: everyday.acroFormValues,
+            exportMode: everyday.acroFormExportMode,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'smart-signature-lines':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'smart-signature-lines',
+            documentId: primaryDoc.id,
+            mode: everyday.smartSigMode,
+            placements: everyday.smartSigPlacements,
+            ...(signaturePng !== null ? { signaturePngBytes: cloneBufferForTransfer(signaturePng) } : {}),
+            includeDateStamp: everyday.smartSigIncludeDate,
+            widthPt: everyday.smartSigWidthPt,
+            outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'signed-lines'),
+          };
+          break;
+        case 'pdf-attachments':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'pdf-attachments',
+            documentId: primaryDoc.id,
+            mode: everyday.attachmentsMode,
+            ...(everyday.attachmentsMode === 'attach'
+              ? { attachmentsToAdd: attachmentUploads.map((a) => ({ ...a, buffer: cloneBufferForTransfer(a.buffer) })) }
+              : {}),
+            outputFileName: everyday.attachmentsMode === 'attach'
+              ? buildCleanOutputName(primaryDoc.report.fileName, 'with-attachments')
+              : `${baseName}-attachments.zip`,
+          };
           break;
         case 'fix-typo':
           if (primaryDoc === null) return;
@@ -1068,7 +1241,10 @@ export function App() {
           break;
         case 'encrypt':
           if (primaryDoc === null) return;
-          if (options.userPassword.trim() === '') { setErrorMsg(isAr ? 'أدخل كلمة مرور.' : 'Enter a password.'); return; }
+          if (options.userPassword.trim() === '' || options.userPassword !== options.confirmUserPassword) {
+            setErrorMsg(isAr ? 'أدخل كلمة مرور الفتح وطابقها في حقل التأكيد.' : 'Enter an open password and confirm it identically.');
+            return;
+          }
           await loadNeeded([primaryDoc.id]);
           operation = { tool: 'encrypt', documentId: primaryDoc.id, userPassword: options.userPassword, ownerPassword: options.ownerPassword, permissions: options.permissions, outputFileName: `encrypted-${primaryDoc.report.fileName}` };
           break;
@@ -1438,6 +1614,258 @@ export function App() {
             outputFileName: `${stage6.practiceKind}-${stage6.practicePaperSize.toLowerCase()}.pdf`,
           };
           break;
+        case 'source-linked-citations':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'source-linked-citations',
+            documentId: primaryDoc.id,
+            contextChars: stage5.citationContextChars,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'image-occlusion-cards':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'image-occlusion-cards',
+            documentId: primaryDoc.id,
+            masks: stage5.occlusionMasks,
+            deckTitle: stage5.occlusionDeckTitle,
+            exportAnkiZip: stage5.occlusionExportAnkiZip,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'thesis-consistency-check':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'thesis-consistency-check', documentId: primaryDoc.id, outputBaseName: baseName };
+          break;
+        case 'arabic-tech-glossary':
+          if (primaryDoc !== null) await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'arabic-tech-glossary',
+            ...(primaryDoc !== null ? { documentId: primaryDoc.id } : {}),
+            title: stage5.glossaryTitle,
+            entries: stage5.glossaryEntries,
+            autoExtractFromPdf: stage5.glossaryAutoExtract,
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputBaseName: 'technical-glossary',
+          };
+          break;
+        case 'reading-queue-builder':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'reading-queue-builder',
+            documentId: primaryDoc.id,
+            wordsPerMinute: stage5.readingWpm,
+            targetMinutes: stage5.readingTargetMinutes,
+            startPage1: stage5.readingStartPage,
+            excludeLastRefPages: stage5.readingExcludeRefPages,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'submission-receipt':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'submission-receipt',
+            documentId: primaryDoc.id,
+            fileName: primaryDoc.report.fileName,
+            courseName: stage5.receiptCourseName,
+            maxSizeMb: stage5.lmsMaxSizeMb,
+            requireA4: stage5.lmsRequireA4,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'citation-crosscheck':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'citation-crosscheck', documentId: primaryDoc.id, outputBaseName: baseName };
+          break;
+        case 'thesis-format-check':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'thesis-format-check', documentId: primaryDoc.id, rules: stage5.formatRules, outputBaseName: baseName };
+          break;
+        case 'cheat-sheet-builder':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'cheat-sheet-builder',
+            documentId: primaryDoc.id,
+            boxes: stage5.cheatSheetBoxes,
+            columns: stage5.cheatSheetColumns,
+            title: stage5.cheatSheetTitle,
+            outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'cheat-sheet'),
+          };
+          break;
+        case 'course-pack-builder': {
+          if (docs.length === 0) return;
+          const ids = docs.map((d) => d.id);
+          await loadNeeded(ids);
+          const names = {} as Record<DocumentId, string>;
+          for (const d of docs) names[d.id] = d.report.fileName;
+          operation = {
+            tool: 'course-pack-builder',
+            documentIds: ids,
+            fileNamesById: names,
+            courseTitle: stage5.coursePackTitle,
+            semesterLabel: stage5.coursePackSemester,
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputFileName: 'course-pack.pdf',
+          };
+          break;
+        }
+        case 'clean-notebook-scans':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = {
+            tool: 'clean-notebook-scans',
+            documentId: primaryDoc.id,
+            removeColoredGrid: stage5.notebookRemoveGrid,
+            darkenInkStrength: stage5.notebookDarkenStrength,
+            dpi: stage5.notebookDpi,
+            outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'cleaned-notes'),
+          };
+          break;
+        case 'past-paper-selftest':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'past-paper-selftest',
+            documentId: primaryDoc.id,
+            answerBoxes: stage5.pastPaperBoxes,
+            bundleAnswerKeyZip: stage5.pastPaperBundleKeyZip,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'question-bank-exam':
+          operation = {
+            tool: 'question-bank-exam',
+            questions: stage6.qbSelectedQuestions,
+            examTitle: stage6.qbExamTitle,
+            courseCode: stage6.qbCourseCode,
+            direction: stage6.qbDirection,
+            includeVersionB: stage6.qbIncludeVersionB,
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputBaseName: stage6.qbCourseCode.trim() || 'exam',
+          };
+          break;
+        case 'grade-report-pdf':
+          operation = {
+            tool: 'grade-report-pdf',
+            marksCsvText: stage6.gradeReportCsv,
+            courseTitle: stage6.gradeReportCourse,
+            passThresholdPercent: stage6.gradeReportPassPct,
+            maxScore: stage6.gradeReportMaxScore,
+            outputFileName: 'department-grade-report.pdf',
+          };
+          break;
+        case 'attendance-from-scan':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'attendance-from-scan',
+            documentId: primaryDoc.id,
+            rosterCsvText: stage6.attendScanRoster,
+            rowsPerPage: stage6.attendScanRowsPerPage,
+            direction: stage6.attendScanDirection,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'report-card-merge':
+          operation = {
+            tool: 'report-card-merge',
+            studentsCsvText: stage6.reportCardCsv,
+            schoolName: stage6.reportCardSchool,
+            termLabel: stage6.reportCardTerm,
+            language: stage6.reportCardLang,
+            introTemplate: stage6.reportCardIntro,
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputZipName: 'student-report-cards.zip',
+          };
+          break;
+        case 'omr-bubble-reader':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'omr-bubble-reader',
+            documentId: primaryDoc.id,
+            questionCount: stage6.omrReadQuestionCount,
+            choicesPerQuestion: stage6.omrReadChoices,
+            answerKeyText: stage6.omrAnswerKeyText,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'moderate-rubric-grading':
+          operation = {
+            tool: 'moderate-rubric-grading',
+            markerACsv: stage6.modMarkerACsv,
+            markerBCsv: stage6.modMarkerBCsv,
+            tolerancePoints: stage6.modTolerancePoints,
+            resolutionStrategy: stage6.modStrategy,
+            outputBaseName: 'moderation-audit',
+          };
+          break;
+        case 'private-feedback-return': {
+          if (docs.length === 0) return;
+          const ids = docs.map((d) => d.id);
+          await loadNeeded(ids);
+          const names = {} as Record<DocumentId, string>;
+          for (const d of docs) names[d.id] = d.report.fileName;
+          operation = {
+            tool: 'private-feedback-return',
+            documentIds: ids,
+            fileNamesById: names,
+            mappingCsvText: stage6.feedbackMappingCsv,
+            feedbackNote: stage6.feedbackNote,
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputZipName: 'student-private-feedback.zip',
+          };
+          break;
+        }
+        case 'verify-scanned-split':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'verify-scanned-split',
+            documentId: primaryDoc.id,
+            expectedSubmissionsCount: stage6.verifySplitExpectedCount,
+            expectedPagesPerPaper: stage6.verifySplitExpectedPages,
+            codePrefix: stage6.verifySplitCodePrefix,
+            outputBaseName: baseName,
+          };
+          break;
+        case 'accessible-exam-variants':
+          operation = {
+            tool: 'accessible-exam-variants',
+            questions: stage6.qbSelectedQuestions,
+            examTitle: stage6.qbExamTitle,
+            courseCode: stage6.qbCourseCode,
+            direction: stage6.qbDirection,
+            variants: stage6.accessibleVariants,
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputBaseName: stage6.qbCourseCode.trim() || 'exam',
+          };
+          break;
+        case 'ministry-plan-template':
+          operation = {
+            tool: 'ministry-plan-template',
+            planKind: stage6.ministryPlanKind,
+            language: stage6.ministryPlanLang,
+            schoolName: stage6.ministrySchool,
+            teacherName: stage6.ministryTeacher,
+            subjectName: stage6.ministrySubject,
+            gradeLevel: stage6.ministryGrade,
+            unitOrWeekTitle: stage6.ministryUnitOrWeek,
+            rows: stage6.ministryRows,
+            homeworkNote: stage6.ministryHomework,
+            ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}),
+            outputFileName: `${stage6.ministryPlanKind}-${stage6.ministryPlanLang}.pdf`,
+          };
+          break;
         case 'exam-room-labels':
           operation = {
             tool: 'exam-room-labels',
@@ -1460,6 +1888,7 @@ export function App() {
             bleedMm: designer.bleedMm,
             markLengthMm: designer.markLengthMm,
             includeRegistrationMarks: designer.includeRegMarks,
+            bleedFillMode: designer.bleedFillMode,
             outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'bleed-marks'),
           };
           break;
@@ -1498,6 +1927,115 @@ export function App() {
             outputFileName: buildCleanOutputName(primaryDoc.report.fileName, `step-repeat-${designer.stepSheetSize.toLowerCase()}`),
           };
           break;
+        case 'ink-coverage-check':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'ink-coverage-check', documentId: primaryDoc.id, maxTacPercent: designer.inkMaxTacPercent, outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'ink-coverage') };
+          break;
+        case 'cmyk-soft-proof':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'cmyk-soft-proof', documentId: primaryDoc.id, profile: designer.softProofProfile, simulatePaperWhite: designer.softProofPaperWhite, dpi: designer.softProofDpi, outputFileName: buildCleanOutputName(primaryDoc.report.fileName, `softproof-${designer.softProofProfile}`) };
+          break;
+        case 'low-res-map':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'low-res-map', documentId: primaryDoc.id, minPpi: designer.lowResMinPpi, outputBaseName: baseName };
+          break;
+        case 'rich-black-overprint':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'rich-black-overprint', documentId: primaryDoc.id, outputBaseName: baseName };
+          break;
+        case 'pdfx-preflight':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'pdfx-preflight', documentId: primaryDoc.id, targetStandard: designer.pdfXTarget, outputBaseName: baseName };
+          break;
+        case 'transparency-report':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'transparency-report', documentId: primaryDoc.id, outputBaseName: baseName };
+          break;
+        case 'grid-guides-overlay':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
+          operation = { tool: 'grid-guides-overlay', documentId: primaryDoc.id, marginMm: designer.guideMarginMm, columns: designer.guideColumns, gutterMm: designer.guideGutterMm, baselinePt: designer.guideBaselinePt, outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'guides') };
+          break;
+        case 'portfolio-builder':
+          if (primaryDoc !== null) await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'portfolio-builder',
+            ...(primaryDoc !== null ? { documentId: primaryDoc.id } : {}),
+            ...(portfolioImages.length > 0 ? { images: portfolioImages.map((img) => ({ ...img, buffer: cloneBufferForTransfer(img.buffer) })) } : {}),
+            title: designer.portfolioTitle,
+            subtitle: designer.portfolioSubtitle,
+            columns: designer.portfolioColumns,
+            orientation: designer.portfolioOrientation,
+            outputFileName: 'design-portfolio.pdf',
+          };
+          break;
+        case 'client-proof-sheet':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'client-proof-sheet', documentId: primaryDoc.id, clientName: designer.proofClientName, projectTitle: designer.proofProjectTitle, jobCode: designer.proofJobCode, outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'client-proof') };
+          break;
+        case 'page-box-inspector':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'page-box-inspector', documentId: primaryDoc.id, outputBaseName: baseName };
+          break;
+        case 'bleed-coverage-check':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'bleed-coverage-check', documentId: primaryDoc.id, bleedBandMm: designer.bleedCheckBandMm, outputBaseName: baseName };
+          break;
+        case 'plate-separations':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'plate-separations', documentId: primaryDoc.id, plates: designer.sepPlates, pageNumber: designer.sepPageNumber, outputBaseName: baseName };
+          break;
+        case 'hairline-finder':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'hairline-finder', documentId: primaryDoc.id, minStrokePt: designer.hairlineMinPt, outputBaseName: baseName };
+          break;
+        case 'translated-layout-check': {
+          const docA = docs[0];
+          const docB = docs[1];
+          if (docA === undefined || docB === undefined) return;
+          await loadNeeded([docA.id, docB.id]);
+          operation = { tool: 'translated-layout-check', documentAId: docA.id, documentBId: docB.id, outputBaseName: baseName };
+          break;
+        }
+        case 'extract-vector-region':
+          if (primaryDoc === null || designer.vectorRegionBox === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'extract-vector-region', documentId: primaryDoc.id, regionBox: designer.vectorRegionBox, outputBaseName: baseName };
+          break;
+        case 'typography-audit':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'typography-audit', documentId: primaryDoc.id, outputBaseName: baseName };
+          break;
+        case 'print-handoff-package':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = {
+            tool: 'print-handoff-package',
+            documentId: primaryDoc.id,
+            fileName: primaryDoc.report.fileName,
+            jobName: designer.handoffJobName,
+            clientName: designer.handoffClientName,
+            pressStock: designer.handoffPressStock,
+            outputZipName: `${baseName}-print-handoff.zip`,
+          };
+          break;
+        case 'export-spreads':
+          if (primaryDoc === null) return;
+          await loadNeeded([primaryDoc.id]);
+          operation = { tool: 'export-spreads', documentId: primaryDoc.id, rtlReadingOrder: designer.spreadsRtl, firstPageSoloCover: designer.spreadsSoloCover, outputMode: designer.spreadsOutputMode, dpi: designer.spreadsDpi, outputBaseName: baseName };
+          break;
         case 'extract-palette':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]);
@@ -1525,7 +2063,8 @@ export function App() {
       try {
         const opResult = await pdfWorkerPool.execute(
           { type: 'EXECUTE_OPERATION', jobId, operation, sourceBuffers },
-          (pct) => {
+          (pct, stage) => {
+          setProgressStageKey(stage);
             setProgress(pct);
             if (pct >= 8 && pct < 100) {
               const elapsedSec = (performance.now() - jobStartRef.current) / 1000;
@@ -1561,7 +2100,7 @@ export function App() {
         setEtaSeconds(null);
       }
     },
-    [activeTool, arabicFontBuffer, campus, clearSensitivePasswords, coverLogo, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, locale, options, receipts, scannerFrames, designer, signaturePng, stage5, stage6, targetDoc, unacknowledgedSignedDocs, workspacePages],
+    [activeTool, arabicFontBuffer, campus, clearSensitivePasswords, coverLogo, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, locale, options, receipts, scannerFrames, attachmentUploads, designer, officeFile, passportPhoto, photoForOcr, portfolioImages, rescuedPhoto, signaturePng, stage5, stage6, targetDoc, unacknowledgedSignedDocs, workspacePages],
   );
 
   const handleRunDesktopBatch = useCallback(async () => {
@@ -1601,13 +2140,23 @@ export function App() {
 
   const commandItems = useMemo((): readonly CommandPaletteItem[] => {
     const groupTitleById = new Map(TOOL_JOB_GROUPS.map((g) => [g.id, isAr ? g.titleAr : g.titleEn]));
-    const items: CommandPaletteItem[] = TOOL_REGISTRY.filter((t) => t.desktopOnly !== true || isDesktop).map((t) => ({
-      id: `tool-${t.id}`,
-      label: isAr ? t.nameAr : t.nameEn,
-      category: groupTitleById.get(t.group) ?? '',
-      keywords: t.keywords,
-      onSelect: () => { selectTool(t.id); },
-    }));
+    const items: CommandPaletteItem[] = TOOL_REGISTRY.filter((t) => t.desktopOnly !== true || isDesktop).map((t) => {
+      const parent = t.foldedInto !== undefined ? getPrimaryToolFor(t.id) : null;
+      const pathHint =
+        parent !== null
+          ? isAr
+            ? `${parent.nameAr} › ${t.nameAr}`
+            : `${parent.nameEn} › ${t.nameEn}`
+          : undefined;
+      return {
+        id: `tool-${t.id}`,
+        label: isAr ? t.nameAr : t.nameEn,
+        ...(pathHint !== undefined ? { pathHint } : {}),
+        category: groupTitleById.get(t.group) ?? '',
+        keywords: t.keywords,
+        onSelect: () => { selectTool(t.id); },
+      };
+    });
     items.push(
       { id: 'action-sample', label: isAr ? 'توليد ملف تجريبي فوري' : 'Load Sample PDF', category: isAr ? 'إجراء' : 'Action', keywords: 'sample demo تجريبي', onSelect: () => { void handleLoadSamplePdf(); } },
       { id: 'action-mode', label: isAr ? 'تبديل الوضع المبسط / المتقدم' : 'Toggle Simple / Advanced Mode', category: isAr ? 'إجراء' : 'Action', keywords: 'simple advanced وضع', onSelect: () => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); } },
@@ -1617,8 +2166,15 @@ export function App() {
 
   const hideDropzone = getToolEntry(activeTool).hideDropzone === true;
 
+  const activeConfirmKey = targetDoc !== null ? `${activeTool}:${targetDoc.id}` : null;
+  const needsFileConfirm =
+    targetDoc !== null &&
+    CONFIRM_BEFORE_RUN_TOOLS.has(activeTool) &&
+    confirmedFileKey !== activeConfirmKey;
+
   const canRunPrimaryAction = (() => {
-    if (activeJobId !== null || activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio') return false;
+    if (activeJobId !== null || activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio' || activeTool === 'drawing-measure') return false;
+    if (needsFileConfirm) return false;
     if (unacknowledgedSignedDocs.length > 0) return false;
     if (activeTool === 'images-to-pdf') return images.length > 0;
     if (activeTool === 'camera-scanner') return scannerFrames.length > 0;
@@ -1632,18 +2188,44 @@ export function App() {
     if (activeTool === 'bibtex-references') return stage5.bibText.trim().length > 0;
     if (activeTool === 'practice-paper') return true;
     if (activeTool === 'exam-room-labels') return stage6.roomRosterCsv.trim().length > 0;
+    if (activeTool === 'cheat-sheet-builder') return docs.length > 0 && stage5.cheatSheetBoxes.length > 0;
+    if (activeTool === 'past-paper-selftest') return docs.length > 0 && stage5.pastPaperBoxes.length > 0;
+    if (activeTool === 'image-occlusion-cards') return docs.length > 0 && stage5.occlusionMasks.length > 0;
+    if (activeTool === 'arabic-tech-glossary') return stage5.glossaryEntries.length > 0 || (stage5.glossaryAutoExtract && docs.length > 0);
+    if (activeTool === 'question-bank-exam') return stage6.qbSelectedQuestions.length > 0;
+    if (activeTool === 'grade-report-pdf') return stage6.gradeReportCsv.trim().length > 0;
+    if (activeTool === 'attendance-from-scan') return docs.length > 0 && stage6.attendScanRoster.trim().length > 0;
+    if (activeTool === 'report-card-merge') return stage6.reportCardCsv.trim().length > 0;
+    if (activeTool === 'ministry-plan-template') return stage6.ministryRows.length > 0;
+    if (activeTool === 'moderate-rubric-grading') return stage6.modMarkerACsv.trim().length > 0 && stage6.modMarkerBCsv.trim().length > 0;
+    if (activeTool === 'private-feedback-return') return docs.length > 0 && stage6.feedbackHandoffConfirmed;
+    if (activeTool === 'accessible-exam-variants') return stage6.qbSelectedQuestions.length > 0 && stage6.accessibleVariants.length > 0;
+    if (activeTool === 'portfolio-builder') return portfolioImages.length > 0 || docs.length > 0;
     if (activeTool === 'redact-by-search') return docs.length > 0 && stage6.redactSearchPatterns.trim().length > 0;
     if (activeTool === 'per-page-qr') return docs.length > 0 && stage6.perPageQrLinks.trim().length > 0;
-    if (activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex') return docs.length >= 2;
+    if (activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') return docs.length >= 2;
+    if (activeTool === 'extract-vector-region') return docs.length > 0 && designer.vectorRegionBox !== null;
+    if (activeTool === 'plate-separations') return docs.length > 0 && designer.sepPlates.length > 0;
     if (activeTool === 'true-redaction') return docs.length > 0 && campus.redactionBoxes.length > 0;
     if (activeTool === 'type-and-fill') return docs.length > 0 && everyday.fillItems.length > 0;
     if (activeTool === 'fix-typo') return docs.length > 0 && everyday.typoPatches.length > 0;
+    if (activeTool === 'office-to-pdf') return officeFile !== null;
+    if (activeTool === 'passport-photo-sheet') return passportPhoto !== null;
+    if (activeTool === 'letter-templates') return true;
+    if (activeTool === 'photo-to-text') return photoForOcr !== null && everyday.photoOcrAllowDownload;
+    if (activeTool === 'pdf-attachments') return docs.length > 0 && (everyday.attachmentsMode === 'extract' || attachmentUploads.length > 0);
+    if (activeTool === 'application-packet') return everyday.packetSlots.some((s) => s.assignedDocId !== null);
+    if (activeTool === 'rescue-phone-photo') return rescuedPhoto !== null;
+    if (activeTool === 'smart-signature-lines') return docs.length > 0 && (everyday.smartSigMode === 'detect-only' || signaturePng !== null);
+    if (activeTool === 'encrypt') return docs.length > 0 && options.userPassword.trim().length > 0 && options.userPassword === options.confirmUserPassword;
+    if (activeTool === 'merge') return workspacePages.length > 0;
+    if (activeTool === 'organize') return activeGridPages.length > 0;
     if (activeTool === 'qr-stamper') return docs.length > 0 && everyday.qrPayload.trim().length > 0;
     if (activeTool === 'encrypt') return docs.length > 0 && options.userPassword.trim().length > 0;
     return docs.length > 0;
   })();
 
-  const zoomPageObj = zoomIndex !== null ? (workspacePages[zoomIndex] ?? null) : null;
+  const zoomPageObj = zoomIndex !== null ? (activeGridPages[zoomIndex] ?? null) : null;
   const showDocSelector = !GENERATOR_TOOLS.has(activeTool) && !MULTI_DOC_TOOLS.has(activeTool);
 
   const primaryActionLabel = useMemo(() => {
@@ -1663,6 +2245,15 @@ export function App() {
 
   const disabledReason = useMemo(() => {
     if (canRunPrimaryAction || activeJobId !== null) return null;
+    if (needsFileConfirm) {
+      return isAr ? 'تأكد من معاينة الصفحة الأولى أعلاه قبل تنفيذ العملية.' : 'Confirm page 1 above before running this operation.';
+    }
+    if ((activeTool === 'merge' && workspacePages.length === 0 && docs.length > 0) || (activeTool === 'organize' && activeGridPages.length === 0 && docs.length > 0)) {
+      return isAr ? 'لم تتبقَّ صفحات في الشبكة — اضغط "تراجع" لاستعادتها.' : 'No pages left — click Undo to restore deleted pages.';
+    }
+    if (activeTool === 'encrypt' && docs.length > 0 && (options.userPassword.trim().length === 0 || options.userPassword !== options.confirmUserPassword)) {
+      return isAr ? 'أدخل كلمة مرور الفتح وطابقها في خانة التأكيد.' : 'Enter and confirm a matching open password to continue.';
+    }
     if (unacknowledgedSignedDocs.length > 0) {
       return isAr ? 'أكّد تنبيه التوقيع الرقمي أعلاه للمتابعة.' : 'Confirm the digital signature notice above to continue.';
     }
@@ -1670,7 +2261,7 @@ export function App() {
     if (activeTool === 'camera-scanner' && scannerFrames.length === 0) return isAr ? 'التقط أو أضف صفحة واحدة على الأقل.' : 'Capture or upload at least one page.';
     if (activeTool === 'id-card-merge' && (idFront === null || idBack === null)) return isAr ? 'ارفع صورة الوجه الأمامي والخلفي للبطاقة.' : 'Upload both front and back ID photos.';
     if (activeTool === 'receipts-binder' && receipts.length === 0) return isAr ? 'أضف صورة فاتورة واحدة على الأقل.' : 'Add at least one receipt photo.';
-    if ((activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex') && docs.length < 2) {
+    if ((activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && docs.length < 2) {
       return isAr ? 'ارفع ملفي PDF للمتابعة.' : 'Add two PDF files to continue.';
     }
     if (docs.length === 0 && !GENERATOR_TOOLS.has(activeTool) && activeTool !== 'academic-cover' && activeTool !== 'bubble-answer-sheet') {
@@ -1699,8 +2290,8 @@ export function App() {
   if (styleGuideOpen) {
     return (
       <StyleGuideView
-        theme={theme}
-        onToggleTheme={() => { setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')); }}
+        theme={effectiveTheme}
+        onToggleTheme={cycleThemePref}
         onExit={() => {
           setStyleGuideOpen(false);
           if (window.location.hash === '#styleguide') {
@@ -1724,6 +2315,11 @@ export function App() {
 
         <div className="header-controls">
           <PrivacyBadge guardState={guardState} capabilities={capabilities} />
+          {autoClearRemainingSec !== null && (
+            <span className="badge-pill size-check-fail" title={isAr ? 'مؤقت المسح التلقائي للنسخة المحلية على جهاز مشترك' : 'Local shared-computer auto-clear timer'}>
+              ⏱ {String(Math.floor(autoClearRemainingSec / 60))}:{String(autoClearRemainingSec % 60).padStart(2, '0')}
+            </span>
+          )}
           <button
             type="button"
             className="btn"
@@ -1748,24 +2344,47 @@ export function App() {
           <button
             type="button"
             className="icon-btn icon-btn--lg"
-            aria-label={dict.app.toggleTheme}
-            onClick={() => { setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')); }}
+            aria-label={isAr ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}
+            title="?"
+            onClick={() => { setShortcutsOpen(true); }}
           >
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
+            <Icon name="help" size={18} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn icon-btn--lg"
+            aria-label={dict.app.toggleTheme}
+            onClick={cycleThemePref}
+          >
+            <Icon name={effectiveTheme === 'dark' ? 'sun' : 'moon'} size={18} />
           </button>
           <div className="privacy-widget">
             <button
               type="button"
               className="icon-btn icon-btn--lg"
+              style={{ position: 'relative' }}
               aria-expanded={headerMenuOpen}
               aria-label={isAr ? 'إعدادات الخصوصية والجلسة' : 'Privacy & Session Menu'}
               onClick={() => { setHeaderMenuOpen((prev) => !prev); }}
             >
               <Icon name="settings" size={18} />
+              {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
+                <span className="menu-dot" aria-label={isAr ? 'تحديث جديد في 5.0' : 'New in 5.0'} />
+              )}
             </button>
             {headerMenuOpen && (
               <div className="privacy-popover" role="region" aria-label={isAr ? 'خيارات الجلسة' : 'Session Controls'}>
                 <h3 className="popover-title">{isAr ? 'إعدادات الخصوصية والجلسة' : 'Privacy & Session'}</h3>
+                {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
+                  <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
+                    <span style={{ fontSize: '0.82rem' }}>
+                      {isAr ? 'الجديد في 5.0: 131 أداة محلية تشمل قارئ OMR، تعبئة AcroForm، تصحيح منظور الصور، واستوديو المطبعة الكامل.' : 'New in 5.0: 131 local tools including OMR reader, real AcroForm filling, 4-corner photo rescue & Pro Prepress Studio.'}
+                    </span>
+                    <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
+                      {isAr ? 'تم' : 'OK'}
+                    </button>
+                  </div>
+                )}
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.85rem' }}>
                   <input
                     type="checkbox"
@@ -1795,6 +2414,53 @@ export function App() {
                     <input type="text" className="text-input" placeholder={isAr ? 'الجامعة / المؤسسة' : 'University / Org'} value={personalProfile.university} onChange={(e) => { setPersonalProfile((p) => ({ ...p, university: e.target.value })); }} />
                   </div>
                 )}
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.easyMode}
+                    onChange={(e) => {
+                      const nextEasy = e.target.checked;
+                      setPrefs((p) => ({ ...p, easyMode: nextEasy, uiMode: nextEasy ? 'simple' : p.uiMode }));
+                    }}
+                  />
+                  <span>{isAr ? 'الوضع السهل (خط 125% وأزرار كبيرة)' : 'Easy mode (125% text & large buttons)'}</span>
+                </label>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'اتجاه المستند (منفصل عن لغة الواجهة)' : 'Document direction (independent of UI language)'}</span>
+                  <select
+                    className="select-input"
+                    value={prefs.documentDirection}
+                    onChange={(e) => {
+                      const nextDir = e.target.value as DocumentDirectionPref;
+                      setPrefs((p) => ({ ...p, documentDirection: nextDir }));
+                      if (nextDir === 'rtl' || nextDir === 'ltr') {
+                        setCampus((prev) => ({ ...prev, coverDirection: nextDir }));
+                        setStage5((prev) => ({ ...prev, thesisDirection: nextDir }));
+                        setStage6((prev) => ({ ...prev, signInDirection: nextDir, roomDirection: nextDir }));
+                      }
+                    }}
+                  >
+                    <option value="auto">{isAr ? 'تلقائي من الملف' : 'Auto from file'}</option>
+                    <option value="rtl">{isAr ? 'عربي (من اليمين لليسار)' : 'Arabic (RTL)'}</option>
+                    <option value="ltr">{isAr ? 'إنجليزي (من اليسار لليمين)' : 'English (LTR)'}</option>
+                  </select>
+                </label>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'المظهر (داكن / فاتح / النظام)' : 'Theme mode'}</span>
+                  <select className="select-input" value={themePref} onChange={(e) => { setThemePref(e.target.value as ThemePreference); }}>
+                    <option value="dark">{isAr ? 'داكن' : 'Dark'}</option>
+                    <option value="light">{isAr ? 'فاتح' : 'Light'}</option>
+                    <option value="system">{isAr ? 'تلقائي حسب النظام' : 'System default'}</option>
+                  </select>
+                </label>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'لون التمييز (Accent)' : 'Accent colour'}</span>
+                  <select className="select-input" value={accentId} onChange={(e) => { setAccentId(e.target.value as AccentPresetId); }}>
+                    {ACCENT_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{isAr ? p.labelAr : p.labelEn}</option>
+                    ))}
+                  </select>
+                </label>
                 <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
                   <span>{isAr ? 'الأرقام الافتراضية للترقيم والتواريخ' : 'Default Numbering Digits'}</span>
                   <select
@@ -1826,6 +2492,27 @@ export function App() {
                     {isAr ? 'إعادة إعدادات الأدوات للافتراضي' : 'Reset Tool Settings'}
                   </button>
                 </div>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'مؤقت المسح التلقائي للنسخة المحلية (للكمبيوتر المشترك)' : 'Shared-PC auto-clear timer (local working copy)'}</span>
+                  <select className="select-input" value={autoClearMinutes} onChange={(e) => { setAutoClearMinutes(Number(e.target.value) as 0 | 10 | 30); }}>
+                    <option value={0}>{isAr ? 'متوقف' : 'Off'}</option>
+                    <option value={10}>{isAr ? 'مسح الجلسة تلقائياً بعد 10 دقائق' : 'Auto-clear workspace after 10 min'}</option>
+                    <option value={30}>{isAr ? 'مسح الجلسة تلقائياً بعد 30 دقيقة' : 'Auto-clear workspace after 30 min'}</option>
+                  </select>
+                  <small className="field-hint" style={{ margin: 0 }}>
+                    {isAr
+                      ? 'ملاحظة: يمسح المؤقت ملفات العمل داخل هذا التبويب فقط، ولا يمكنه سحب أي ملف قمت بتنزيله مسبقاً.'
+                      : 'Note: Clears local working files in this tab only — it cannot revoke a file already downloaded to disk.'}
+                  </small>
+                </label>
+                <div className="storage-explain-box" role="note">
+                  <strong>{isAr ? 'ما الذي يُحفظ على جهازك؟' : 'What stays on your device:'}</strong>
+                  <ul style={{ margin: '0.25rem 0 0', paddingInlineStart: '1.1rem' }}>
+                    <li>{isAr ? 'التفضيلات (اللغة والمظهر والمثبّتة): تبقى بعد التحديث.' : 'Preferences (theme, language, pins): persist across reloads.'}</li>
+                    <li>{isAr ? 'القوالب وبنك الأسئلة: تُحفظ محلياً حتى تمسحها.' : 'Templates & Question Bank: stay locally until cleared.'}</li>
+                    <li>{isAr ? 'ملفات العمل: تُمسح عند إغلاق التبويب إلا إذا فعّلت النسخ المؤقت.' : 'Working PDFs: cleared on tab close unless temporary backup is on.'}</li>
+                  </ul>
+                </div>
                 <PanicClearButton onBeforeReload={clearWorkspace} />
               </div>
             )}
@@ -1833,20 +2520,39 @@ export function App() {
         </div>
       </header>
 
-      {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
-        <div className="alert-banner alert-banner--notice" style={{ marginBlockStart: '0.75rem' }} role="status">
-          <span>
-            ✨ {isAr
-              ? 'جديد الإصدار 3.0: تنظيم الأدوات حسب المهمة، إصلاح كامل للعمل دون اتصال والأرقام داخل العربية، وتباين ألوان WCAG مُحسّن.'
-              : 'What’s New in v3.0: Tools organized by job with role filters, full offline WASM mode, fixed mixed Arabic/number rendering, and WCAG AA contrast.'}
-          </span>
-          <button
-            type="button"
-            className="btn btn--sm"
-            onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}
-          >
-            {isAr ? 'حسناً' : 'Got it'}
+      {swUpdateReady && (
+        <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.75rem' }} role="status">
+          <span>🔄 {isAr ? 'يتوفر إصدار جديد من استوديو PDF.' : 'A new version of PDF Studio is ready.'}</span>
+          <button type="button" className="btn btn--sm btn--primary" onClick={() => { window.location.reload(); }}>
+            {isAr ? 'تحديث الآن' : 'Reload'}
           </button>
+        </div>
+      )}
+
+      {prefs.onboardedRole === '' && (
+        <WelcomeRoleCard
+          onChooseRole={(role) => {
+            setAudienceFilter(role);
+            setPrefs((p) => ({ ...p, onboardedRole: role, uiMode: role === 'everyday' ? 'simple' : 'advanced' }));
+          }}
+          onSkip={() => { setPrefs((p) => ({ ...p, onboardedRole: 'everyday' })); }}
+        />
+      )}
+
+      {!hideDropzone && docs.length === 0 && (
+        <div className="quick-file-hero" role="region" aria-label={isAr ? 'بدء سريع باختيار ملف' : 'Quick file start'}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn--primary" onClick={() => { fileInputRef.current?.click(); }}>
+              <Icon name="file" size={18} />
+              <span>{isAr ? 'اختر ملفاتك' : 'Choose files'}</span>
+            </button>
+            <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
+              <span>{loadingSample ? '...' : isAr ? 'جرّب ملفاً تجريبياً' : 'Try sample'}</span>
+            </button>
+          </div>
+          <span className="field-hint" style={{ margin: 0 }}>
+            {isAr ? '100% محلي على جهازك — لا يتم رفع أي ملف' : '100% local on your device — zero uploads'}
+          </span>
         </div>
       )}
 
@@ -1862,27 +2568,62 @@ export function App() {
         </div>
       )}
 
-      <div className="pinned-bar chips-scroll-row" aria-label="Pinned and recent tools">
-        <span className="meta-chip">★ {dict.workspace.pinnedTools}</span>
-        {prefs.pinnedTools.map((toolId) => (
-          <button key={`pin-${toolId}`} type="button" className={activeTool === toolId ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { selectTool(toolId); }}>
-            {toolLabelById.get(toolId) ?? toolId}
-          </button>
-        ))}
-        {prefs.recentTools.length > 0 && (
-          <>
-            <span className="meta-chip" style={{ marginInlineStart: '0.4rem' }}>{dict.workspace.recentTools}</span>
-            {prefs.recentTools.slice(0, 3).map((toolId) => (
-              <button key={`rec-${toolId}`} type="button" className={activeTool === toolId ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { selectTool(toolId); }}>
-                {toolLabelById.get(toolId) ?? toolId}
+      {(prefs.pinnedTools.length > 0 || prefs.recentTools.length > 0) && (() => {
+        const effectiveTab: 'pinned' | 'recent' =
+          shelfTab === 'pinned' && prefs.pinnedTools.length > 0
+            ? 'pinned'
+            : prefs.recentTools.length > 0
+              ? 'recent'
+              : 'pinned';
+        const list = effectiveTab === 'pinned' ? prefs.pinnedTools : prefs.recentTools;
+        const visibleList = shelfExpanded ? list : list.slice(0, 4);
+        return (
+          <div className="tool-shelf" aria-label={isAr ? 'الأدوات المثبتة والأخيرة' : 'Pinned and recent tools'}>
+            <div role="tablist" style={{ display: 'inline-flex', gap: '0.25rem' }}>
+              {prefs.pinnedTools.length > 0 && (
+                <button type="button" role="tab" aria-selected={effectiveTab === 'pinned'} className={effectiveTab === 'pinned' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setShelfTab('pinned'); setShelfExpanded(false); }}>
+                  ★ {dict.workspace.pinnedTools}
+                </button>
+              )}
+              {prefs.recentTools.length > 0 && (
+                <button type="button" role="tab" aria-selected={effectiveTab === 'recent'} className={effectiveTab === 'recent' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setShelfTab('recent'); setShelfExpanded(false); }}>
+                  {dict.workspace.recentTools}
+                </button>
+              )}
+            </div>
+            <div className="tool-shelf-chips">
+              {visibleList.map((toolId) => (
+                <button key={`${effectiveTab}-${toolId}`} type="button" className={activeTool === toolId ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { selectTool(toolId); }}>
+                  {toolLabelById.get(toolId) ?? toolId}
+                </button>
+              ))}
+            </div>
+            {list.length > 4 && (
+              <button type="button" className="btn btn--sm" onClick={() => { setShelfExpanded((v) => !v); }}>
+                {shelfExpanded ? (isAr ? 'أقل' : 'Less') : (isAr ? 'المزيد' : 'More')}
               </button>
-            ))}
-          </>
-        )}
-      </div>
+            )}
+          </div>
+        );
+      })()}
 
-      {prefs.uiMode === 'simple' && (
-        <IntentHome activeTool={activeTool} totalToolsCount={visibleToolsCount} onSelectTool={selectTool} onSwitchToAdvanced={() => { setPrefs((p) => ({ ...p, uiMode: 'advanced' })); }} />
+      {prefs.uiMode === 'simple' && (docs.length === 0 || homeGridOpen) && (
+        <IntentHome activeTool={activeTool} totalToolsCount={visibleToolsCount} onSelectTool={(t) => { selectTool(t); setHomeGridOpen(false); }} onSwitchToAdvanced={() => { setPrefs((p) => ({ ...p, uiMode: 'advanced' })); }} />
+      )}
+      {prefs.uiMode === 'simple' && docs.length > 0 && !homeGridOpen && (
+        <nav className="active-job-breadcrumb" aria-label={isAr ? 'مسار الأداة الحالية' : 'Active tool breadcrumb'}>
+          <span>
+            {isAr ? 'المهمة الحالية' : 'Active job'} › <strong>{toolLabelById.get(activeTool) ?? activeTool}</strong>
+          </span>
+          <div className="actions-row" style={{ marginBlockStart: 0 }}>
+            <button type="button" className="btn btn--sm" onClick={() => { setHomeGridOpen(true); }}>
+              {isAr ? 'تغيير الأداة' : 'Change tool'}
+            </button>
+            <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, uiMode: 'advanced' })); }}>
+              {dict.workspace.moreToolsLabel} ({String(visibleToolsCount)})
+            </button>
+          </div>
+        </nav>
       )}
 
       <div className={prefs.uiMode === 'simple' ? 'workspace-layout workspace-layout--simple' : 'workspace-layout'}>
@@ -1895,6 +2636,8 @@ export function App() {
             onSelectTool={selectTool}
             onTogglePin={(toolId) => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, toolId) })); }}
             isDesktopRuntime={isDesktop}
+            density={prefs.sidebarDensity}
+            onToggleDensity={() => { setPrefs((p) => ({ ...p, sidebarDensity: p.sidebarDensity === 'compact' ? 'comfortable' : 'compact' })); }}
           />
         )}
 
@@ -1913,14 +2656,25 @@ export function App() {
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
                 >
                   <input ref={fileInputRef} type="file" multiple accept={activeTool === 'images-to-pdf' ? 'image/jpeg,image/png,image/webp' : 'application/pdf,.pdf'} onChange={handleFileInputChange} style={{ display: 'none' }} />
-                  <p style={{ margin: 0, fontWeight: 700 }}>{dict.app.dropHint}</p>
+                  <EmptyStateIllustration activeTool={activeTool} />
+                  <p style={{ margin: 0, fontWeight: 600 }}>{dict.app.dropHint}</p>
+                  <span className="badge-pill" style={{ fontSize: '0.76rem' }}>
+                    {activeTool === 'images-to-pdf'
+                      ? isAr ? 'الصيغ المقبولة: JPG · PNG · WebP' : 'Accepted: JPG · PNG · WebP'
+                      : isAr ? 'الصيغ المقبولة: PDF (.pdf)' : 'Accepted: PDF (.pdf)'}
+                  </span>
                 </div>
                 <div className="dropzone-sample-row">
                   <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
                     <Icon name="file" size={15} />
-                    <span>{loadingSample ? (isAr ? 'جارٍ توليد الملف...' : 'Generating Sample...') : (isAr ? 'جرّب بملف تجريبي جاهز (4 صفحات)' : 'Try Built-in Sample PDF (4 Pages)')}</span>
+                    <span>{loadingSample ? (isAr ? 'جارٍ توليد الملف...' : 'Generating Sample...') : (isAr ? 'جرّب ملفاً تجريبياً مناسباً لهذه الأداة' : 'Try Tool-Matched Sample PDF')}</span>
                   </button>
                 </div>
+                {sampleOutcomeNote !== null && (
+                  <p className="field-hint text-safe" style={{ margin: '0.35rem 0 0', textAlign: 'center' }}>
+                    ✓ {sampleOutcomeNote}
+                  </p>
+                )}
               </div>
             )}
 
@@ -1947,23 +2701,51 @@ export function App() {
               onSessionUnlock={handleSessionUnlock}
             />
 
+            {(activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && (
+              <PairedDocSlots
+                activeTool={activeTool}
+                docA={docs[0] !== undefined ? { id: docs[0].id, fileName: docs[0].report.fileName, pageCount: docs[0].report.pageCount, fileSizeLabel: formatBytes(docs[0].report.fileSizeBytes) } : null}
+                docB={docs[1] !== undefined ? { id: docs[1].id, fileName: docs[1].report.fileName, pageCount: docs[1].report.pageCount, fileSizeLabel: formatBytes(docs[1].report.fileSizeBytes) } : null}
+                onSwap={() => {
+                  setDocs((prev) => {
+                    if (prev.length < 2) return prev;
+                    const first = prev[0];
+                    const second = prev[1];
+                    if (first === undefined || second === undefined) return prev;
+                    return [second, first, ...prev.slice(2)];
+                  });
+                }}
+                onAddFiles={() => { fileInputRef.current?.click(); }}
+              />
+            )}
+
             {docs.length > 0 && !hideDropzone && activeTool !== 'images-to-pdf' && (
               <ul className="doc-list">
-                {docs.map((d) => (
-                  <li key={d.id} className="doc-item">
-                    <span>
-                      <strong><bdi>{d.report.fileName}</bdi></strong> — {formatPageCount(d.report.pageCount, locale)} ({formatBytes(d.report.fileSizeBytes)})
-                    </span>
-                    <div className="thumb-actions">
-                      <button type="button" className="btn btn--sm" onClick={() => { void loadDocumentBuffer(d.id).then((buf) => { setViewerTarget({ fileName: d.report.fileName, buffer: buf }); }); }}>👁 {isAr ? 'قراءة وبحث' : 'Read & Find'}</button>
-                      <button type="button" className="icon-btn" aria-label={`Remove ${d.report.fileName}`} onClick={() => { void removeDocument(d.id); }}>×</button>
-                    </div>
-                  </li>
-                ))}
+                {docs.map((d) => {
+                  const badge = sourceDocBadges[d.id];
+                  return (
+                    <li key={d.id} className="doc-item doc-item--aligned">
+                      {badge !== undefined && (
+                        <span className="source-doc-tab" style={{ background: badge.colorHex }} aria-label={`Document ${badge.letter}`}>
+                          {badge.letter}
+                        </span>
+                      )}
+                      <strong title={d.report.fileName} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <bdi>{truncateFilenamePreserveExt(d.report.fileName)}</bdi>
+                      </strong>
+                      <span className="doc-meta-col">{formatPageCount(d.report.pageCount, locale)}</span>
+                      <span className="doc-meta-col">{formatBytes(d.report.fileSizeBytes)}</span>
+                      <div className="thumb-actions">
+                        <button type="button" className="btn btn--sm" onClick={() => { void loadDocumentBuffer(d.id).then((buf) => { setViewerTarget({ fileName: d.report.fileName, buffer: buf }); }); }}>👁 {isAr ? 'قراءة وبحث' : 'Read & Find'}</button>
+                        <button type="button" className="icon-btn" aria-label={isAr ? `إزالة ${d.report.fileName}` : `Remove ${d.report.fileName}`} onClick={() => { void removeDocument(d.id); }}>×</button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
 
-            {targetDoc !== null && !hideDropzone && (
+            {targetDoc !== null && !hideDropzone && !suggestionsDismissed && (
               <div className="smart-suggestions" aria-label={isAr ? 'اقتراحات ذكية لملفك' : 'Smart suggestions'}>
                 {targetDoc.report.fileSizeBytes > 5_000_000 && activeTool !== 'compress-target-size' && (
                   <button type="button" className="btn btn--sm" onClick={() => { selectTool('compress-target-size'); }}>
@@ -1985,6 +2767,7 @@ export function App() {
                     💡 {isAr ? `لديك ${String(docs.length)} ملفات — دمجها في ملف واحد` : `${String(docs.length)} PDFs loaded — Merge into One`}
                   </button>
                 )}
+                <button type="button" className="icon-btn" aria-label={isAr ? 'إخفاء الاقتراحات' : 'Dismiss suggestions'} onClick={() => { setSuggestionsDismissed(true); }}>×</button>
               </div>
             )}
 
@@ -2072,6 +2855,57 @@ export function App() {
               }}
               onUpdateReceiptMeta={(id, field, value) => { setReceipts((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r))); }}
               onRemoveReceipt={(id) => { setReceipts((prev) => prev.filter((r) => r.id !== id)); }}
+              onSelectOfficeFile={(file) => {
+                void file.arrayBuffer().then((buffer) => {
+                  setOfficeFile({ fileName: file.name, buffer });
+                  updateEveryday('officeFileName', file.name);
+                });
+              }}
+              onSelectPassportPhoto={(file) => {
+                const mime = detectSupportedImageMime(file);
+                if (mime === null) { setErrorMsg(isAr ? 'اختر صورة JPG أو PNG أو WebP.' : 'Please select a JPG, PNG, or WebP photo.'); return; }
+                setErrorMsg(null);
+                void file.arrayBuffer().then((buffer) => {
+                  setPassportPhoto({ mimeType: mime, buffer });
+                  updateEveryday('passportPhotoName', file.name);
+                });
+              }}
+              onSelectPhotoForOcr={(file) => {
+                const mime = detectSupportedImageMime(file);
+                if (mime === null) { setErrorMsg(isAr ? 'اختر صورة JPG أو PNG أو WebP.' : 'Please select a JPG, PNG, or WebP photo.'); return; }
+                setErrorMsg(null);
+                void file.arrayBuffer().then((buffer) => {
+                  setPhotoForOcr({ mimeType: mime, buffer });
+                  updateEveryday('photoOcrFileName', file.name);
+                });
+              }}
+              attachmentUploads={attachmentUploads}
+              onAddAttachments={(files) => {
+                for (const file of files) {
+                  void file.arrayBuffer().then((buffer) => {
+                    setAttachmentUploads((prev) => [
+                      ...prev.filter((a) => a.fileName !== file.name),
+                      { fileName: file.name, mimeType: file.type || 'application/octet-stream', buffer },
+                    ]);
+                  });
+                }
+              }}
+              onRemoveAttachment={(name) => { setAttachmentUploads((prev) => prev.filter((a) => a.fileName !== name)); }}
+              portfolioImages={portfolioImages}
+              onAddPortfolioImages={(files) => {
+                for (const file of files) {
+                  const mime = detectSupportedImageMime(file);
+                  if (mime === null) continue;
+                  void file.arrayBuffer().then((buffer) => {
+                    setPortfolioImages((prev) => [
+                      ...prev,
+                      { id: `pf-${String(Date.now())}-${Math.random().toString(36).slice(2, 6)}`, fileName: file.name, mimeType: mime, buffer, caption: file.name.replace(/\.[^.]+$/, '') },
+                    ]);
+                  });
+                }
+              }}
+              onUpdatePortfolioCaption={(id, caption) => { setPortfolioImages((prev) => prev.map((img) => (img.id === id ? { ...img, caption } : img))); }}
+              onRemovePortfolioImage={(id) => { setPortfolioImages((prev) => prev.filter((img) => img.id !== id)); }}
               onSelectArabicFont={(file) => { void file.arrayBuffer().then((buf) => { setArabicFontBuffer(buf); updateOption('arabicFontName', file.name); }); }}
               onSelectCoverLogo={(file) => {
                 const mime = detectSupportedImageMime(file);
@@ -2098,7 +2932,7 @@ export function App() {
               onWipeMetadata={() => { void executeTool(true); }}
               onRunDesktopBatch={() => { void handleRunDesktopBatch(); }}
               desktopBatchProgress={desktopBatchProgress}
-              pages={workspacePages}
+              pages={activeGridPages}
               selectedPages={selectedPages}
               onToggleSelectPage={handleToggleSelectPage}
               onSmartSelect={handleSmartSelect}
@@ -2114,6 +2948,15 @@ export function App() {
               onReorderPages={handleReorderPages}
               onRotatePage={handleRotatePage}
               onDeletePage={handleDeletePage}
+              sourceDocBadges={sourceDocBadges}
+              defaultDigits={prefs.defaultDigits}
+              hasRescuedPhoto={rescuedPhoto !== null}
+              onRectifiedPhotoReady={(buffer, fileName) => { setRescuedPhoto({ buffer, fileName }); }}
+              onExtractSinglePage={(pageNum1) => {
+                updateOption('splitKind', 'ranges');
+                updateOption('splitRangeExpr', String(pageNum1));
+                selectTool('split');
+              }}
               busy={activeJobId !== null}
               hasDocs={docs.length > 0}
               totalDocsCount={docs.length}
@@ -2124,7 +2967,32 @@ export function App() {
               activeDocPageCount={targetDoc?.report.pageCount ?? 0}
             />
 
-            {activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && (
+            {targetDoc !== null && (() => {
+              const cost = getDestructiveCostPreview(activeTool);
+              if (cost === null) return null;
+              return (
+                <div className="cost-preview-banner" role="note">
+                  <strong>⚖ {isAr ? 'تأثير العملية على الملف:' : 'Impact preview before running:'}</strong>{' '}
+                  <span>{isAr ? cost.summaryAr : cost.summaryEn}</span>
+                  <div className="field-hint" style={{ margin: '0.2rem 0 0' }}>
+                    {isAr ? cost.preserveTipAr : cost.preserveTipEn}
+                  </div>
+                </div>
+              );
+            })()}
+
+                        {targetDoc !== null && CONFIRM_BEFORE_RUN_TOOLS.has(activeTool) && (
+              <FileConfirmBanner
+                fileName={targetDoc.report.fileName}
+                pageCount={targetDoc.report.pageCount}
+                firstPage={workspacePages.find((p) => p.documentId === targetDoc.id) ?? null}
+                renderThumbnail={renderThumbnail}
+                confirmed={confirmedFileKey === activeConfirmKey}
+                onConfirmChange={(checked) => { setConfirmedFileKey(checked ? activeConfirmKey : null); }}
+              />
+            )}
+
+            {activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
               <div className="actions-row sticky-action-bar">
                 <button type="button" className="btn btn--primary" disabled={!canRunPrimaryAction} onClick={() => { void executeTool(false); }}>{primaryActionLabel}</button>
                 {activeJobId !== null && <button type="button" className="btn" onClick={() => { pdfWorkerPool.cancel(activeJobId); }}>{dict.actions.cancel}</button>}
@@ -2135,8 +3003,15 @@ export function App() {
             )}
 
             <div className="unified-status-area" aria-live="polite">
-              {disabledReason !== null && activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && (
-                <p className="field-hint" style={{ margin: 0 }}>ℹ {disabledReason}</p>
+              {disabledReason !== null && activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }} role="status">
+                  <p className="field-hint" style={{ margin: 0 }}>ℹ {disabledReason}</p>
+                  {!hideDropzone && (docs.length === 0 || ((activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && docs.length < 2)) && (
+                    <button type="button" className="btn btn--sm" onClick={() => { fileInputRef.current?.click(); }}>
+                      + {isAr ? 'اختر ملفاً الآن' : 'Choose file now'}
+                    </button>
+                  )}
+                </div>
               )}
               {multiFileZipNotice !== null && canRunPrimaryAction && (
                 <div className="alert-banner alert-banner--info" role="status">
@@ -2144,33 +3019,55 @@ export function App() {
                   <span>{multiFileZipNotice}</span>
                 </div>
               )}
-              {progress !== null && (
-                <div>
-                  <div className="progress-bar-track" role="progressbar" aria-label={isAr ? 'تقدم المعالجة المحلية' : 'Local processing progress'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-                    <div className="progress-bar-fill" style={{ inlineSize: `${String(progress)}%` }} />
+              {progress !== null && (() => {
+                const phaseInfo = mapWorkerStageToPhase(progressStageKey, progress);
+                return (
+                  <div>
+                    <div className="progress-bar-track" role="progressbar" aria-label={isAr ? 'تقدم المعالجة المحلية' : 'Local processing progress'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+                      <div className="progress-bar-fill" style={{ inlineSize: `${String(progress)}%` }} />
+                    </div>
+                    <p className="field-hint">
+                      <strong>{isAr ? phaseInfo.labelAr : phaseInfo.labelEn}</strong> · {progress}%
+                      {etaSeconds !== null && etaSeconds > 0 ? ` • ${isAr ? `الوقت المتبقي التقريبي: ~${String(etaSeconds)} ثانية` : `Estimated remaining: ~${String(etaSeconds)}s`}` : ''}
+                    </p>
                   </div>
-                  <p className="field-hint">
-                    {progress}%
-                    {etaSeconds !== null && etaSeconds > 0 ? ` • ${isAr ? `الوقت المتبقي التقريبي: ~${String(etaSeconds)} ثانية` : `Estimated remaining: ~${String(etaSeconds)}s`}` : ''}
-                  </p>
-                </div>
-              )}
-              {errorMsg !== null && (
-                <div className="alert-banner alert-banner--danger" role="alert">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                    <Icon name="alert" size={16} />
-                    <span>{errorMsg}</span>
+                );
+              })()}
+              {errorMsg !== null && (() => {
+                const recoveryActions = getFailureRecoveryActions(activeTool, errorMsg);
+                return (
+                  <div className="alert-banner alert-banner--danger" role="alert" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <Icon name="alert" size={18} />
+                        <span>{errorMsg}</span>
+                      </div>
+                      <a
+                        href={buildPrivateProblemReportUrl({ appVersion: APP_VERSION, toolId: activeTool, locale, errorSummary: errorMsg })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn--sm"
+                      >
+                        {isAr ? 'الإبلاغ عن المشكلة' : 'Report Problem'}
+                      </a>
+                    </div>
+                    {recoveryActions.length > 0 && (
+                      <div className="actions-row" style={{ marginBlockStart: '0.45rem' }}>
+                        {recoveryActions.map((act) => (
+                          <button
+                            key={act.targetTool}
+                            type="button"
+                            className="btn btn--sm btn--primary"
+                            onClick={() => { setErrorMsg(null); selectTool(act.targetTool); }}
+                          >
+                            ➜ {isAr ? act.labelAr : act.labelEn}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <a
-                    href={buildPrivateProblemReportUrl({ appVersion: APP_VERSION, toolId: activeTool, locale, errorSummary: errorMsg })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn--sm"
-                  >
-                    {isAr ? 'الإبلاغ عن المشكلة' : 'Report Problem'}
-                  </a>
-                </div>
-              )}
+                );
+              })()}
             </div>
           </section>
 
@@ -2190,13 +3087,16 @@ export function App() {
             />
           )}
           {sessionOutputs.length > 0 && (
-            <section className="card session-tray" aria-label={isAr ? 'نتائج الجلسة الأخيرة' : 'Recent Session Outputs'}>
-              <h3 className="popover-title">{isAr ? 'مخرجات جلستك الحالية' : 'Session Output Tray'}</h3>
+            <details className="card session-tray" open={result === null}>
+              <summary className="popover-title" style={{ cursor: 'pointer', marginBlockEnd: '0.45rem' }}>
+                🗂 {isAr ? `المخرجات السابقة في الجلسة (${String(sessionOutputs.length)})` : `Prior session outputs (${String(sessionOutputs.length)})`}
+              </summary>
               <ul className="doc-list">
-                {sessionOutputs.map((item) => (
+                {sessionOutputs.map((item, idx) => (
                   <li key={item.id} className="doc-item">
                     <span>
-                      <strong>{item.fileName}</strong> ({formatBytes(item.byteLength)})
+                      <span className="badge-pill" style={{ marginInlineEnd: '0.4rem' }}>v{String(sessionOutputs.length - idx)}</span>
+                      <strong><bdi>{item.fileName}</bdi></strong> ({formatBytes(item.byteLength)})
                     </span>
                     <div className="thumb-actions">
                       <button
@@ -2227,7 +3127,7 @@ export function App() {
                   </li>
                 ))}
               </ul>
-            </section>
+            </details>
           )}
         </main>
       </div>
@@ -2236,7 +3136,6 @@ export function App() {
         appVersion={APP_VERSION}
         activeTool={activeTool}
         lastError={errorMsg}
-        onOpenStyleGuide={() => { setStyleGuideOpen(true); }}
       />
 
       {undoToastMsg !== null && (
@@ -2256,7 +3155,19 @@ export function App() {
         </div>
       )}
 
-      <CommandPalette open={paletteOpen} items={commandItems} onClose={() => { setPaletteOpen(false); }} />
+      {windowDragActive && (
+        <div className="window-drop-overlay" aria-live="polite">
+          <div className="window-drop-card">
+            <Icon name="file" size={36} />
+            <h2 style={{ margin: '0.5rem 0 0.25rem' }}>{isAr ? 'أفلت ملفاتك في أي مكان' : 'Drop your files anywhere'}</h2>
+            <p className="field-hint" style={{ margin: 0 }}>{isAr ? 'تُفتح وتُعالج محلياً 100% دون رفعها للإنترنت' : 'Opened and processed 100% locally — zero uploads'}</p>
+          </div>
+        </div>
+      )}
+
+      <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); }} />
+
+      <CommandPalette open={paletteOpen} items={commandItems} onSelectToolById={selectTool} onClose={() => { setPaletteOpen(false); }} />
       <LightboxModal page={zoomPageObj} pageNumber={(zoomIndex ?? 0) + 1} renderHighRes={renderHighRes} onClose={() => { setZoomIndex(null); }} />
       <QuickViewerModal fileName={viewerTarget?.fileName ?? ''} buffer={viewerTarget?.buffer ?? null} onClose={() => { setViewerTarget(null); }} />
       {beforeAfterBuffers !== null && (

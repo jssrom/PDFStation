@@ -5,13 +5,21 @@ import type {
   FormFillOverlayItem,
   QuickStampKind,
   ReceiptEntryInput,
+  AttachmentUploadItem,
+  ErrandPresetKind,
+  OfficialLetterKind,
+  PassportPhotoSizeKind,
   TypoFontFamily,
   TypoPatchItem,
 } from '@core/types.everyday';
 import { addSavedFormLayout, deleteSavedFormLayout, loadSavedFormLayouts, type SavedFormLayout } from '@core/utils/formLayoutStore';
+import type { DocumentId } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
+import { AcroFormFillerPanel } from './AcroFormFillerPanel';
+import { PhonePhotoRescuePanel } from './PhonePhotoRescuePanel';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
+import { PrintSheetDiagram } from './PrintSheetDiagram';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface EverydayOptionsState {
@@ -53,6 +61,41 @@ export interface EverydayOptionsState {
   readonly typoDefaultFontSize: number;
   // 15. Booklet Maker
   readonly bookletRtlBinding: boolean;
+  readonly bookletCreepMm: number;
+  readonly bookletLowInkProof: boolean;
+  // Stage 5 Normal User Errands Suite
+  readonly officeFileName: string | null;
+  readonly errandPreset: ErrandPresetKind;
+  readonly passportPhotoSize: PassportPhotoSizeKind;
+  readonly passportCopiesCount: number;
+  readonly passportCutGuides: boolean;
+  readonly passportPhotoName: string | null;
+  readonly letterKind: OfficialLetterKind;
+  readonly letterLanguage: 'ar' | 'en';
+  readonly letterRecipient: string;
+  readonly letterOrganization: string;
+  readonly letterSenderName: string;
+  readonly letterSenderId: string;
+  readonly letterSenderTitle: string;
+  readonly letterDetails: string;
+  readonly letterIncludeStamp: boolean;
+  readonly photoOcrLanguage: 'ara+eng' | 'ara' | 'eng';
+  readonly photoOcrAllowDownload: boolean;
+  readonly photoOcrFileName: string | null;
+  readonly attachmentsMode: 'extract' | 'attach';
+  // v5 Stage 3 Everyday Users Pro Suite
+  readonly packetTitle: string;
+  readonly packetSlots: readonly PacketChecklistSlot[];
+  readonly packetAddBookmarks: boolean;
+  readonly dupMode: 'report-only' | 'remove-duplicates';
+  readonly dupThreshold: number;
+  readonly bookmarksIncludeFrontMatter: boolean;
+  readonly acroFormValues: readonly AcroFormFieldValue[];
+  readonly acroFormExportMode: 'editable' | 'flattened' | 'both-zip';
+  readonly smartSigMode: 'detect-only' | 'stamp-approved';
+  readonly smartSigPlacements: readonly ApprovedSignaturePlacement[];
+  readonly smartSigIncludeDate: boolean;
+  readonly smartSigWidthPt: number;
 }
 
 export interface EverydayToolPanelsProps {
@@ -63,13 +106,23 @@ export interface EverydayToolPanelsProps {
   readonly onSelectIdBack: (file: File) => void;
   readonly receipts: readonly ReceiptEntryInput[];
   readonly onAddReceiptFiles: (files: readonly File[]) => void;
-  readonly onUpdateReceiptMeta: (id: string, field: 'storeName' | 'purchaseDate' | 'amountText', value: string) => void;
+  readonly onUpdateReceiptMeta: (id: string, field: 'storeName' | 'purchaseDate' | 'amountText' | 'taxText', value: string) => void;
   readonly onRemoveReceipt: (id: string) => void;
   readonly arabicFontName: string | null;
   readonly onSelectArabicFont: (file: File) => void;
   readonly totalDocsCount: number;
   readonly activeDocKey: string | null;
   readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
+  readonly onSelectOfficeFile?: (file: File) => void;
+  readonly onSelectPassportPhoto?: (file: File) => void;
+  readonly onSelectPhotoForOcr?: (file: File) => void;
+  readonly attachmentUploads?: readonly AttachmentUploadItem[];
+  readonly onAddAttachments?: (files: readonly File[]) => void;
+  readonly onRemoveAttachment?: (fileName: string) => void;
+  readonly hasSavedSignature?: boolean;
+  readonly loadedDocsMeta?: readonly { readonly id: string; readonly fileName: string }[];
+  readonly hasRescuedPhoto?: boolean;
+  readonly onRectifiedPhotoReady?: (buf: ArrayBuffer, fileName: string) => void;
 }
 
 export function EverydayToolPanels({
@@ -87,6 +140,16 @@ export function EverydayToolPanels({
   totalDocsCount,
   activeDocKey,
   loadActivePdfBuffer,
+  onSelectOfficeFile,
+  onSelectPassportPhoto,
+  onSelectPhotoForOcr,
+  attachmentUploads = [],
+  onAddAttachments,
+  onRemoveAttachment,
+  hasSavedSignature = false,
+  loadedDocsMeta = [],
+  hasRescuedPhoto = false,
+  onRectifiedPhotoReady,
 }: EverydayToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -514,6 +577,13 @@ export function EverydayToolPanels({
   if (activeTool === 'booklet-maker') {
     return (
       <div className="tool-panel">
+        <PrintSheetDiagram
+          widthMm={297}
+          heightMm={210}
+          marginMm={6}
+          bindingEdge={everyday.bookletRtlBinding ? 'right' : 'left'}
+          label={isAr ? 'كتيّب A4 أفقي (مطبوع على الوجهين)' : 'Landscape A4 Saddle-Stitch Sheet'}
+        />
         <div className="alert-banner alert-banner--info" role="note">
           <span>
             🖨 {isAr
@@ -524,6 +594,30 @@ export function EverydayToolPanels({
         <label className="checkbox-label">
           <input type="checkbox" checked={everyday.bookletRtlBinding} onChange={(e) => { onChange('bookletRtlBinding', e.target.checked); }} />
           <span>{isAr ? 'تجليد عربي من اليمين إلى اليسار (RTL Booklet)' : 'Arabic Right-to-Left Fold Binding (RTL)'}</span>
+        </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={everyday.bookletLowInkProof} onChange={(e) => { onChange('bookletLowInkProof', e.target.checked); }} />
+          <span>{isAr ? 'تصدير بروفة فرض مرقّمة منخفضة الحبر لاختبار الطيّ قبل الطباعة' : 'Export numbered low-ink imposition proof to test folding before press'}</span>
+        </label>
+        <label className="field" style={{ maxInlineSize: '360px' }}>
+          <span>
+            {isAr
+              ? `تعويض زحف الورق — Creep (${String(everyday.bookletCreepMm)} مم/ورقة)`
+              : `Booklet creep compensation (${String(everyday.bookletCreepMm)} mm/sheet)`}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={1.5}
+            step={0.1}
+            value={everyday.bookletCreepMm}
+            onChange={(e) => { onChange('bookletCreepMm', Number(e.target.value) || 0); }}
+          />
+          <small className="field-hint" style={{ margin: 0 }}>
+            {isAr
+              ? 'يزيح الصفحات الداخلية قليلاً نحو الكعب للحفاظ على تساوي الهوامش بعد طيّ وقصّ الكتيّبات السميكة.'
+              : 'Shifts inner folded sheets slightly toward the spine so outer margins stay even after trimming thick booklets.'}
+          </small>
         </label>
         <p className="field-hint">
           {isAr
@@ -599,15 +693,20 @@ export function EverydayToolPanels({
   if (activeTool === 'fix-typo') {
     return (
       <div className="tool-panel">
+        <p className="field-hint" style={{ margin: 0 }}>
+          ℹ {isAr
+            ? 'ملاحظة صريحة: هذه الأداة تغطي الكلمة القديمة بصرياً بمربع أبيض وتكتب النص الجديد فوقه، لكن النص القديم يبقى موجوداً في طبقة البحث. لإزالة النص السري نهائياً استخدم أداة الطمس الحقيقي.'
+            : 'Honest limit: This covers the old typo visually with a white patch; the underlying text remains searchable. Use True Redaction to permanently remove sensitive text.'}
+        </p>
         <div className="form-grid">
           <SegmentedControl
             label={isAr ? 'نوع الخط المطابق' : 'Matching Font Style'}
             value={everyday.typoDefaultFontFamily}
             onChange={(val) => { onChange('typoDefaultFontFamily', val); }}
             options={[
-              { value: 'sans' as TypoFontFamily, label: isAr ? 'حديث (Sans)' : 'Sans-Serif' },
-              { value: 'serif' as TypoFontFamily, label: isAr ? 'تقليدي (Serif)' : 'Serif' },
-              { value: 'mono' as TypoFontFamily, label: isAr ? 'ثابت (Mono)' : 'Monospace' },
+              { value: 'sans', label: isAr ? 'حديث (Sans)' : 'Sans-Serif' },
+              { value: 'serif', label: isAr ? 'تقليدي (Serif)' : 'Serif' },
+              { value: 'mono', label: isAr ? 'ثابت (Mono)' : 'Monospace' },
             ]}
           />
           <label className="field">
@@ -692,6 +791,370 @@ export function EverydayToolPanels({
               </li>
             ))}
           </ul>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTool === 'office-to-pdf') {
+    return (
+      <div className="tool-panel">
+        <label className="field">
+          <span>{isAr ? 'اختر ملف Word (.docx) أو Excel (.xlsx) أو PowerPoint (.pptx)' : 'Select Word (.docx), Excel (.xlsx), or PowerPoint (.pptx)'}</span>
+          <input
+            type="file"
+            accept=".docx,.xlsx,.pptx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f !== undefined && onSelectOfficeFile !== undefined) onSelectOfficeFile(f);
+              e.target.value = '';
+            }}
+          />
+          {everyday.officeFileName !== null && <small className="text-safe">✓ <bdi>{everyday.officeFileName}</bdi></small>}
+        </label>
+        <label className="field">
+          <span>{isAr ? 'خط عربي للملفات العربية (اختياري)' : 'Arabic TTF/OTF Font for Arabic Office files (Optional)'}</span>
+          <input type="file" accept=".ttf,.otf" onChange={handleFont} />
+          {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
+        </label>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'يعمل محلياً 100% دون رفع ملفك — يحوّل النصوص والجداول والشرائح مباشرة داخل متصفحك.'
+            : 'Runs 100% locally with zero uploads — extracts paragraphs, spreadsheet rows, and slides directly in your browser.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'errand-presets') {
+    return (
+      <div className="tool-panel">
+        <SegmentedControl
+          label={isAr ? 'اختر نوع المعاملة الجاهزة' : 'Choose your errand preset'}
+          value={everyday.errandPreset}
+          onChange={(val) => { onChange('errandPreset', val); }}
+          options={[
+            { value: 'visa-application', label: isAr ? 'طلب تأشيرة (A4 ≤ 2MB)' : 'Visa application (A4 ≤ 2MB)' },
+            { value: 'ministry-portal', label: isAr ? 'بوابة وزارة (A4 + B&W ≤ 2MB)' : 'Ministry portal (A4 + B&W ≤ 2MB)' },
+            { value: 'university-admission', label: isAr ? 'قبول جامعي (A4 ≤ 5MB)' : 'University admission (A4 ≤ 5MB)' },
+          ]}
+        />
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'ينفّذ تلقائياً توحيد مقاس A4، تحويل للأبيض والأسود (للوزارات)، الضغط تحت الحد المطلوب، ومسح البيانات الوصفية بضغطة واحدة.'
+            : 'Automatically runs A4 normalization, optional grayscale, target-size compression, and metadata wipe in one tap.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'passport-photo-sheet') {
+    return (
+      <div className="tool-panel">
+        <label className="field">
+          <span>{isAr ? 'اختر صورتك الشخصية (JPG / PNG / WebP)' : 'Select portrait photo (JPG / PNG / WebP)'}</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f !== undefined && onSelectPassportPhoto !== undefined) onSelectPassportPhoto(f);
+              e.target.value = '';
+            }}
+          />
+          {everyday.passportPhotoName !== null && <small className="text-safe">✓ <bdi>{everyday.passportPhotoName}</bdi></small>}
+        </label>
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'مقاس صورة الجواز' : 'Passport photo size'}
+            value={everyday.passportPhotoSize}
+            onChange={(val) => { onChange('passportPhotoSize', val); }}
+            options={[
+              { value: '40x60mm', label: '4×6 cm (GCC)' },
+              { value: '35x45mm', label: '3.5×4.5 cm (ICAO)' },
+              { value: '51x51mm', label: '2×2 in (US)' },
+            ]}
+          />
+          <label className="field">
+            <span>{isAr ? 'عدد الصور (0 = ملء الورقة A4)' : 'Copies (0 = fill full A4 sheet)'}</span>
+            <input type="number" min={0} max={24} className="text-input" value={everyday.passportCopiesCount} onChange={(e) => { onChange('passportCopiesCount', Math.max(0, Math.min(24, Number(e.target.value) || 0))); }} />
+          </label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={everyday.passportCutGuides} onChange={(e) => { onChange('passportCutGuides', e.target.checked); }} />
+          <span>{isAr ? 'رسم خطوط قص متقطعة حول كل صورة' : 'Draw dashed cut guides around each photo'}</span>
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'letter-templates') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'نوع الخطاب الرسمي' : 'Letter template'}
+            value={everyday.letterKind}
+            onChange={(val) => { onChange('letterKind', val); }}
+            options={[
+              { value: 'salary-certificate', label: isAr ? 'طلب شهادة راتب' : 'Salary certificate' },
+              { value: 'leave-request', label: isAr ? 'طلب إجازة' : 'Leave request' },
+              { value: 'no-objection', label: isAr ? 'عدم ممانعة (NOC)' : 'No-objection (NOC)' },
+            ]}
+          />
+          <SegmentedControl
+            label={isAr ? 'لغة الخطاب' : 'Letter language'}
+            value={everyday.letterLanguage}
+            onChange={(val) => { onChange('letterLanguage', val); }}
+            options={[
+              { value: 'ar' as const, label: 'العربية (RTL)' },
+              { value: 'en' as const, label: 'English (LTR)' },
+            ]}
+          />
+        </div>
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'الجهة / المؤسسة' : 'Organization'}</span><input type="text" className="text-input" value={everyday.letterOrganization} onChange={(e) => { onChange('letterOrganization', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'المستلم (مثال: مدير الموارد البشرية)' : 'Recipient (e.g. HR Manager)'}</span><input type="text" className="text-input" value={everyday.letterRecipient} onChange={(e) => { onChange('letterRecipient', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'اسم مقدم الطلب' : 'Your full name'}</span><input type="text" className="text-input" value={everyday.letterSenderName} onChange={(e) => { onChange('letterSenderName', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'الرقم الوظيفي / المدني' : 'Employee / Civil ID'}</span><input type="text" className="text-input" value={everyday.letterSenderId} onChange={(e) => { onChange('letterSenderId', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'المسمى الوظيفي' : 'Job title'}</span><input type="text" className="text-input" value={everyday.letterSenderTitle} onChange={(e) => { onChange('letterSenderTitle', e.target.value); }} /></label>
+          <label className="field">
+            <span>{isAr ? 'خط عربي للخطابات العربية (.ttf)' : 'Arabic font (.ttf / .otf)'}</span>
+            <input type="file" accept=".ttf,.otf" onChange={handleFont} />
+            {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
+          </label>
+        </div>
+        <label className="field">
+          <span>{isAr ? 'تفاصيل إضافية (تواريخ الإجازة أو اسم الجهة المقدّم لها)' : 'Additional details (dates, bank/embassy name, notes)'}</span>
+          <textarea className="text-input" rows={3} value={everyday.letterDetails} onChange={(e) => { onChange('letterDetails', e.target.value); }} />
+        </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={everyday.letterIncludeStamp} onChange={(e) => { onChange('letterIncludeStamp', e.target.checked); }} />
+          <span>{isAr ? 'إضافة ختم رسمي دائري مع التاريخ' : 'Add round official stamp with date'}</span>
+        </label>
+        {hasSavedSignature && (
+          <p className="field-hint text-safe" style={{ margin: 0 }}>
+            ✓ {isAr ? 'سيتم إدراج توقيعك المحفوظ تلقائياً في أسفل الخطاب.' : 'Your saved handwritten signature will be stamped automatically.'}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTool === 'photo-to-text') {
+    return (
+      <div className="tool-panel">
+        <label className="field">
+          <span>{isAr ? 'اختر صورة لاستخراج النص منها (JPG / PNG / WebP)' : 'Select photo to extract text from (JPG / PNG / WebP)'}</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f !== undefined && onSelectPhotoForOcr !== undefined) onSelectPhotoForOcr(f);
+              e.target.value = '';
+            }}
+          />
+          {everyday.photoOcrFileName !== null && <small className="text-safe">✓ <bdi>{everyday.photoOcrFileName}</bdi></small>}
+        </label>
+        <SegmentedControl
+          label={isAr ? 'لغة النص داخل الصورة' : 'Text language in photo'}
+          value={everyday.photoOcrLanguage}
+          onChange={(val) => { onChange('photoOcrLanguage', val); }}
+          options={[
+            { value: 'ara+eng' as const, label: 'العربية + EN' },
+            { value: 'ara' as const, label: 'العربية' },
+            { value: 'eng' as const, label: 'English' },
+          ]}
+        />
+        <label className="checkbox-label">
+          <input type="checkbox" checked={everyday.photoOcrAllowDownload} onChange={(e) => { onChange('photoOcrAllowDownload', e.target.checked); }} />
+          <span>
+            {isAr
+              ? 'السماح بتحميل حزمة اللغة محلياً لمرة واحدة لقراءة الصورة (تُحفظ للعمل دون اتصال بعدها)'
+              : 'Allow one-time language pack download for local photo OCR (cached offline afterward)'}
+          </span>
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'pdf-attachments') {
+    return (
+      <div className="tool-panel">
+        <SegmentedControl
+          label={isAr ? 'إجراء المرفقات' : 'Attachment action'}
+          value={everyday.attachmentsMode}
+          onChange={(val) => { onChange('attachmentsMode', val); }}
+          options={[
+            { value: 'extract' as const, label: isAr ? 'عرض واستخراج المرفقات (ZIP)' : 'List & extract attachments (ZIP)' },
+            { value: 'attach' as const, label: isAr ? 'إرفاق ملفات داخل PDF' : 'Embed files inside PDF' },
+          ]}
+        />
+        {everyday.attachmentsMode === 'attach' && (
+          <>
+            <label className="field">
+              <span>{isAr ? 'اختر ملفات لإرفاقها (Excel، CSV، صور، نصوص...)' : 'Choose files to attach inside your PDF (Excel, CSV, images...)'}</span>
+              <input
+                type="file"
+                multiple
+                onChange={(e) => {
+                  const files = e.target.files;
+                  if (files !== null && files.length > 0 && onAddAttachments !== undefined) {
+                    onAddAttachments(Array.from(files));
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {attachmentUploads.length > 0 && (
+              <ul className="doc-list">
+                {attachmentUploads.map((att) => (
+                  <li key={att.fileName} className="doc-item">
+                    <span>📎 <bdi><strong>{att.fileName}</strong></bdi> ({String(Math.max(1, Math.round(att.buffer.byteLength / 1024)))} KB)</span>
+                    {onRemoveAttachment !== undefined && (
+                      <button type="button" className="icon-btn" aria-label="Remove attachment" onClick={() => { onRemoveAttachment(att.fileName); }}>×</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTool === 'application-packet') {
+    const missingReq = everyday.packetSlots.filter((s) => s.required && s.assignedDocId === null);
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'عنوان حزمة التقديم' : 'Packet title'}</span><input type="text" className="text-input" value={everyday.packetTitle} onChange={(e) => { onChange('packetTitle', e.target.value); }} placeholder="Job / Visa Application Packet" /></label>
+          <label className="checkbox-label" style={{ alignSelf: 'end' }}>
+            <input type="checkbox" checked={everyday.packetAddBookmarks} onChange={(e) => { onChange('packetAddBookmarks', e.target.checked); }} />
+            <span>{isAr ? 'إضافة فهرس إشارات مرجعية لكل مستند' : 'Add clickable bookmark for each slot'}</span>
+          </label>
+        </div>
+        {missingReq.length > 0 && (
+          <div className="alert-banner alert-banner--warn" role="status">
+            <span>⚠ {isAr ? `مستندات مطلوبة ناقصة: ${missingReq.map((m) => m.label).join('، ')}` : `Missing required slots: ${missingReq.map((m) => m.label).join(', ')}`}</span>
+          </div>
+        )}
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <button type="button" className="btn btn--sm" onClick={() => {
+            onChange('packetSlots', [...everyday.packetSlots, { id: `slot-${String(Date.now())}`, label: isAr ? 'مستند إضافي' : 'Supporting Document', required: false, assignedDocId: null }]);
+          }}>+ {isAr ? 'إضافة خانة لقائمة التحقق' : 'Add checklist slot'}</button>
+        </div>
+        <ul className="doc-list">
+          {everyday.packetSlots.map((slot, idx) => (
+            <li key={slot.id} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.4rem' }}>
+              <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '140px' }} value={slot.label} onChange={(e) => { onChange('packetSlots', everyday.packetSlots.map((s, i) => (i === idx ? { ...s, label: e.target.value } : s))); }} />
+              <select
+                className="select-input"
+                style={{ flex: 1, minInlineSize: '160px' }}
+                value={slot.assignedDocId ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  onChange('packetSlots', everyday.packetSlots.map((s, i) => (i === idx ? { ...s, assignedDocId: val === '' ? null : (val as DocumentId) } : s)));
+                }}
+              >
+                <option value="">{isAr ? '— لم يُسند ملف بعد —' : '— Select uploaded PDF —'}</option>
+                {loadedDocsMeta.map((d) => <option key={d.id} value={d.id}>{d.fileName}</option>)}
+              </select>
+              <label className="checkbox-label">
+                <input type="checkbox" checked={slot.required} onChange={(e) => { onChange('packetSlots', everyday.packetSlots.map((s, i) => (i === idx ? { ...s, required: e.target.checked } : s))); }} />
+                <span>{isAr ? 'إلزامي' : 'Required'}</span>
+              </label>
+              <button type="button" className="icon-btn" onClick={() => { onChange('packetSlots', everyday.packetSlots.filter((_, i) => i !== idx)); }}>×</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  if (activeTool === 'find-duplicate-pages') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'الإجراء عند اكتشاف التكرار' : 'Action on repeated pages'}
+            value={everyday.dupMode}
+            onChange={(val) => { onChange('dupMode', val); }}
+            options={[
+              { value: 'report-only', label: isAr ? 'تقرير المقارنة فقط' : 'Report duplicates only' },
+              { value: 'remove-duplicates', label: isAr ? 'حذف المكررات وتصدير PDF نظيف' : 'Export deduplicated PDF' },
+            ]}
+          />
+          <label className="field">
+            <span>{isAr ? `حد التشابه (${String(Math.round(everyday.dupThreshold * 100))}%)` : `Similarity threshold (${String(Math.round(everyday.dupThreshold * 100))}%)`}</span>
+            <input type="range" min={0.75} max={0.98} step={0.01} value={everyday.dupThreshold} onChange={(e) => { onChange('dupThreshold', Number(e.target.value) || 0.9); }} />
+          </label>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTool === 'rescue-phone-photo') {
+    return (
+      <PhonePhotoRescuePanel
+        hasRectifiedReady={hasRescuedPhoto}
+        onRectifiedBuffer={(buf, name) => { onRectifiedPhotoReady?.(buf, name); }}
+      />
+    );
+  }
+
+  if (activeTool === 'split-by-bookmarks') {
+    return (
+      <div className="tool-panel">
+        <label className="checkbox-label">
+          <input type="checkbox" checked={everyday.bookmarksIncludeFrontMatter} onChange={(e) => { onChange('bookmarksIncludeFrontMatter', e.target.checked); }} />
+          <span>{isAr ? 'تضمين صفحات المقدمة (قبل أول فصل) كملف مستقل 00_Front_Matter.pdf' : 'Export front-matter pages before the first bookmark as 00_Front_Matter.pdf'}</span>
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'fill-acroform') {
+    return (
+      <AcroFormFillerPanel
+        docKey={activeDocKey}
+        loadPdfBuffer={loadActivePdfBuffer}
+        values={everyday.acroFormValues}
+        exportMode={everyday.acroFormExportMode}
+        onChangeValues={(vals) => { onChange('acroFormValues', vals); }}
+        onChangeExportMode={(mode) => { onChange('acroFormExportMode', mode); }}
+      />
+    );
+  }
+
+  if (activeTool === 'smart-signature-lines') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'الخطوة' : 'Workflow step'}
+            value={everyday.smartSigMode}
+            onChange={(val) => { onChange('smartSigMode', val); }}
+            options={[
+              { value: 'detect-only', label: isAr ? '١. اكتشاف سطور التوقيع' : '1. Detect signature lines' },
+              { value: 'stamp-approved', label: isAr ? '٢. ختم المواضع المعتمدة' : '2. Stamp approved lines' },
+            ]}
+          />
+          <label className="field">
+            <span>{isAr ? 'عرض التوقيع (pt)' : 'Signature width (pt)'}</span>
+            <input type="number" min={60} max={200} className="text-input" value={everyday.smartSigWidthPt} onChange={(e) => { onChange('smartSigWidthPt', Math.min(200, Math.max(60, Number(e.target.value) || 120))); }} />
+          </label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={everyday.smartSigIncludeDate} onChange={(e) => { onChange('smartSigIncludeDate', e.target.checked); }} />
+          <span>{isAr ? 'طباعة تاريخ اليوم أسفل كل توقيع (التوقيع يُحفظ للجلسة الحالية فقط)' : 'Include today’s date under each signature (signature stays session-only)'}</span>
+        </label>
+        {!hasSavedSignature && (
+          <p className="field-hint text-warn" style={{ margin: 0 }}>
+            {isAr ? 'ارسم توقيعك في تبويب "توقيع صفحة محددة" أولاً قبل الختم.' : 'Draw your session-only signature in the "Single Page Sign" tab before stamping.'}
+          </p>
         )}
       </div>
     );

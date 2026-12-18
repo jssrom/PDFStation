@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { normalizeForSearch } from '@core/utils/i18nHelpers';
+import { matchEverydayQuestions } from '@core/utils/uxIntelligence';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
 
 export interface CommandPaletteItem {
   readonly id: string;
   readonly label: string;
+  readonly pathHint?: string;
   readonly category: string;
   readonly keywords: string;
   readonly onSelect: () => void;
@@ -14,10 +17,11 @@ export interface CommandPaletteItem {
 export interface CommandPaletteProps {
   readonly open: boolean;
   readonly items: readonly CommandPaletteItem[];
+  readonly onSelectToolById?: (toolId: ActiveWorkspaceTool) => void;
   readonly onClose: () => void;
 }
 
-export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
+export function CommandPalette({ open, items, onSelectToolById, onClose }: CommandPaletteProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [query, setQuery] = useState('');
@@ -35,12 +39,14 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
     }
   }, [open]);
 
+  const questionSuggestions = useMemo(() => matchEverydayQuestions(query), [query]);
+
   const filtered = useMemo(() => {
     const q = normalizeForSearch(query);
     if (q.length === 0) return items.slice(0, 14);
     return items
       .filter((item) => {
-        const hay = normalizeForSearch(`${item.label} ${item.category} ${item.keywords}`);
+        const hay = normalizeForSearch(`${item.label} ${item.pathHint ?? ''} ${item.category} ${item.keywords}`);
         return hay.includes(q);
       })
       .slice(0, 14);
@@ -80,10 +86,34 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
           type="search"
           className="text-input command-input"
           value={query}
-          aria-label={isAr ? 'ابحث عن أداة' : 'Search tools'}
+          aria-label={isAr ? 'ابحث عن أداة أو اسأل بلغتك اليومية' : 'Search tools or ask a plain question'}
           onChange={(e) => { setQuery(e.target.value); }}
-          placeholder={isAr ? 'ابحث عن أي أداة... (بطاقة، فاتورة، QR، ختم، أداة، ضغط)' : 'Search any tool... (ID card, receipt, QR, stamp, compress)'}
+          placeholder={isAr ? 'اسأل مثلاً: الملف كبير ما ينرفع، أدمج الهوية، أوقع ورقة...' : 'Ask or search... e.g. "My file is too big", ID card, sign, Word'}
         />
+
+        {questionSuggestions.length > 0 && onSelectToolById !== undefined && (
+          <div className="question-match-box" role="region" aria-label={isAr ? 'إجراءات مقترحة لسؤالك' : 'Proposed actions for your question'}>
+            <div className="field-hint" style={{ margin: '0 0 0.35rem', fontSize: '0.78rem' }}>
+              💡 {isAr ? 'هل تقصد:' : 'Suggested workflow:'}
+            </div>
+            {questionSuggestions.map((qm) => (
+              <button
+                key={`q-${qm.toolId}`}
+                type="button"
+                className="command-item"
+                onClick={() => { onSelectToolById(qm.toolId); onClose(); }}
+              >
+                <span>
+                  <strong>{isAr ? qm.proposedActionAr : qm.proposedActionEn}</strong>
+                  <br />
+                  <small className="field-hint" style={{ margin: 0 }}>{isAr ? qm.questionAr : qm.questionEn}</small>
+                </span>
+                <span className="meta-chip">➜</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <ul className="command-list" role="listbox">
           {filtered.map((item, idx) => (
             <li key={item.id} role="option" aria-selected={idx === activeIndex}>
@@ -93,13 +123,22 @@ export function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
                 onMouseEnter={() => { setActiveIndex(idx); }}
                 onClick={() => { item.onSelect(); onClose(); }}
               >
-                <span>{item.label}</span>
-                <span className="badge-pill">{item.category}</span>
+                <span>
+                  {item.label}
+                  {item.pathHint !== undefined && (
+                    <small className="field-hint" style={{ display: 'block', margin: 0, fontSize: '0.76rem' }}>
+                      {item.pathHint}
+                    </small>
+                  )}
+                </span>
+                <span className="meta-chip">{item.category}</span>
               </button>
             </li>
           ))}
-          {filtered.length === 0 && (
-            <li className="field-hint" style={{ padding: '0.75rem' }}>{isAr ? 'لا توجد نتائج مطابقة.' : 'No matching commands found.'}</li>
+          {filtered.length === 0 && questionSuggestions.length === 0 && (
+            <li className="field-hint" style={{ padding: '0.75rem' }}>
+              {isAr ? 'لا توجد نتائج مطابقة.' : 'No matching tools found.'}
+            </li>
           )}
         </ul>
       </div>

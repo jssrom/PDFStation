@@ -8,14 +8,12 @@ export interface AppFooterProps {
   readonly appVersion: string;
   readonly activeTool: string;
   readonly lastError: string | null;
-  readonly onOpenStyleGuide: () => void;
 }
 
 export function AppFooter({
   appVersion,
   activeTool,
   lastError,
-  onOpenStyleGuide,
 }: AppFooterProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -36,7 +34,7 @@ export function AppFooter({
         <div className="brand-lockup">
           <BrandLogo size={22} />
           <span>
-            <strong>{isAr ? 'استوديو PDF' : 'PDF Studio'}</strong> · v{appVersion} · MIT License
+            <strong>{isAr ? 'استوديو PDF' : 'PDF Studio'}</strong> · v{appVersion} · MIT (App) + AGPL-3.0 (MuPDF WASM)
           </span>
         </div>
 
@@ -61,9 +59,7 @@ export function AppFooter({
           >
             {isAr ? 'الأمان' : 'Security'}
           </a>
-          <button type="button" className="btn btn--sm" onClick={onOpenStyleGuide}>
-            {isAr ? 'دليل التصميم' : 'Style Guide'}
-          </button>
+
         </nav>
       </footer>
 

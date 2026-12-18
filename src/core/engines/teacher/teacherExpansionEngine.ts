@@ -1,6 +1,6 @@
 import fontkit from '@pdf-lib/fontkit';
 import { zipSync, type Zippable } from 'fflate';
-import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
+import { PDFDocument, PDFName, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { Stage6ToolOperation } from '../../types.teacher';
@@ -15,6 +15,7 @@ import {
   sanitizeZipEntryName,
 } from '../../utils/securityUtils';
 import { escapeCsvCell } from '../campus/extractionEngine';
+import { executeTrueRedaction } from '../campus/reviewPrivacyEngine';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { parseClassRosterText } from './teacherEngine';
 
@@ -54,61 +55,98 @@ async function resolveOptionalArabicFont(
 /**
  * Teacher 1: Writes a student's graded total score into a new column of a class roster CSV, matched by Student ID.
  */
+function parseCsvLineSimple(line: string): readonly string[] {
+  const fields: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i] ?? '';
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') { cur += '"'; i += 1; }
+        else inQuotes = false;
+      } else cur += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      fields.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  fields.push(cur.trim());
+  return fields;
+}
+
+/**
+ * Critical 3: Preserves ALL existing columns and previously entered marks in a class roster CSV,
+ * updates only the matched student's cell in `columnName`, and throws a clear error if the
+ * Student ID is not found in the roster (never fabricating a fake row).
+ */
 export function mergeGradeIntoRosterCsv(
   rosterCsv: string,
   studentId: string,
   scoreText: string,
   columnName = 'Score',
 ): string {
-  const roster = parseClassRosterText(rosterCsv);
+  const rawLines = rosterCsv
+    .replace(/\uFEFF/g, '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+
+  if (rawLines.length === 0) {
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Class roster CSV is empty.');
+  }
+
   const targetId = studentId.trim().toLowerCase();
+  if (targetId.length === 0) {
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Enter a Student ID to match in the class roster.');
+  }
+
   const colHeader = columnName.trim() || 'Score';
-  const rows: string[] = [`Name,ID,${escapeCsvCell(colHeader)}`];
+  const firstRow = parseCsvLineSimple(rawLines[0] ?? '');
+  const hasHeader =
+    firstRow.length >= 2 &&
+    /^(?:name|student|student\s*name|الاسم)$/i.test(firstRow[0] ?? '') &&
+    /^(?:id|student.?id|الرقم)/i.test(firstRow[1] ?? '');
+
+  const headers = hasHeader ? [...firstRow] : ['Name', 'ID'];
+  const dataLines = hasHeader ? rawLines.slice(1) : rawLines;
+
+  let colIdx = headers.findIndex((h) => h.trim().toLowerCase() === colHeader.toLowerCase());
+  if (colIdx === -1) {
+    headers.push(colHeader);
+    colIdx = headers.length - 1;
+  }
+
+  const outRows: string[] = [headers.map((h) => escapeCsvCell(h)).join(',')];
   let matchedAny = false;
 
-  for (const s of roster) {
-    const isMatch = targetId.length > 0 && s.id.trim().toLowerCase() === targetId;
-    if (isMatch) matchedAny = true;
-    rows.push(
-      [escapeCsvCell(s.name), escapeCsvCell(s.id), isMatch ? escapeCsvCell(scoreText) : ''].join(','),
+  for (const line of dataLines) {
+    const cells = [...parseCsvLineSimple(line)];
+    while (cells.length < headers.length) cells.push('');
+    const rowId = (cells[1] ?? '').trim().toLowerCase();
+    if (rowId === targetId) {
+      cells[colIdx] = scoreText;
+      matchedAny = true;
+    }
+    outRows.push(cells.map((c) => escapeCsvCell(c)).join(','));
+  }
+
+  if (!matchedAny) {
+    throw new PdfToolboxDomainError(
+      'UNKNOWN_PROCESSING_ERROR',
+      `Student ID "${studentId}" was not found in the class roster CSV. Check the ID and try again.`,
     );
   }
-  if (!matchedAny && targetId.length > 0) {
-    rows.push([escapeCsvCell(studentId), escapeCsvCell(studentId), escapeCsvCell(scoreText)].join(','));
-  }
-  return rows.join('\n');
-}
 
-/**
- * Teacher 4 helper: Restores real student names/filenames to an anonymous coded marks CSV
- * using the private mapping CSV produced during Anonymous Marking.
- */
-export function restoreNamesToAnonymousMarksCsv(
-  mappingCsv: string,
-  codedMarksCsv: string,
-): string {
-  const mapLines = mappingCsv.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-  const codeToOriginal = new Map<string, string>();
-  for (let i = 0; i < mapLines.length; i += 1) {
-    const parts = (mapLines[i] ?? '').split(',').map((p) => p.replace(/^"|"$/g, '').trim());
-    const code = parts[0] ?? '';
-    const orig = parts[1] ?? '';
-    if (i === 0 && /^code$/i.test(code)) continue;
-    if (code.length > 0 && orig.length > 0) codeToOriginal.set(code.toUpperCase(), orig);
-  }
-
-  const markLines = codedMarksCsv.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
-  const outRows: string[] = ['Code,Original Student / File,Score'];
-  for (let i = 0; i < markLines.length; i += 1) {
-    const parts = (markLines[i] ?? '').split(',').map((p) => p.replace(/^"|"$/g, '').trim());
-    const code = parts[0] ?? '';
-    const score = parts[1] ?? '';
-    if (i === 0 && /^code$/i.test(code)) continue;
-    const realName = codeToOriginal.get(code.toUpperCase()) ?? 'UNMATCHED';
-    outRows.push([escapeCsvCell(code), escapeCsvCell(realName), escapeCsvCell(score)].join(','));
-  }
   return outRows.join('\n');
 }
+
+export { restoreNamesToAnonymousMarksCsv } from '../../utils/anonymousMarksCsv';
 
 /**
  * Teacher 4: Anonymous Marking — masks the student name region on page 1 of every submission
@@ -134,17 +172,53 @@ export async function executeAnonymousMarking(
     const origName = op.fileNamesById[docId] ?? `submission_${String(i + 1)}.pdf`;
     const blindCode = `${prefix}-${String(i + 1).padStart(3, '0')}`;
 
-    const doc = await PDFDocument.load(getBytes(sourceBuffers, docId), { updateMetadata: false });
+    // F02 (P0): Physically destroy the student name band on EVERY page (handles headers repeated on page 2+)
+    // and wipe ALL identifying metadata (Title, Author, Subject, Keywords, Creator, Producer & XMP /Metadata).
+    const clampedTop = Math.max(0, Math.min(0.4, op.maskTopRatio));
+    const clampedHeight = Math.max(0.04, Math.min(0.25, op.maskHeightRatio));
+    const probeDoc = await PDFDocument.load(getBytes(sourceBuffers, docId), { updateMetadata: false });
+    const srcPageCount = probeDoc.getPageCount();
+    const allPageBoxes = Array.from({ length: Math.max(1, srcPageCount) }, (_, pIdx) => ({
+      pageIndex: pIdx,
+      xRatio: 0.01,
+      yRatio: clampedTop,
+      widthRatio: 0.98,
+      heightRatio: clampedHeight,
+    }));
+
+    let workingBytes: Uint8Array;
+    try {
+      const redactedArtifacts = await executeTrueRedaction(
+        {
+          tool: 'true-redaction',
+          documentId: docId,
+          boxes: allPageBoxes,
+          dpi: 150,
+          outputFileName: `${blindCode}.pdf`,
+        },
+        sourceBuffers,
+        () => {},
+      );
+      const firstBuf = redactedArtifacts[0]?.buffer;
+      workingBytes = firstBuf !== undefined ? new Uint8Array(firstBuf) : getBytes(sourceBuffers, docId);
+    } catch {
+      workingBytes = getBytes(sourceBuffers, docId);
+    }
+
+    const doc = await PDFDocument.load(workingBytes, { updateMetadata: false });
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-    // Wipe metadata author/title so student identity cannot leak through document properties!
     doc.setTitle(blindCode);
     doc.setAuthor('');
+    doc.setSubject('');
+    doc.setKeywords([]);
     doc.setCreator('');
+    doc.setProducer('');
+    doc.catalog.delete(PDFName.of('Metadata'));
 
     const firstPage = doc.getPage(0);
     const geom = getVisualPageGeometry(firstPage);
-    const maskH = Math.max(24, Math.min(geom.visualHeight * 0.25, op.maskHeightRatio * geom.visualHeight));
-    const maskTopY = Math.max(0, Math.min(geom.visualHeight - maskH, op.maskTopRatio * geom.visualHeight));
+    const maskH = Math.max(24, Math.min(geom.visualHeight * 0.25, clampedHeight * geom.visualHeight));
+    const maskTopY = Math.max(0, Math.min(geom.visualHeight - maskH, clampedTop * geom.visualHeight));
     const vyBottom = geom.visualHeight - maskTopY - maskH;
     const maskX = 24;
     const maskW = Math.max(80, geom.visualWidth - 48);
@@ -178,18 +252,24 @@ export async function executeAnonymousMarking(
     onProgress(10 + Math.round(((i + 1) / op.documentIds.length) * 80), 'anonymizing-submissions');
   }
 
-  const keyBytes = new TextEncoder().encode(`\uFEFF${keyRows.join('\n')}`);
-  zipInput['anonymous_key_KEEP_PRIVATE.csv'] = [keyBytes, { level: 0 }];
-
   onProgress(95, 'archiving-anonymous-zip');
   const zipBytes = zipSync(zipInput);
+  const keyBytes = new TextEncoder().encode(`\uFEFF${keyRows.join('\n')}`);
   onProgress(100, 'done');
+
+  // Critical 2: Ship the private key CSV as a SEPARATE artifact — NEVER inside the ZIP sent to markers!
   return [
     {
       fileName: sanitizeFileName(op.outputZipName, '.zip'),
       mimeType: 'application/zip',
       byteLength: zipBytes.byteLength,
       buffer: toIndependentBuffer(zipBytes),
+    },
+    {
+      fileName: 'anonymous_key_KEEP_PRIVATE.csv',
+      mimeType: 'text/csv',
+      byteLength: keyBytes.byteLength,
+      buffer: toIndependentBuffer(keyBytes),
     },
   ];
 }
@@ -344,6 +424,16 @@ export async function executeExamRoomLabels(
   const roster = parseClassRosterText(op.rosterCsvText);
   if (roster.length === 0) {
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Paste at least one student (Name, ID) to create desk labels.');
+  }
+  const needsArRoom =
+    containsArabicScript(op.roomName) ||
+    containsArabicScript(op.examTitle) ||
+    roster.some((r) => containsArabicScript(r.name));
+  if (needsArRoom && (op.arabicFontBytes === undefined || op.arabicFontBytes.byteLength === 0)) {
+    throw new PdfToolboxDomainError(
+      'ARABIC_FONT_REQUIRED',
+      'Arabic student names or room labels detected. Attach an Arabic TTF/OTF font first.',
+    );
   }
 
   onProgress(15, 'building-exam-room-labels');

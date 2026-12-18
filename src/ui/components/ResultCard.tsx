@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { OperationResult, OutputArtifact } from '@core/types';
+import { recordLocalFeedback } from '@core/utils/feedbackStore';
 import { sanitizeFileName } from '@core/utils/securityUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
+import { SizeLimitBar } from './SizeLimitBar';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
@@ -11,12 +13,12 @@ function formatBytes(bytes: number): string {
 }
 
 function getSendReadyBadges(bytes: number, isAr: boolean): readonly { readonly label: string; readonly ok: boolean }[] {
-  const mb = bytes / (1024 * 1024);
+  const mb = bytes / 1_000_000;
   return [
-    { label: isAr ? 'بوابات حكومية (≤ 2MB)' : 'Gov Portal (≤ 2MB)', ok: mb <= 2 },
-    { label: isAr ? 'Moodle (≤ 5MB)' : 'Moodle (≤ 5MB)', ok: mb <= 5 },
-    { label: isAr ? 'البريد (≤ 20MB)' : 'Email (≤ 20MB)', ok: mb <= 20 },
-    { label: isAr ? 'واتساب (≤ 100MB)' : 'WhatsApp (≤ 100MB)', ok: mb <= 100 },
+    { label: isAr ? 'بوابات حكومية (≤ 2 MB)' : 'Gov Portal (≤ 2 MB)', ok: mb <= 2 },
+    { label: isAr ? 'Moodle (≤ 5 MB)' : 'Moodle (≤ 5 MB)', ok: mb <= 5 },
+    { label: isAr ? 'البريد (≤ 20 MB)' : 'Email (≤ 20 MB)', ok: mb <= 20 },
+    { label: isAr ? 'واتساب (≤ 100 MB)' : 'WhatsApp (≤ 100 MB)', ok: mb <= 100 },
   ];
 }
 
@@ -57,12 +59,14 @@ export interface ResultCardProps {
 
 export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver }: ResultCardProps) {
   const [downloadedName, setDownloadedName] = useState<string | null>(null);
+  const [feedbackGiven, setFeedbackGiven] = useState<'yes' | 'no' | null>(null);
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
   const [copied, setCopied] = useState(false);
   const [customNames, setCustomNames] = useState<Readonly<Record<number, string>>>({});
 
   useEffect(() => {
+    setFeedbackGiven(null);
     const init: Record<number, string> = {};
     result.artifacts.forEach((a, idx) => { init[idx] = a.fileName; });
     setCustomNames(init);
@@ -94,7 +98,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
   return (
     <section className="card result-card" data-testid="result-card">
       <header className="result-header">
-        <h2 className="result-title">✓ {dict.app.readyResultTitle}</h2>
+        <h2 className="result-title" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}><span className="result-check-anim" aria-hidden="true">✓</span>{result.artifacts.length === 0 ? (isAr ? "اكتمل الفحص المحلي" : "Local Check Complete") : dict.app.readyResultTitle}</h2>
         <span className="meta-chip">{result.durationMs} ms</span>
       </header>
 
@@ -102,7 +106,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         const first = result.artifacts[0];
         if (first === undefined) return null;
         const sizeLabel = formatBytes(first.byteLength);
-        const whatsappReady = first.byteLength <= 16_000_000;
+        const whatsappReady = first.byteLength <= 100_000_000;
         const plainSentence =
           report !== undefined && !report.keptOriginal
             ? isAr
@@ -133,9 +137,11 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                 <span>{isAr ? 'بعد:' : 'After:'} <strong className="text-safe">{formatBytes(report.compressedBytes)}</strong></span>
                 <span className="badge-pill">-{report.savedPercent}% ({formatBytes(report.savedBytes)})</span>
               </div>
-              <div className="savings-bar-track" aria-hidden="true">
-                <div className="savings-bar-fill" style={{ inlineSize: `${String(Math.max(4, 100 - report.savedPercent))}%` }} />
-              </div>
+              <SizeLimitBar
+                originalBytes={report.originalBytes}
+                resultBytes={report.compressedBytes}
+                limitBytes={report.targetBytes ?? 5_000_000}
+              />
             </>
           )}
         </div>
@@ -178,7 +184,15 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
       {preflight !== undefined && (
         <div className="preflight-box">
           <p className={preflight.readyForPrint ? 'text-safe' : 'text-warn'}>
-            <strong>{preflight.readyForPrint ? (isAr ? '✓ جاهز للطباعة' : '✓ Ready for Print') : (isAr ? '⚠ ملاحظات قبل الطباعة' : '⚠ Preflight Warnings')}</strong>
+            <strong>
+              {result.tool === 'lms-submission-check'
+                ? preflight.readyForPrint
+                  ? isAr ? '✓ جاهز للتسليم عبر البوابة الجامعية' : '✓ Ready for Portal Submission'
+                  : isAr ? '⚠ ملاحظات قبل التسليم' : '⚠ Portal Submission Warnings'
+                : preflight.readyForPrint
+                  ? isAr ? '✓ جاهز للطباعة' : '✓ Ready for Print'
+                  : isAr ? '⚠ ملاحظات قبل الطباعة' : '⚠ Preflight Warnings'}
+            </strong>
           </p>
           <ul className="doc-list">
             {preflight.issues.map((issue) => (
@@ -193,13 +207,35 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
       {diff !== undefined && (
         <div className="preflight-box">
           <p><strong>{isAr ? `المقارنة البصرية: ${String(diff.changedPageCount)} صفحة مختلفة` : `Visual Diff: ${String(diff.changedPageCount)} changed page(s)`}</strong></p>
-          <ul className="doc-list">
-            {diff.pages.map((p) => (
-              <li key={p.pageNumber} className="doc-item">
-                <span>{isAr ? `صفحة ${String(p.pageNumber)}` : `Page ${String(p.pageNumber)}`} — <strong>{isAr ? (p.status === 'identical' ? 'مطابقة' : p.status === 'changed' ? 'مختلفة' : p.status === 'added' ? 'مضافة' : 'محذوفة') : p.status}</strong> ({p.diffPercent}%)</span>
-              </li>
-            ))}
-          </ul>
+          <div className="diff-legend-bar" aria-label={isAr ? 'دليل ألوان المقارنة' : 'Visual diff legend'}>
+            <span><span className="diff-dot" style={{ background: '#0072B2' }} />{isAr ? 'مضاف (أزرق)' : 'Added (Blue)'}</span>
+            <span><span className="diff-dot" style={{ background: '#D55E00' }} />{isAr ? 'محذوف (برتقالي)' : 'Removed (Orange)'}</span>
+            <span><span className="diff-dot" style={{ background: '#9ca3af' }} />{isAr ? 'مطابق (رمادي)' : 'Unchanged (Grey)'}</span>
+          </div>
+          <div className="diff-page-strip" role="list" aria-label={isAr ? 'شريط التغييرات بالصفحات' : 'Document changes page strip'}>
+            {diff.pages.map((p) => {
+              const shape = p.status === 'added' ? '● +' : p.status === 'removed' ? '◆ −' : p.status === 'changed' ? '▲ Δ' : '○';
+              const tone = p.status === 'added' ? '#0072B2' : p.status === 'removed' ? '#D55E00' : p.status === 'changed' ? '#b45309' : 'var(--text-secondary)';
+              const diffArtifact = result.artifacts[0];
+              return (
+                <button
+                  key={p.pageNumber}
+                  type="button"
+                  className="diff-strip-pill"
+                  style={{ borderColor: tone }}
+                  onClick={() => {
+                    if (diffArtifact !== undefined && diffArtifact.mimeType === 'application/pdf') {
+                      onOpenQuickViewer(diffArtifact.fileName, diffArtifact.buffer);
+                    }
+                  }}
+                >
+                  <span style={{ color: tone, fontWeight: 700 }}>{shape}</span>
+                  <span>{isAr ? `ص ${String(p.pageNumber)}` : `p.${String(p.pageNumber)}`}</span>
+                  <small>({p.diffPercent}%)</small>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -222,72 +258,123 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
 
         return (
           <div key={`${artifact.fileName}-${String(idx)}`} className="artifact-row">
-            <div className="form-grid" style={{ alignItems: 'end' }}>
-              <label className="field">
-                <span>{isAr ? 'اسم الملف قبل التنزيل' : 'Rename File Before Download'}</span>
-                <input type="text" className="text-input" value={customNames[idx] ?? artifact.fileName} onChange={(e) => { setCustomNames((prev) => ({ ...prev, [idx]: e.target.value })); }} />
-              </label>
-              <div className="send-badges">
-                {badges.map((b) => (
-                  <span key={b.label} className={b.ok ? 'send-badge send-badge--ok' : 'send-badge send-badge--over'}>
-                    {b.ok ? '✓' : '×'} {b.label}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="actions-row">
+            <div className="actions-row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
               <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedName(safeFinalName); onArtifactDownloaded?.(safeFinalName); }}>
                 ⬇ {dict.actions.download} ({formatBytes(artifact.byteLength)})
               </button>
-              {shareSupportByIdx[idx] === true && (
-                <button type="button" className="btn" onClick={() => { void handleShare(artifact, safeFinalName); }}>
-                  📤 {isAr ? 'مشاركة فورية' : 'Share'}
-                </button>
-              )}
               {isPdf && (
-                <>
-                  <button type="button" className="btn" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace'); }}>
-                    ➜ {isAr ? 'استبدال الأصلي ومتابعة التعديل' : 'Continue (Replace Original)'}
-                  </button>
-                  <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'keep-both'); }}>
-                    + {isAr ? 'إضافة بجانب الأصلي' : 'Keep Both'}
-                  </button>
-                </>
+                <div className="send-badges">
+                  {badges.map((b) => (
+                    <span key={b.label} className={b.ok ? 'send-badge send-badge--ok' : 'send-badge send-badge--over'}>
+                      {b.ok ? '✓' : '×'} {b.label}
+                    </span>
+                  ))}
+                </div>
               )}
-              {isPdf && (
-                <button type="button" className="btn" onClick={() => { onOpenQuickViewer(safeFinalName, artifact.buffer); }}>
-                  👁 {isAr ? 'معاينة النتيجة' : 'Preview Output'}
-                </button>
-              )}
-              {isPdf && canCompareBeforeAfter && (
-                <button type="button" className="btn" onClick={() => { onOpenBeforeAfter(artifact.buffer); }}>
-                  ◧ {isAr ? 'مقارنة قبل ↔ بعد' : 'Before ↔ After Slider'}
-                </button>
-              )}
+            </div>
+
+            <details className="result-more-menu">
+              <summary>⋯ {isAr ? 'خيارات إضافية (معاينة، متابعة، إعادة تسمية، مشاركة)' : 'More actions (preview, chain, rename, share)'}</summary>
+              <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+                <label className="field">
+                  <span>{isAr ? 'إعادة تسمية الملف قبل التنزيل' : 'Rename file before download'}</span>
+                  <input type="text" className="text-input" value={customNames[idx] ?? artifact.fileName} onChange={(e) => { setCustomNames((prev) => ({ ...prev, [idx]: e.target.value })); }} />
+                </label>
+                <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                  {isPdf && (
+                    <button type="button" className="btn btn--sm" onClick={() => { onOpenQuickViewer(safeFinalName, artifact.buffer); }}>
+                      👁 {isAr ? 'معاينة النتيجة' : 'Preview output'}
+                    </button>
+                  )}
+                  {isPdf && canCompareBeforeAfter && (
+                    <button type="button" className="btn btn--sm" onClick={() => { onOpenBeforeAfter(artifact.buffer); }}>
+                      ◧ {isAr ? 'مقارنة قبل ↔ بعد' : 'Before ↔ After'}
+                    </button>
+                  )}
+                  {isPdf && (
+                    <>
+                      <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace'); }}>
+                        ➜ {isAr ? 'استبدال الأصلي ومتابعة التعديل' : 'Continue (replace original)'}
+                      </button>
+                      <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'keep-both'); }}>
+                        + {isAr ? 'إضافة بجانب الأصلي' : 'Keep both'}
+                      </button>
+                    </>
+                  )}
+                  {shareSupportByIdx[idx] === true && (
+                    <button type="button" className="btn btn--sm" onClick={() => { void handleShare(artifact, safeFinalName); }}>
+                      📤 {isAr ? 'مشاركة فورية' : 'Share'}
+                    </button>
+                  )}
+                  {onRepeatOnAnotherFile !== undefined && (
+                    <button type="button" className="btn btn--sm" onClick={onRepeatOnAnotherFile}>
+                      ↻ {isAr ? 'كرّر على ملف آخر' : 'Do the same to another file'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </details>
+
+            <div className="job-receipt-bar" aria-label={isAr ? 'إيصال المعالجة المحلية' : 'Local job receipt'}>
+              <span>🔒 {isAr ? 'نُفّذ محلياً 100% على جهازك' : 'Processed 100% on your device'}</span>
+              <span>📄 <bdi>{safeFinalName}</bdi></span>
+              <span>⏱ {String(result.durationMs)} ms</span>
             </div>
           </div>
         );
       })}
 
-      {onRepeatOnAnotherFile !== undefined && (
-        <div className="actions-row" style={{ marginBlockStart: '0.75rem' }}>
-          <button type="button" className="btn btn--sm" onClick={onRepeatOnAnotherFile}>
-            ↻ {isAr ? 'كرّر نفس العملية على ملف آخر' : 'Do the same to another file'}
-          </button>
+      {downloadedName !== null && (
+        <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem', flexDirection: 'column', alignItems: 'stretch' }} role="status">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span>
+              ✓ {isAr
+                ? `طُلب تنزيل "${downloadedName}" من المتصفح. إذا ألغيت الحفظ أو لم تجده، تبقى النتيجة جاهزة أعلاه.`
+                : `Download requested for "${downloadedName}". If you cancelled saving, your output remains ready above.`}
+            </span>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              {result.artifacts[0] !== undefined && (
+                <button
+                  type="button"
+                  className="btn btn--sm btn--primary"
+                  onClick={() => {
+                    const firstArt = result.artifacts[0];
+                    if (firstArt !== undefined) triggerArtifactDownload({ ...firstArt, fileName: downloadedName });
+                  }}
+                >
+                  ⬇ {isAr ? 'حفظ مجدداً' : 'Save again'}
+                </button>
+              )}
+              <button type="button" className="btn btn--sm" onClick={onStartOver}>
+                {isAr ? 'البدء بملف جديد' : 'Start Over'}
+              </button>
+            </div>
+          </div>
+          <small className="field-hint" style={{ margin: '0.25rem 0 0' }}>
+            {isAr
+              ? 'أين تجده؟ آيفون (Safari): سهم التنزيلات بشريط العنوان أو تطبيق الملفات ← التنزيلات • الكمبيوتر/أندرويد: مجلد Downloads.'
+              : 'Where to find it: iPhone Safari → Downloads arrow / Files app • Desktop & Android → browser Downloads folder.'}
+          </small>
         </div>
       )}
 
       {downloadedName !== null && (
-        <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem' }} role="status">
-          <span>
-            ✓ {isAr
-              ? `تم تنزيل "${downloadedName}" في مجلد التنزيلات (Downloads) على جهازك.`
-              : `Saved "${downloadedName}" to your device’s Downloads folder.`}
-          </span>
-          <button type="button" className="btn btn--sm" onClick={onStartOver}>
-            {isAr ? 'البدء بملف جديد' : 'Start Over'}
-          </button>
+        <div className="feedback-row" aria-label={isAr ? 'تقييم النتيجة محلياً' : 'Local result feedback'}>
+          <span>{isAr ? 'هل عملت النتيجة كما توقعت؟' : 'Did this work as expected?'}</span>
+          {feedbackGiven === null ? (
+            <>
+              <button type="button" className="btn btn--sm" onClick={() => { recordLocalFeedback(result.tool, true); setFeedbackGiven('yes'); }}>
+                👍 {isAr ? 'نعم' : 'Yes'}
+              </button>
+              <button type="button" className="btn btn--sm" onClick={() => { recordLocalFeedback(result.tool, false); setFeedbackGiven('no'); }}>
+                👎 {isAr ? 'لا' : 'No'}
+              </button>
+            </>
+          ) : (
+            <span className="text-safe">
+              ✓ {isAr ? 'تم حفظ ملاحظتك محلياً على جهازك فقط.' : 'Saved locally on your device only.'}
+            </span>
+          )}
         </div>
       )}
     </section>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { openLocalPdfJsDocument, type PdfJsDocument } from '@core/rendering/pdfjsLoader';
+import { loadSavedReadingPage, saveReadingPage } from '@core/utils/readingPositionStore';
 import { clampCanvasDimensions, containsArabicScript } from '@core/utils/securityUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
@@ -26,6 +27,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
   const [matchedPages, setMatchedPages] = useState<readonly number[]>([]);
   const [searching, setSearching] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [readingTheme, setReadingTheme] = useState<'normal' | 'sepia' | 'night'>('normal');
 
   useEffect(() => {
     if (buffer === null) {
@@ -50,6 +52,8 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
           return;
         }
         currentDoc = doc;
+        const savedPage = loadSavedReadingPage(fileName);
+        setPageNum(Math.min(doc.numPages, Math.max(1, savedPage)));
         setLoadedDoc(doc);
         setLoading(false);
       })
@@ -188,6 +192,12 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
     window.speechSynthesis.speak(utter);
   };
 
+  useEffect(() => {
+    if (loadedDoc !== null && pageNum >= 1) {
+      saveReadingPage(fileName, pageNum);
+    }
+  }, [fileName, loadedDoc, pageNum]);
+
   if (buffer === null) return null;
   const numPages = loadedDoc?.numPages ?? 0;
 
@@ -224,6 +234,19 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
           }}>🖨 {isAr ? 'طباعة الصفحة' : 'Print Page'}</button>
           <button
             type="button"
+            className={readingTheme !== 'normal' ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+            onClick={() => {
+              setReadingTheme((m) => (m === 'normal' ? 'sepia' : m === 'sepia' ? 'night' : 'normal'));
+            }}
+          >
+            {readingTheme === 'normal'
+              ? isAr ? '📖 سيبيا' : '📖 Sepia'
+              : readingTheme === 'sepia'
+                ? isAr ? '🌙 قراءة ليلية' : '🌙 Night'
+                : isAr ? '☀ وضع عادي' : '☀ Normal'}
+          </button>
+          <button
+            type="button"
             className={speaking ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
             disabled={loadedDoc === null}
             onClick={() => { void handleToggleReadAloud(); }}
@@ -258,7 +281,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
 
         {viewerError !== null && <div className="alert-banner alert-banner--danger" role="alert">{viewerError}</div>}
 
-        <div className="lightbox-body">
+        <div className={readingTheme === "sepia" ? "lightbox-body lightbox-body--sepia" : readingTheme === "night" ? "lightbox-body lightbox-body--night" : "lightbox-body"}>
           {loading && <div className="thumb-skeleton" style={{ blockSize: '360px', inlineSize: '260px' }} aria-busy="true" />}
           <canvas ref={canvasRef} dir="ltr" className="lightbox-canvas" />
         </div>

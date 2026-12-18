@@ -38,14 +38,14 @@ export interface IconProps {
   readonly className?: string;
 }
 
-export function Icon({ name, size = 18, className }: IconProps) {
+export function Icon({ name, size = 20, className }: IconProps) {
   const common = {
     width: size,
     height: size,
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 2,
+    strokeWidth: 1.75,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true as const,

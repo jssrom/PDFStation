@@ -1,0 +1,59 @@
+{
+  "packageId": "org.pdftoolbox.wasm.studio",
+  "host": "jssrom.github.io",
+  "name": "PDF Studio",
+  "launcherName": "PDF Studio",
+  "display": "standalone",
+  "themeColor": "#070B14",
+  "themeColorDark": "#070B14",
+  "navigationColor": "#070B14",
+  "navigationColorDark": "#070B14",
+  "navigationDividerColor": "#131F36",
+  "navigationDividerColorDark": "#131F36",
+  "backgroundColor": "#070B14",
+  "enableNotifications": false,
+  "startUrl": "/PDFToolbox-WASM/",
+  "iconUrl": "https://jssrom.github.io/PDFToolbox-WASM/icons/icon-512.png",
+  "maskableIconUrl": "https://jssrom.github.io/PDFToolbox-WASM/icons/icon-maskable-512.png",
+  "splashScreenFadeOutDuration": 250,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "pdfstudio-upload"
+  },
+  "appVersionName": "5.0.0",
+  "appVersionCode": 50000,
+  "shortcuts": [
+    {
+      "name": "Compress PDF",
+      "shortName": "Compress",
+      "url": "/PDFToolbox-WASM/?tool=compress",
+      "chosenIconUrl": "https://jssrom.github.io/PDFToolbox-WASM/icons/icon-192.png"
+    },
+    {
+      "name": "Merge PDFs",
+      "shortName": "Merge",
+      "url": "/PDFToolbox-WASM/?tool=merge",
+      "chosenIconUrl": "https://jssrom.github.io/PDFToolbox-WASM/icons/icon-192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://jssrom.github.io/PDFToolbox-WASM/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "playBilling": {
+      "enabled": false
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://jssrom.github.io/PDFToolbox-WASM/",
+  "minSdkVersion": 26,
+  "targetSdkVersion": 36,
+  "compileSdkVersion": 36,
+  "orientation": "default",
+  "fingerprints": []
+}

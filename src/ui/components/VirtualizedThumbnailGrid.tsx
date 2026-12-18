@@ -9,6 +9,8 @@ import {
 } from 'react';
 import type { PageReference } from '@core/types';
 import { makeThumbnailKey, type ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
+import type { SourceDocBadge } from '@core/utils/docIdentity';
+import { useI18n } from '@i18n/I18nProvider';
 
 export interface VirtualizedThumbnailGridProps {
   readonly pages: readonly PageReference[];
@@ -23,6 +25,8 @@ export interface VirtualizedThumbnailGridProps {
   readonly onReorderPages?: (fromIndex: number, toIndex: number) => void;
   readonly onRotatePage?: (index: number) => void;
   readonly onDeletePage?: (index: number) => void;
+  readonly onExtractSinglePage?: (pageNumber1Based: number) => void;
+  readonly sourceDocBadges?: Readonly<Record<string, SourceDocBadge>>;
 }
 
 interface ThumbnailTileProps {
@@ -32,6 +36,11 @@ interface ThumbnailTileProps {
   readonly cache: ThumbnailLruCache;
   readonly renderThumbnail: (page: PageReference, signal: AbortSignal) => Promise<ImageBitmap>;
   readonly isSelected: boolean;
+  readonly isFocused: boolean;
+  readonly onFocusTile: () => void;
+  readonly onArrowFocus: (delta: number) => void;
+  readonly isAr: boolean;
+  readonly sourceBadge?: SourceDocBadge;
   readonly isDragTarget: boolean;
   readonly draggable: boolean;
   readonly onClickTile?: (e: MouseEvent<HTMLElement>) => void;
@@ -43,6 +52,8 @@ interface ThumbnailTileProps {
   readonly onMoveByOffset?: (offset: number) => void;
   readonly onRotate?: () => void;
   readonly onDelete?: () => void;
+  readonly onKeyboardSelect?: (shiftKey: boolean) => void;
+  readonly onContextMenuTile?: (e: MouseEvent<HTMLElement>) => void;
 }
 
 function ThumbnailTile({
@@ -52,6 +63,11 @@ function ThumbnailTile({
   cache,
   renderThumbnail,
   isSelected,
+  isFocused,
+  onFocusTile,
+  onArrowFocus,
+  isAr,
+  sourceBadge,
   isDragTarget,
   draggable,
   onClickTile,
@@ -63,6 +79,8 @@ function ThumbnailTile({
   onMoveByOffset,
   onRotate,
   onDelete,
+  onKeyboardSelect,
+  onContextMenuTile,
 }: ThumbnailTileProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -111,9 +129,32 @@ function ThumbnailTile({
   }, [cache, cacheKey, page, renderThumbnail]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
-    if (onMoveByOffset === undefined || !e.altKey) return;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); if (displayIndex > 0) onMoveByOffset(-1); }
-    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); if (displayIndex < totalPages - 1) onMoveByOffset(1); }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if ((e.key === ' ' || e.key === 'Enter') && e.target === e.currentTarget && onKeyboardSelect !== undefined) {
+        e.preventDefault();
+        onKeyboardSelect(e.shiftKey);
+        return;
+      }
+      if ((e.key === 'r' || e.key === 'R') && onRotate !== undefined) {
+        e.preventDefault();
+        onRotate();
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && onDelete !== undefined) {
+        e.preventDefault();
+        onDelete();
+        return;
+      }
+    }
+    if (e.altKey && onMoveByOffset !== undefined) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); if (displayIndex > 0) onMoveByOffset(-1); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); if (displayIndex < totalPages - 1) onMoveByOffset(1); }
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); onArrowFocus(-1); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); onArrowFocus(1); }
+    }
   };
 
   const tileClass = ['thumb-tile', isDragTarget ? 'thumb-tile--drag-target' : '', isSelected ? 'thumb-tile--selected' : ''].filter((c) => c.length > 0).join(' ');
@@ -122,34 +163,51 @@ function ThumbnailTile({
     <article
       role="gridcell"
       aria-selected={isSelected}
-      tabIndex={0}
+      tabIndex={isFocused ? 0 : -1}
+      data-tile-index={displayIndex}
+      onFocus={onFocusTile}
       draggable={draggable}
       onClick={onClickTile}
       onDoubleClick={onDoubleClickTile}
+      onContextMenu={onContextMenuTile}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
       onDragEnd={onDragEnd}
       onKeyDown={handleKeyDown}
-      aria-label={`Page ${String(displayIndex + 1)} of ${String(totalPages)}`}
+      aria-label={isAr ? `صفحة ${String(displayIndex + 1)} من ${String(totalPages)}` : `Page ${String(displayIndex + 1)} of ${String(totalPages)}`}
       className={tileClass}
     >
+      {isDragTarget && <span className="thumb-drop-ghost" aria-hidden="true">→ #{String(displayIndex + 1)}</span>}
+      {page.rotation !== 0 && <span className="thumb-rot-badge" aria-label={`Rotated ${String(page.rotation)} degrees`}>{String(page.rotation)}°</span>}
+      {sourceBadge !== undefined && (
+        <span className="thumb-source-tab" style={{ background: sourceBadge.colorHex }} aria-label={`Source document ${sourceBadge.letter}`}>
+          {sourceBadge.letter}
+        </span>
+      )}
+      {isSelected && <span className="thumb-selected-check" aria-hidden="true">✓</span>}
       <div className="thumb-canvas-wrap">
         <canvas ref={canvasRef} style={{ maxWidth: '100%', maxHeight: '100%', display: status === 'ready' ? 'block' : 'none' }} />
         {status === 'loading' && <div className="thumb-skeleton" aria-busy="true" aria-label="Loading page" />}
         {status === 'error' && <span role="alert">!</span>}
       </div>
       <footer className="thumb-footer">
-        <span>{displayIndex + 1}</span>
+        <span className="thumb-page-badge">{displayIndex + 1}</span>
         <div className="thumb-actions">
+          {onMoveByOffset !== undefined && displayIndex > 0 && (
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onMoveByOffset(-1); }} aria-label={isAr ? `نقل صفحة ${String(displayIndex + 1)} للخلف` : `Move page ${String(displayIndex + 1)} earlier`}>←</button>
+          )}
+          {onMoveByOffset !== undefined && displayIndex < totalPages - 1 && (
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onMoveByOffset(1); }} aria-label={isAr ? `نقل صفحة ${String(displayIndex + 1)} للأمام` : `Move page ${String(displayIndex + 1)} later`}>→</button>
+          )}
           {onDoubleClickTile !== undefined && (
-            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDoubleClickTile(); }} aria-label={`Zoom page ${String(displayIndex + 1)}`}>🔍</button>
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDoubleClickTile(); }} aria-label={isAr ? `تكبير صفحة ${String(displayIndex + 1)}` : `Zoom page ${String(displayIndex + 1)}`}>🔍</button>
           )}
           {onRotate !== undefined && (
-            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onRotate(); }} aria-label={`Rotate page ${String(displayIndex + 1)}`}>↻</button>
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onRotate(); }} aria-label={isAr ? `تدوير صفحة ${String(displayIndex + 1)}` : `Rotate page ${String(displayIndex + 1)}`}>↻</button>
           )}
           {onDelete !== undefined && (
-            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(); }} aria-label={`Delete page ${String(displayIndex + 1)}`}>×</button>
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(); }} aria-label={isAr ? `حذف صفحة ${String(displayIndex + 1)}` : `Delete page ${String(displayIndex + 1)}`}>×</button>
           )}
         </div>
       </footer>
@@ -170,7 +228,24 @@ export function VirtualizedThumbnailGrid({
   onReorderPages,
   onRotatePage,
   onDeletePage,
+  onExtractSinglePage,
+  sourceDocBadges,
 }: VirtualizedThumbnailGridProps) {
+  const { locale } = useI18n();
+  const isAr = locale === 'ar';
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [contextMenu, setContextMenu] = useState<{ readonly index: number; readonly x: number; readonly y: number } | null>(null);
+
+  useEffect(() => {
+    if (contextMenu === null) return;
+    const close = (): void => { setContextMenu(null); };
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [contextMenu]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(800);
@@ -254,6 +329,35 @@ export function VirtualizedThumbnailGrid({
           );
         })}
       </div>
+      {contextMenu !== null && (
+        <div
+          className="thumb-context-menu"
+          role="menu"
+          style={{ left: `${String(contextMenu.x)}px`, top: `${String(contextMenu.y)}px` }}
+          onClick={(e) => { e.stopPropagation(); }}
+        >
+          {onZoomPage !== undefined && (
+            <button type="button" role="menuitem" className="thumb-context-item" onClick={() => { onZoomPage(contextMenu.index); setContextMenu(null); }}>
+              🔍 Zoom page {String(contextMenu.index + 1)}
+            </button>
+          )}
+          {onRotatePage !== undefined && (
+            <button type="button" role="menuitem" className="thumb-context-item" onClick={() => { onRotatePage(contextMenu.index); setContextMenu(null); }}>
+              ↻ Rotate 90° (R)
+            </button>
+          )}
+          {onExtractSinglePage !== undefined && (
+            <button type="button" role="menuitem" className="thumb-context-item" onClick={() => { onExtractSinglePage(contextMenu.index + 1); setContextMenu(null); }}>
+              ✂ Extract page {String(contextMenu.index + 1)}
+            </button>
+          )}
+          {onDeletePage !== undefined && (
+            <button type="button" role="menuitem" className="thumb-context-item" onClick={() => { onDeletePage(contextMenu.index); setContextMenu(null); }}>
+              × Delete page (Del)
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

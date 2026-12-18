@@ -141,3 +141,74 @@ export async function generateBuiltInSamplePdf(): Promise<File> {
   copy.set(bytes);
   return new File([copy.buffer], 'campus-sample-4pages.pdf', { type: 'application/pdf' });
 }
+
+
+export interface ToolMatchedSampleBundle {
+  readonly files: readonly File[];
+  readonly expectedOutcomeEn: string;
+  readonly expectedOutcomeAr: string;
+}
+
+/**
+ * Ease of Use 46: Generates a sample matched to the active tool (a filled AcroForm for Flatten,
+ * two drafts with an inserted page for Compare/Replace/Collate, a scan-like page for OCR, or the 4-page demo).
+ */
+export async function generateSampleForTool(tool: string): Promise<ToolMatchedSampleBundle> {
+  if (tool === 'flatten') {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.HelveticaBold);
+    const p = doc.addPage(PageSizes.A4);
+    p.drawText('Editable Application Form (Sample for Flatten)', { x: 48, y: 770, size: 16, font, color: rgb(0.05, 0.2, 0.42) });
+    const form = doc.getForm();
+    const nameField = form.createTextField('ApplicantName');
+    nameField.setText('Fatima Al-Harthi');
+    nameField.addToPage(p, { x: 48, y: 700, width: 280, height: 28 });
+    const check = form.createCheckBox('ApprovedBox');
+    check.check();
+    check.addToPage(p, { x: 48, y: 650, width: 20, height: 20 });
+    const bytes = await doc.save();
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return {
+      files: [new File([copy.buffer], 'sample-filled-form.pdf', { type: 'application/pdf' })],
+      expectedOutcomeEn: 'Loaded an editable form with filled answers — running Flatten locks them permanently.',
+      expectedOutcomeAr: 'تم تحميل نموذج قابل للتعديل بإجابات معبّأة — التسطيح سيقفل الحقول بشكل دائم.',
+    };
+  }
+
+  if (tool === 'visual-diff' || tool === 'replace-page' || tool === 'collate-duplex') {
+    const makeDraft = async (title: string, extraPage: boolean): Promise<Uint8Array> => {
+      const doc = await PDFDocument.create();
+      const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+      const p1 = doc.addPage(PageSizes.A4);
+      p1.drawText(`${title} — Page 1`, { x: 48, y: 760, size: 18, font: bold });
+      p1.drawText('Shared introduction paragraph for comparison.', { x: 48, y: 720, size: 12, font: bold });
+      if (extraPage) {
+        const pIns = doc.addPage(PageSizes.A4);
+        pIns.drawText('NEW INSERTED REVISION SUMMARY PAGE', { x: 48, y: 760, size: 18, font: bold, color: rgb(0.01, 0.41, 0.63) });
+      }
+      const p2 = doc.addPage(PageSizes.A4);
+      p2.drawText(`${title} — Conclusion`, { x: 48, y: 760, size: 16, font: bold });
+      return await doc.save();
+    };
+    const aBytes = await makeDraft('Draft A (Original)', false);
+    const bBytes = await makeDraft('Draft B (Revised)', true);
+    const aCopy = new Uint8Array(aBytes.byteLength); aCopy.set(aBytes);
+    const bCopy = new Uint8Array(bBytes.byteLength); bCopy.set(bBytes);
+    return {
+      files: [
+        new File([aCopy.buffer], 'draft-a-original.pdf', { type: 'application/pdf' }),
+        new File([bCopy.buffer], 'draft-b-revised.pdf', { type: 'application/pdf' }),
+      ],
+      expectedOutcomeEn: 'Loaded Draft A (2 pages) & Draft B (3 pages with an inserted page) to test paired tools.',
+      expectedOutcomeAr: 'تم تحميل المسودة أ (صفحتان) والمسودة ب (3 صفحات مع صفحة مضافة) لتجربة الأدوات المقترنة.',
+    };
+  }
+
+  const defaultFile = await generateBuiltInSamplePdf();
+  return {
+    files: [defaultFile],
+    expectedOutcomeEn: 'Loaded the 4-page sample PDF (cover, dark slide, table + highlight, blank page).',
+    expectedOutcomeAr: 'تم تحميل الملف التجريبي (4 صفحات: غلاف، شريحة داكنة، جدول وتظليل، وصفحة فارغة).',
+  };
+}

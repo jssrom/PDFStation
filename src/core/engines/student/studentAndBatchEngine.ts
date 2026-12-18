@@ -127,7 +127,7 @@ export function computeCurrencyTotals(amountStrings: readonly string[]): Readonl
     const val = parseLocalizedAmount(trimmed);
     if (val === null) continue;
 
-    let currency = 'OTHER';
+    let currency = 'UNSPECIFIED';
     if (/\$|USD/i.test(trimmed)) currency = 'USD';
     else if (/€|EUR/i.test(trimmed)) currency = 'EUR';
     else if (/£|GBP/i.test(trimmed)) currency = 'GBP';
@@ -136,6 +136,7 @@ export function computeCurrencyTotals(amountStrings: readonly string[]): Readonl
     else if (/BHD|د\.ب/i.test(trimmed)) currency = 'BHD';
     else if (/SAR|ر\.س|ريال سعودي/i.test(trimmed)) currency = 'SAR';
     else if (/AED|د\.إ|درهم/i.test(trimmed)) currency = 'AED';
+    else if (/ريال|ر\.ق|ر\.ي/i.test(trimmed)) currency = 'RIYAL';
     else {
       const codeMatch = /\b([A-Z]{3})\b/.exec(trimmed.toUpperCase());
       if (codeMatch?.[1] !== undefined) currency = codeMatch[1];
@@ -177,10 +178,15 @@ export async function executeBrowserBatch(
         .replace(/\{date\}/gi, getLocalIsoDate()),
     );
     if (!outName.toLowerCase().endsWith('.pdf')) outName = `${outName}.pdf`;
-    if (usedNames.has(outName)) {
-      outName = outName.replace(/\.pdf$/i, `_${String(i + 1)}.pdf`);
+    if (usedNames.has(outName.toLowerCase())) {
+      const baseStem = outName.replace(/\.pdf$/i, '');
+      let suffix = 2;
+      while (usedNames.has(`${baseStem}_${String(suffix)}.pdf`.toLowerCase())) {
+        suffix += 1;
+      }
+      outName = `${baseStem}_${String(suffix)}.pdf`;
     }
-    usedNames.add(outName);
+    usedNames.add(outName.toLowerCase());
 
     const singleMap: Record<DocumentId, ArrayBuffer> = { [docId]: toIndependentBuffer(getBytes(sourceBuffers, docId)) };
     let outBytes: Uint8Array;
@@ -305,7 +311,9 @@ export async function executeGroupProjectMerge(
     const isArabicDivider = unicodeBytes !== null && (containsArabicScript(op.projectTitle) || containsArabicScript(member.memberName) || containsArabicScript(member.sectionTitle));
     const baseDir: 'rtl' | 'ltr' = isArabicDivider ? 'rtl' : 'ltr';
     const projLabel = fmt(op.projectTitle || (isArabicDivider ? 'مشروع جماعي' : 'Group Project'));
-    const secLabel = fmt(isArabicDivider ? `القسم ${String(i + 1)}: ${member.sectionTitle || member.memberName}` : `Section ${String(i + 1)}: ${member.sectionTitle || member.memberName}`);
+    const rawSec = (member.sectionTitle || member.memberName).trim();
+    const alreadyNumbered = /^(?:section|part|chapter|القسم|الفصل|الجزء)\s*[0-9٠-٩]+/i.test(rawSec);
+    const secLabel = fmt(alreadyNumbered ? rawSec : isArabicDivider ? `القسم ${String(i + 1)}: ${rawSec}` : `Section ${String(i + 1)}: ${rawSec}`);
     const byLabel = fmt(isArabicDivider ? `إعداد: ${member.memberName}` : `Prepared by: ${member.memberName}`);
     const xFor = (txt: string, font: PDFFont, size: number): number => isArabicDivider ? Math.max(56, width - 56 - measureBiDiTextWidth(txt, font, size, 'rtl')) : 56;
     drawBiDiText(divider, projLabel, { x: xFor(projLabel, regularFont, 13), y: height * 0.62, size: 13, font: regularFont, color: rgb(0.35, 0.42, 0.52), baseDir });
@@ -472,8 +480,10 @@ export async function executeLmsSubmissionCheck(
 ): Promise<PreflightReport> {
   const base = await executePrintPreflight({ tool: 'print-preflight', documentId: op.documentId }, sourceBuffers, onProgress);
   const bytes = getBytes(sourceBuffers, op.documentId);
-  const maxBytes = Math.round(op.maxSizeMb * 1_000_000 * 0.97);
+  const maxBytes = Math.round(op.maxSizeMb * 1_000_000);
+  const warnBytes = Math.round(maxBytes * 0.97);
   const sizeOk = bytes.byteLength <= maxBytes;
+  const nearLimit = sizeOk && bytes.byteLength > warnBytes;
   const hasUnsafeChars = /[<>:"/\\|?*#%&{}]/.test(op.fileName) || op.fileName.length > 140;
 
   let hasPdfA = false;
@@ -672,13 +682,17 @@ export async function executeThesisWizard(
     for (const ch of validChapters) {
       if (y < 70) { currentToc = createTocPage(true); y = currentToc.startY; }
       const titleLabel = fmt(ch.title.trim());
-      const pageStr = String(ch.pageNumber);
+      const rawPageStr = String(ch.pageNumber);
+      const pageStr =
+        op.mainDigitStyle === 'arabic-indic' && unicodeBytes !== null
+          ? rawPageStr.replace(/[0-9]/g, (d) => ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'][Number(d)] ?? d)
+          : rawPageStr;
       const titleW = measureBiDiTextWidth(titleLabel, regularFont, 12, op.direction);
       const numW = boldFont.widthOfTextAtSize(pageStr, 12);
       const titleX = isRtlThesis ? Math.max(96, currentToc.width - 56 - titleW) : 56;
       const numX = isRtlThesis ? 56 : currentToc.width - 56 - numW;
       drawBiDiText(currentToc.page, titleLabel, { x: titleX, y, size: 12, font: regularFont, color: rgb(0.1, 0.14, 0.22), baseDir: op.direction });
-      currentToc.page.drawText(pageStr, { x: numX, y, size: 12, font: boldFont, color: rgb(0.1, 0.14, 0.22) });
+      drawBiDiText(currentToc.page, pageStr, { x: numX, y, size: 12, font: boldFont, color: rgb(0.1, 0.14, 0.22), baseDir: 'ltr' });
       currentToc.page.drawLine({ start: { x: 56, y: y - 6 }, end: { x: currentToc.width - 56, y: y - 6 }, thickness: 0.4, color: rgb(0.82, 0.85, 0.9) });
       y -= 28;
     }

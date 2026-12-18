@@ -420,6 +420,7 @@ export async function executeStructuralOperation(
         sourceBuffers,
         operation.outputFileName,
         onProgress,
+        true,
       );
     case 'split':
       return executeSplit(operation, sourceBuffers, onProgress);

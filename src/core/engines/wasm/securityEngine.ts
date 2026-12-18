@@ -1,6 +1,6 @@
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
-import type { PdfPermissions, SecurityOperation } from '../../types.v2';
+import type { PdfPermissions, SecurityOperation } from '../../types.securityAndBatch';
 import { generateSecureRandomPassword } from '../../utils/securityUtils';
 import { loadMuPdfWasm } from './wasmLoader';
 

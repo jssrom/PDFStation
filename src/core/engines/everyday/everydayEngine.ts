@@ -247,6 +247,38 @@ export async function executeQuickStamp(op: Extract<EverydayToolOperation, { rea
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
 
+
+export interface DuplicateReceiptWarning {
+  readonly firstIndex: number;
+  readonly secondIndex: number;
+  readonly date: string;
+  readonly amount: string;
+}
+
+/**
+ * Everyday 07: Detects receipts sharing both purchase date and parsed numeric amount
+ * so duplicate expense submissions are caught before sending the binder.
+ */
+export function detectDuplicateReceipts(
+  receipts: readonly { readonly purchaseDate: string; readonly amountText: string }[],
+): readonly DuplicateReceiptWarning[] {
+  const seen = new Map<string, number>();
+  const warnings: DuplicateReceiptWarning[] = [];
+  receipts.forEach((r, idx) => {
+    const dt = r.purchaseDate.trim().toLowerCase();
+    const amt = r.amountText.trim().replace(/\s+/g, '').toLowerCase();
+    if (dt.length === 0 || amt.length === 0) return;
+    const key = `${dt}|${amt}`;
+    const prev = seen.get(key);
+    if (prev !== undefined) {
+      warnings.push({ firstIndex: prev, secondIndex: idx, date: r.purchaseDate, amount: r.amountText });
+    } else {
+      seen.set(key, idx);
+    }
+  });
+  return warnings;
+}
+
 export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, { readonly tool: 'receipts-binder' }>, onProgress: ProgressCallback): Promise<readonly OutputArtifact[]> {
   if (op.receipts.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Add at least one receipt photo.');
   const doc = await PDFDocument.create();
@@ -269,16 +301,31 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
       y -= 22;
     });
 
-    // Normal User 13: Currency totals summary at bottom of cover
+    // Everyday 07: Currency totals (3-decimal OMR/KWD/BHD preserved), Tax totals & Duplicate warnings
     const currencyTotals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
+    const taxTotals = computeCurrencyTotals(op.receipts.map((r) => r.taxText ?? ''));
+    const duplicates = detectDuplicateReceipts(op.receipts);
     const totalEntries = Object.entries(currencyTotals);
     if (totalEntries.length > 0) {
-      if (y < 90) { cover = doc.addPage(PageSizes.A4); y = height - 64; }
+      if (y < 110) { cover = doc.addPage(PageSizes.A4); y = height - 64; }
       y -= 10;
       cover.drawLine({ start: { x: 48, y }, end: { x: width - 48, y }, thickness: 0.75, color: rgb(0.7, 0.76, 0.84) });
       y -= 22;
       const summaryLine = totalEntries.map(([cur, sum]) => `${formatCurrencyTotal(sum, cur)} ${cur}`).join('   |   ');
       cover.drawText(`Totals by Currency: ${summaryLine}`, { x: 48, y, size: 12, font: bold, color: rgb(0.05, 0.36, 0.24) });
+      const taxEntries = Object.entries(taxTotals);
+      if (taxEntries.length > 0) {
+        y -= 18;
+        const taxLine = taxEntries.map(([cur, sum]) => `${formatCurrencyTotal(sum, cur)} ${cur}`).join('   |   ');
+        cover.drawText(`Tax Totals by Currency: ${taxLine}`, { x: 48, y, size: 10.5, font, color: rgb(0.24, 0.32, 0.44) });
+      }
+      if (duplicates.length > 0) {
+        y -= 18;
+        cover.drawText(
+          `Warning: ${String(duplicates.length)} possible duplicate receipt(s) detected (same date & amount).`,
+          { x: 48, y, size: 10, font: bold, color: rgb(0.72, 0.28, 0.04) },
+        );
+      }
     }
   }
 
@@ -491,14 +538,22 @@ export async function executeBookletMaker(op: Extract<EverydayToolOperation, { r
   const spreads = computeBookletSpreads(srcPages.length, op.rtlBinding);
   const sheetW = PageSizes.A4[1]; const sheetH = PageSizes.A4[0]; const halfW = sheetW / 2; const margin = 16;
 
+  const creepMm = Math.max(0, Math.min(2, op.creepMmPerSheet ?? 0));
+  const creepPtPerSheet = creepMm * (72 / 25.4);
+  const padFont = await outDoc.embedFont(StandardFonts.Helvetica);
+
   for (let i = 0; i < spreads.length; i += 1) {
     const spread = spreads[i];
     if (spread === undefined) continue;
     const sheet = outDoc.addPage([sheetW, sheetH]);
     sheet.drawLine({ start: { x: halfW, y: 12 }, end: { x: halfW, y: sheetH - 12 }, thickness: 0.4, color: rgb(0.84, 0.87, 0.91), dashArray: [4, 4] });
     const [leftIdx, rightIdx] = spread;
-    const padFont = await outDoc.embedFont(StandardFonts.Helvetica);
-    const drawHalf = (idx: number | null, offsetX: number): void => {
+    // Designer 9: Every 2 spreads (front + back) equals one physical folded sheet nested deeper inside the spine.
+    // Shift inner pages inward toward the fold (left page moves +X, right page moves -X) so outer trim stays uniform!
+    const sheetNestDepth = Math.floor(i / 2);
+    const creepShiftPt = sheetNestDepth * creepPtPerSheet;
+
+    const drawHalf = (idx: number | null, offsetX: number, isLeftHalf: boolean): void => {
       if (idx === null) {
         const notice = 'Intentionally Blank / Notes';
         const tw = padFont.widthOfTextAtSize(notice, 9);
@@ -515,10 +570,20 @@ export async function executeBookletMaker(op: Extract<EverydayToolOperation, { r
       if (emb === undefined) return;
       const scale = Math.min((halfW - margin * 2) / Math.max(1, emb.width), (sheetH - margin * 2) / Math.max(1, emb.height));
       const drawW = emb.width * scale; const drawH = emb.height * scale;
-      sheet.drawPage(emb, { x: offsetX + (halfW - drawW) / 2, y: (sheetH - drawH) / 2, width: drawW, height: drawH });
+      const signedShift = isLeftHalf ? creepShiftPt : -creepShiftPt;
+      const px = offsetX + (halfW - drawW) / 2 + signedShift;
+      const py = (sheetH - drawH) / 2;
+      if (op.lowInkProof === true) {
+        // Designer 29: Low-ink imposition proof — draws numbered page frame & fold guide without heavy fills
+        sheet.drawRectangle({ x: px, y: py, width: drawW, height: drawH, borderColor: rgb(0.25, 0.35, 0.5), borderWidth: 0.9 });
+        const numLbl = `Page ${String(idx + 1)} (Sheet ${String(sheetNestDepth + 1)} ${i % 2 === 0 ? 'Front' : 'Back'})`;
+        sheet.drawText(numLbl, { x: px + 14, y: py + drawH / 2, size: 11, font: padFont, color: rgb(0.18, 0.25, 0.38) });
+      } else {
+        sheet.drawPage(emb, { x: px, y: py, width: drawW, height: drawH });
+      }
     };
-    drawHalf(leftIdx, 0);
-    drawHalf(rightIdx, halfW);
+    drawHalf(leftIdx, 0, true);
+    drawHalf(rightIdx, halfW, false);
     onProgress(15 + Math.round(((i + 1) / spreads.length) * 80), 'imposing-booklet');
   }
 

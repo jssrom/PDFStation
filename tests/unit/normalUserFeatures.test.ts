@@ -41,8 +41,8 @@ describe('Stage 5 Normal User Features Suite', () => {
       { [id]: buf },
       () => {},
     );
-    expect(out[0]?.fileName).toBe('contract_pages_1-6.pdf');
-    expect(out[0]?.mimeType).toBe('application/pdf');
+    expect(out.artifacts[0]?.fileName).toBe('contract_pages_1-6.pdf');
+    expect(out.artifacts[0]?.mimeType).toBe('application/pdf');
 
     const bigBuf = await makeLargeMultiPagePdf(120);
     const splitZip = await executeSplitBySize(
@@ -50,8 +50,8 @@ describe('Stage 5 Normal User Features Suite', () => {
       { [id]: bigBuf },
       () => {},
     );
-    if (splitZip[0]?.mimeType === 'application/zip') {
-      const entries = Object.keys(unzipSync(new Uint8Array(splitZip[0].buffer)));
+    if (splitZip.artifacts[0]?.mimeType === 'application/zip') {
+      const entries = Object.keys(unzipSync(new Uint8Array(splitZip.artifacts[0].buffer)));
       expect(entries.length).toBeGreaterThan(1);
       expect(entries.every((name) => /bigbook_page/.test(name))).toBe(true);
     }

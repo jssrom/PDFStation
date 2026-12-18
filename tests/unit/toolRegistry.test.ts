@@ -20,8 +20,8 @@ describe('Modular Tool Registry (Job Groups, Folded Modes & Audience Filters)', 
   });
 
   it('folds the 6 near-duplicate sibling tools into primary mode-switched entries (62 -> 56 visible)', () => {
-    expect(TOOL_REGISTRY.length).toBe(78);
-    expect(getVisibleSidebarToolCount(false)).toBe(65);
+    expect(TOOL_REGISTRY.length).toBe(131);
+    expect(getVisibleSidebarToolCount(false)).toBe(87);
     expect(getPrimaryToolFor('compress-target-size').id).toBe('compress');
     expect(getPrimaryToolFor('redact-by-search').id).toBe('true-redaction');
     expect(getPrimaryToolFor('per-page-qr').id).toBe('qr-stamper');

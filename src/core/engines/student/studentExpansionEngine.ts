@@ -45,109 +45,190 @@ export interface ParsedCitationEntry {
   readonly title: string;
   readonly venue: string;
   readonly volume?: string;
+  readonly issue?: string;
   readonly pages?: string;
   readonly doi?: string;
 }
 
 /**
- * Student 1: Offline BibTeX (.bib) and RIS (.ris) parser supporting Zotero & Mendeley exports.
+ * Brace-counting BibTeX entry splitter — handles single-line @misc{...} entries,
+ * nested braces, and mixed RIS+BibTeX inputs without ever swallowing the next entry.
+ */
+function extractBibTexBodies(input: string): readonly string[] {
+  const bodies: string[] = [];
+  let i = 0;
+  while (i < input.length) {
+    const atIdx = input.indexOf('@', i);
+    if (atIdx === -1) break;
+    const openBrace = input.indexOf('{', atIdx);
+    if (openBrace === -1) break;
+    const header = input.slice(atIdx + 1, openBrace).trim();
+    if (!/^[a-zA-Z]+$/.test(header) || /^(?:comment|preamble|string)$/i.test(header)) {
+      i = openBrace + 1;
+      continue;
+    }
+    let depth = 0;
+    let endIdx = -1;
+    for (let j = openBrace; j < input.length; j += 1) {
+      const ch = input[j];
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          endIdx = j;
+          break;
+        }
+      }
+    }
+    if (endIdx === -1) break;
+    const inner = input.slice(openBrace + 1, endIdx);
+    const firstComma = inner.indexOf(',');
+    if (firstComma !== -1) {
+      bodies.push(inner.slice(firstComma + 1));
+    }
+    i = endIdx + 1;
+  }
+  return bodies;
+}
+
+function parseBibTexFields(body: string): ReadonlyMap<string, string> {
+  const fields = new Map<string, string>();
+  let i = 0;
+  const len = body.length;
+  while (i < len) {
+    while (i < len && /[\s,]/.test(body[i] ?? '')) i += 1;
+    if (i >= len) break;
+    const keyStart = i;
+    while (i < len && /[a-zA-Z0-9_-]/.test(body[i] ?? '')) i += 1;
+    const key = body.slice(keyStart, i).toLowerCase();
+    while (i < len && /\s/.test(body[i] ?? '')) i += 1;
+    if (body[i] !== '=') {
+      while (i < len && body[i] !== ',') i += 1;
+      continue;
+    }
+    i += 1; // skip '='
+    while (i < len && /\s/.test(body[i] ?? '')) i += 1;
+    if (i >= len) break;
+
+    let val = '';
+    const ch = body[i];
+    if (ch === '{') {
+      let depth = 0;
+      const start = i + 1;
+      for (; i < len; i += 1) {
+        if (body[i] === '{') depth += 1;
+        else if (body[i] === '}') {
+          depth -= 1;
+          if (depth === 0) {
+            val = body.slice(start, i);
+            i += 1;
+            break;
+          }
+        }
+      }
+    } else if (ch === '"') {
+      i += 1;
+      const start = i;
+      while (i < len && body[i] !== '"') i += 1;
+      val = body.slice(start, i);
+      if (i < len) i += 1;
+    } else {
+      const start = i;
+      while (i < len && body[i] !== ',' && body[i] !== '\n') i += 1;
+      val = body.slice(start, i);
+    }
+
+    if (key.length > 0) {
+      fields.set(key, val.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim());
+    }
+  }
+  return fields;
+}
+
+function parseRisRecords(input: string): readonly ParsedCitationEntry[] {
+  if (!/^TY\s{1,2}-/m.test(input)) return [];
+  const entries: ParsedCitationEntry[] = [];
+  const records = input.split(/^ER\s{1,2}-.*$/m);
+  for (const rec of records) {
+    if (!/^TY\s{1,2}-/m.test(rec)) continue;
+    const authors: string[] = [];
+    let year = '';
+    let title = '';
+    let venue = '';
+    let volume = '';
+    let issue = '';
+    let sp = '';
+    let ep = '';
+    let doi = '';
+
+    for (const line of rec.split('\n')) {
+      const m = /^([A-Z0-9]{2})\s+-\s*(.+)$/.exec(line.trim());
+      if (m === null) continue;
+      const tag = m[1] ?? '';
+      const val = (m[2] ?? '').trim();
+      if (tag === 'AU' || tag === 'A1') authors.push(val);
+      else if ((tag === 'PY' || tag === 'Y1') && year === '') year = val.slice(0, 4);
+      else if ((tag === 'TI' || tag === 'T1') && title === '') title = val;
+      else if ((tag === 'JO' || tag === 'JF' || tag === 'T2' || tag === 'PB') && venue === '') venue = val;
+      else if (tag === 'VL') volume = val;
+      else if (tag === 'IS') issue = val;
+      else if (tag === 'SP') sp = val;
+      else if (tag === 'EP') ep = val;
+      else if (tag === 'DO') doi = val;
+    }
+
+    if (title.length > 0 || authors.length > 0) {
+      const pages = sp && ep ? `${sp}-${ep}` : sp;
+      entries.push({
+        authors,
+        year: year || 'n.d.',
+        title: title || 'Untitled',
+        venue,
+        ...(volume ? { volume } : {}),
+        ...(issue ? { issue } : {}),
+        ...(pages ? { pages } : {}),
+        ...(doi ? { doi } : {}),
+      });
+    }
+  }
+  return entries;
+}
+
+/**
+ * Critical 4: Parses BOTH BibTeX (.bib) and RIS (.ris) entries cleanly — even when mixed
+ * in the same input or written on a single line.
  */
 export function parseBibTexAndRis(rawText: string): readonly ParsedCitationEntry[] {
   const normalized = rawText.replace(/\r\n/g, '\n').trim();
   if (normalized.length === 0) return [];
 
-  // Detect RIS format (lines starting with two uppercase letters + "  - ")
-  if (/^TY\s{1,2}-/m.test(normalized)) {
-    const entries: ParsedCitationEntry[] = [];
-    const records = normalized.split(/^ER\s{1,2}-.*$/m);
-    for (const rec of records) {
-      const authors: string[] = [];
-      let year = '';
-      let title = '';
-      let venue = '';
-      let volume = '';
-      let sp = '';
-      let ep = '';
-      let doi = '';
+  const entries: ParsedCitationEntry[] = [...parseRisRecords(normalized)];
 
-      for (const line of rec.split('\n')) {
-        const m = /^([A-Z0-9]{2})\s+-\s*(.+)$/.exec(line.trim());
-        if (m === null) continue;
-        const tag = m[1] ?? '';
-        const val = (m[2] ?? '').trim();
-        if (tag === 'AU' || tag === 'A1') authors.push(val);
-        else if ((tag === 'PY' || tag === 'Y1') && year === '') year = val.slice(0, 4);
-        else if ((tag === 'TI' || tag === 'T1') && title === '') title = val;
-        else if ((tag === 'JO' || tag === 'JF' || tag === 'T2' || tag === 'PB') && venue === '') venue = val;
-        else if (tag === 'VL') volume = val;
-        else if (tag === 'SP') sp = val;
-        else if (tag === 'EP') ep = val;
-        else if (tag === 'DO') doi = val;
-      }
-
-      if (title.length > 0 || authors.length > 0) {
-        const pages = sp && ep ? `${sp}-${ep}` : sp;
-        entries.push({
-          authors: authors.length > 0 ? authors : ['Unknown Author'],
-          year: year || 'n.d.',
-          title: title || 'Untitled',
-          venue,
-          ...(volume ? { volume } : {}),
-          ...(pages ? { pages } : {}),
-          ...(doi ? { doi } : {}),
-        });
-      }
-    }
-    return entries;
-  }
-
-  // Parse BibTeX (@article{key, author={...}, title={...}, year={...}, ...})
-  const entries: ParsedCitationEntry[] = [];
-  const entryRegex = /@[a-zA-Z]+\s*\{[^,]+,([\s\S]*?)\n\s*\}/g;
-  const fallbackChunks = normalized.split(/(?=@[a-zA-Z]+\s*\{)/).filter((c) => c.trim().startsWith('@'));
-  const blocks: string[] = [];
-
-  let m = entryRegex.exec(normalized);
-  while (m !== null) {
-    if (m[1] !== undefined) blocks.push(m[1]);
-    m = entryRegex.exec(normalized);
-  }
-  const sourceBlocks = blocks.length > 0 ? blocks : fallbackChunks;
-
-  for (const body of sourceBlocks) {
-    const fields = new Map<string, string>();
-    const fieldRegex = /([a-zA-Z]+)\s*=\s*(?:\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}|"([^"]*)"|(\d+))/g;
-    let fm = fieldRegex.exec(body);
-    while (fm !== null) {
-      const key = (fm[1] ?? '').toLowerCase();
-      const rawVal = fm[2] ?? fm[3] ?? fm[4] ?? '';
-      fields.set(key, rawVal.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim());
-      fm = fieldRegex.exec(body);
-    }
-
+  for (const body of extractBibTexBodies(normalized)) {
+    const fields = parseBibTexFields(body);
     const title = fields.get('title') ?? '';
     const authorRaw = fields.get('author') ?? fields.get('editor') ?? '';
     if (title.length === 0 && authorRaw.length === 0) continue;
 
     const authors = authorRaw
-      .split(/\s+and\s+|\s+و\s+/i)
-      .map((a) => a.trim())
-      .filter((a) => a.length > 0);
-    const venue =
-      fields.get('journal') ??
-      fields.get('booktitle') ??
-      fields.get('publisher') ??
-      '';
+      ? authorRaw
+          .split(/\s+and\s+|\s+و\s+/i)
+          .map((a) => a.trim())
+          .filter((a) => a.length > 0)
+      : [];
+    const venue = fields.get('journal') ?? fields.get('booktitle') ?? fields.get('publisher') ?? '';
     const volume = fields.get('volume');
+    const issue = fields.get('number') ?? fields.get('issue');
     const pages = fields.get('pages')?.replace('--', '-');
     const doi = fields.get('doi');
 
     entries.push({
-      authors: authors.length > 0 ? authors : ['Unknown Author'],
+      authors,
       year: fields.get('year') ?? 'n.d.',
       title: title || 'Untitled',
       venue,
       ...(volume !== undefined && volume.length > 0 ? { volume } : {}),
+      ...(issue !== undefined && issue.length > 0 ? { issue } : {}),
       ...(pages !== undefined && pages.length > 0 ? { pages } : {}),
       ...(doi !== undefined && doi.length > 0 ? { doi } : {}),
     });
@@ -156,45 +237,109 @@ export function parseBibTexAndRis(rawText: string): readonly ParsedCitationEntry
   return entries;
 }
 
+function formatAuthorName(raw: string, style: 'apa' | 'ieee', language: 'en' | 'ar'): string {
+  const clean = raw.trim();
+  if (language === 'ar' || containsArabicScript(clean)) return clean;
+
+  let last = '';
+  let given = '';
+  if (clean.includes(',')) {
+    const [l, ...rest] = clean.split(',');
+    last = (l ?? '').trim();
+    given = rest.join(' ').trim();
+  } else {
+    const parts = clean.split(/\s+/).filter((p) => p.length > 0);
+    if (parts.length <= 1) return clean;
+    last = parts.at(-1) ?? '';
+    given = parts.slice(0, -1).join(' ');
+  }
+
+  const initials = given
+    .split(/[\s-]+/)
+    .filter((p) => p.length > 0)
+    .map((p) => `${(p[0] ?? '').toUpperCase()}.`)
+    .join(' ');
+
+  if (style === 'apa') {
+    return initials.length > 0 ? `${last}, ${initials}` : last;
+  }
+  // IEEE: "F. Al-Harthi"
+  return initials.length > 0 ? `${initials} ${last}` : last;
+}
+
 export function formatCitation(
   entry: ParsedCitationEntry,
   style: 'apa' | 'ieee',
   language: 'en' | 'ar',
   index1Based: number,
 ): string {
-  const joiner = language === 'ar' ? '، و' : style === 'apa' ? ', & ' : ', and ';
-  const authorsText =
-    entry.authors.length <= 1
-      ? (entry.authors[0] ?? 'Unknown')
-      : `${entry.authors.slice(0, -1).join(language === 'ar' ? '، ' : ', ')}${joiner}${entry.authors.at(-1) ?? ''}`;
-
-  const volPages = [
-    entry.volume !== undefined ? (language === 'ar' ? `مجلد ${entry.volume}` : `vol. ${entry.volume}`) : '',
-    entry.pages !== undefined ? (language === 'ar' ? `ص ${entry.pages}` : `pp. ${entry.pages}`) : '',
-  ]
-    .filter((s) => s.length > 0)
-    .join(', ');
+  const formattedAuthors = entry.authors.map((a) => formatAuthorName(a, style, language));
 
   if (style === 'ieee') {
+    let authorsText = '';
+    if (formattedAuthors.length > 6) {
+      authorsText = `${formattedAuthors[0] ?? ''} et al.`;
+    } else if (formattedAuthors.length === 1) {
+      authorsText = formattedAuthors[0] ?? '';
+    } else if (formattedAuthors.length === 2) {
+      authorsText = `${formattedAuthors[0] ?? ''} and ${formattedAuthors[1] ?? ''}`;
+    } else if (formattedAuthors.length > 2) {
+      authorsText = `${formattedAuthors.slice(0, -1).join(', ')}, and ${formattedAuthors.at(-1) ?? ''}`;
+    }
+
+    const volIssuePages = [
+      entry.volume !== undefined ? `vol. ${entry.volume}` : '',
+      entry.issue !== undefined ? `no. ${entry.issue}` : '',
+      entry.pages !== undefined ? `pp. ${entry.pages}` : '',
+    ]
+      .filter((s) => s.length > 0)
+      .join(', ');
+
     const pieces = [
-      `[${String(index1Based)}] ${authorsText},`,
+      `[${String(index1Based)}]`,
+      authorsText ? `${authorsText},` : '',
       `"${entry.title},"`,
       entry.venue ? `${entry.venue},` : '',
-      volPages ? `${volPages},` : '',
+      volIssuePages ? `${volIssuePages},` : '',
       `${entry.year}.`,
-      entry.doi ? `doi: ${entry.doi}` : '',
+      entry.doi ? `doi: ${entry.doi}.` : '',
     ].filter((s) => s.length > 0);
     return pieces.join(' ');
   }
 
-  // APA 7th style
-  const apaPieces = [
-    `${authorsText} (${entry.year}).`,
-    `${entry.title}.`,
-    entry.venue ? `${entry.venue}${volPages ? `, ${volPages}` : ''}.` : '',
-    entry.doi ? `https://doi.org/${entry.doi}` : '',
-  ].filter((s) => s.length > 0);
-  return apaPieces.join(' ');
+  // APA 7th: "Al-Harthi, F., & Smith, J. (2025). Title. Journal, 14(2), 102-118."
+  // If no author, title moves to the author position: "Title. (2025)."
+  const joiner = language === 'ar' ? '، و' : ', & ';
+  const sep = language === 'ar' ? '، ' : ', ';
+  const authorsText =
+    formattedAuthors.length === 0
+      ? ''
+      : formattedAuthors.length === 1
+        ? (formattedAuthors[0] ?? '')
+        : `${formattedAuthors.slice(0, -1).join(sep)}${joiner}${formattedAuthors.at(-1) ?? ''}`;
+
+  const volIssue =
+    entry.volume !== undefined
+      ? entry.issue !== undefined
+        ? `${entry.volume}(${entry.issue})`
+        : entry.volume
+      : '';
+  const venuePart = [entry.venue, volIssue, entry.pages ?? ''].filter((s) => s.length > 0).join(', ');
+
+  const apaPieces =
+    authorsText.length > 0
+      ? [
+          `${authorsText} (${entry.year}).`,
+          `${entry.title}.`,
+          venuePart ? `${venuePart}.` : '',
+          entry.doi ? `https://doi.org/${entry.doi}` : '',
+        ]
+      : [
+          `${entry.title}. (${entry.year}).`,
+          venuePart ? `${venuePart}.` : '',
+          entry.doi ? `https://doi.org/${entry.doi}` : '',
+        ];
+  return apaPieces.filter((s) => s.length > 0).join(' ');
 }
 
 function wrapBiDiParagraph(

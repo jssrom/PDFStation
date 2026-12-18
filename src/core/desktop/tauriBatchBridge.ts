@@ -1,4 +1,4 @@
-import type { DesktopBatchProgress, DesktopBatchRequest } from '../types.v2';
+import type { DesktopBatchProgress, DesktopBatchRequest } from '../types.securityAndBatch';
 
 interface DiscoveredPdfFile {
   readonly path: string;

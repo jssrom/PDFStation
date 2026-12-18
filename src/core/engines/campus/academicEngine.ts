@@ -116,11 +116,25 @@ export async function executeTargetSizeCompress(
   const targetBytes = Math.max(50 * 1024, op.targetMaxBytes);
 
   if (originalBytes.byteLength <= targetBytes) {
+    let finalBytes = originalBytes;
+    let keptOriginal = true;
+    if (op.stripMetadata) {
+      const strippedDoc = await PDFDocument.load(originalBytes, { updateMetadata: false });
+      strippedDoc.setTitle('');
+      strippedDoc.setAuthor('');
+      strippedDoc.setSubject('');
+      strippedDoc.setKeywords([]);
+      strippedDoc.setCreator('');
+      strippedDoc.setProducer('');
+      strippedDoc.catalog.delete(PDFName.of('Metadata'));
+      finalBytes = await strippedDoc.save({ useObjectStreams: true });
+      keptOriginal = false;
+    }
     onProgress(100, 'already-under-target');
-    const baseReport = buildCompressionReport(originalBytes.byteLength, originalBytes.byteLength, true);
+    const baseReport = buildCompressionReport(originalBytes.byteLength, finalBytes.byteLength, keptOriginal);
     return {
-      artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: originalBytes.byteLength, buffer: toIndependentBuffer(originalBytes) }],
-      compressionReport: { ...baseReport, targetBytes, targetMet: true },
+      artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) }],
+      compressionReport: { ...baseReport, targetBytes, targetMet: finalBytes.byteLength <= targetBytes },
     };
   }
 
@@ -182,6 +196,14 @@ export async function executeAcademicCover(
   onProgress(10, 'creating-cover');
 
   // B2: Edit the existing document IN PLACE when provided so bookmarks, metadata, forms & page labels survive!
+  const combinedCoverText = [op.university, op.department, op.course, op.title, op.studentName, op.instructor].join(' ');
+  if (containsArabicScript(combinedCoverText) && (op.arabicFontBytes === undefined || op.arabicFontBytes.byteLength === 0)) {
+    throw new PdfToolboxDomainError(
+      'ARABIC_FONT_REQUIRED',
+      'Arabic text detected on the cover page, but no Arabic TTF/OTF font was provided.',
+    );
+  }
+
   const outDoc =
     op.documentId !== undefined
       ? await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false })

@@ -1,7 +1,17 @@
 import { useState, type ChangeEvent } from 'react';
 import type { FormFillOverlayItem } from '@core/types.everyday';
-import { restoreNamesToAnonymousMarksCsv } from '@core/engines/teacher/teacherExpansionEngine';
-import type { GradeMarkItem, PracticePaperKind, RubricRowInput } from '@core/types.teacher';
+import { restoreNamesToAnonymousMarksCsv } from '@core/utils/anonymousMarksCsv';
+import type {
+  AccessibleVariantKind,
+  GradeMarkItem,
+  MinistryPlanKind,
+  MinistryPlanRow,
+  PracticePaperKind,
+  QuestionDifficulty,
+  RubricRowInput,
+  SavedBankQuestion,
+} from '@core/types.teacher';
+import { loadQuestionBank, saveQuestionBank } from '@core/utils/questionBankStore';
 import { addBankComment, loadCommentBank, removeBankComment } from '@core/utils/commentBankStore';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
@@ -61,6 +71,48 @@ export interface Stage6OptionsState {
   readonly roomDirection: 'rtl' | 'ltr';
   readonly roomIncludePlan: boolean;
   readonly roomSeatsPerRow: number;
+  // Stage 6 Teacher Assessment Suite
+  readonly qbExamTitle: string;
+  readonly qbCourseCode: string;
+  readonly qbDirection: 'rtl' | 'ltr';
+  readonly qbIncludeVersionB: boolean;
+  readonly qbSelectedQuestions: readonly SavedBankQuestion[];
+  readonly gradeReportCsv: string;
+  readonly gradeReportCourse: string;
+  readonly gradeReportMaxScore: number;
+  readonly gradeReportPassPct: number;
+  readonly attendScanRoster: string;
+  readonly attendScanRowsPerPage: number;
+  readonly attendScanDirection: 'rtl' | 'ltr';
+  readonly reportCardCsv: string;
+  readonly reportCardSchool: string;
+  readonly reportCardTerm: string;
+  readonly reportCardLang: 'ar' | 'en';
+  readonly reportCardIntro: string;
+  readonly ministryPlanKind: MinistryPlanKind;
+  readonly ministryPlanLang: 'ar' | 'en';
+  readonly ministrySchool: string;
+  readonly ministryTeacher: string;
+  readonly ministrySubject: string;
+  readonly ministryGrade: string;
+  readonly ministryUnitOrWeek: string;
+  readonly ministryRows: readonly MinistryPlanRow[];
+  readonly ministryHomework: string;
+  // v5 Stage 5 Teacher Pro Suite (15-20)
+  readonly omrReadQuestionCount: number;
+  readonly omrReadChoices: 4 | 5;
+  readonly omrAnswerKeyText: string;
+  readonly modMarkerACsv: string;
+  readonly modMarkerBCsv: string;
+  readonly modTolerancePoints: number;
+  readonly modStrategy: 'average' | 'higher' | 'flag-only';
+  readonly feedbackMappingCsv: string;
+  readonly feedbackNote: string;
+  readonly feedbackHandoffConfirmed: boolean;
+  readonly verifySplitExpectedCount: number;
+  readonly verifySplitExpectedPages: number;
+  readonly verifySplitCodePrefix: string;
+  readonly accessibleVariants: readonly AccessibleVariantKind[];
 }
 
 export interface TeacherToolPanelsProps {
@@ -71,6 +123,7 @@ export interface TeacherToolPanelsProps {
   readonly onSelectArabicFont: (file: File) => void;
   readonly activeDocKey: string | null;
   readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
+  readonly loadedDocsMeta?: readonly { readonly id: string; readonly fileName: string }[];
 }
 
 export function TeacherToolPanels({
@@ -81,6 +134,7 @@ export function TeacherToolPanels({
   onSelectArabicFont,
   activeDocKey,
   loadActivePdfBuffer,
+  loadedDocsMeta = [],
 }: TeacherToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -92,6 +146,17 @@ export function TeacherToolPanels({
   const [anonKeyCsvInput, setAnonKeyCsvInput] = useState('');
   const [anonMarksCsvInput, setAnonMarksCsvInput] = useState('');
   const [restoredMarksPreview, setRestoredMarksPreview] = useState<string | null>(null);
+  // Teacher 2: Mark Beside Model Answer (optional side-by-side Model Answer PDF buffer)
+  const [modelAnswerKey, setModelAnswerKey] = useState<string | null>(null);
+  const [modelAnswerBuffer, setModelAnswerBuffer] = useState<ArrayBuffer | null>(null);
+  // Teacher 1: Persistent Question Bank state
+  const [bankQuestions, setBankQuestions] = useState<readonly SavedBankQuestion[]>(loadQuestionBank);
+  const [newQTopic, setNewQTopic] = useState('');
+  const [newQDiff, setNewQDiff] = useState<QuestionDifficulty>('medium');
+  const [newQPoints, setNewQPoints] = useState(5);
+  const [newQPrompt, setNewQPrompt] = useState('');
+  const [newQAnswer, setNewQAnswer] = useState('');
+  const [newQBlockId, setNewQBlockId] = useState('');
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
     const f = e.target.files?.[0];
@@ -199,6 +264,35 @@ export function TeacherToolPanels({
           )}
         </div>
 
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <label className="btn btn--sm">
+            <span>📘 {isAr ? 'فتح نموذج الإجابة بجانب ورقة الطالب (اختياري)' : 'Load Model Answer PDF Side-by-Side (Optional)'}</span>
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f !== undefined) {
+                  void f.arrayBuffer().then((buf) => {
+                    setModelAnswerBuffer(buf);
+                    setModelAnswerKey(`model-${f.name}-${String(Date.now())}`);
+                  });
+                }
+                e.target.value = '';
+              }}
+            />
+          </label>
+          {modelAnswerKey !== null && (
+            <button type="button" className="btn btn--sm" onClick={() => { setModelAnswerKey(null); setModelAnswerBuffer(null); }}>
+              × {isAr ? 'إغلاق نموذج الإجابة' : 'Hide Model Answer'}
+            </button>
+          )}
+        </div>
+
+        <div className={modelAnswerKey !== null ? 'bayan-split-grid' : ''}>
+          <div>
+            {modelAnswerKey !== null && <p className="field-hint" style={{ margin: '0 0 0.35rem', fontWeight: 600 }}>{isAr ? 'ورقة الطالب (انقر للتصحيح)' : 'Student Submission (tap to mark)'}</p>}
         <InteractivePageCanvas
           mode="point"
           docKey={activeDocKey}
@@ -227,6 +321,19 @@ export function TeacherToolPanels({
           <input type="checkbox" checked={stage6.gradeAddSummaryPage} onChange={(e) => { onChange('gradeAddSummaryPage', e.target.checked); }} />
           <span>{isAr ? 'إضافة صفحة ملخص تلقائية بمجموع الدرجات في النهاية' : 'Append automatic total-score summary page'}</span>
         </label>
+
+          </div>
+          {modelAnswerKey !== null && modelAnswerBuffer !== null && (
+            <div>
+              <p className="field-hint" style={{ margin: '0 0 0.35rem', fontWeight: 600 }}>{isAr ? 'نموذج الإجابة المعتمد' : 'Model Answer Key'}</p>
+              <InteractivePageCanvas
+                mode="point"
+                docKey={modelAnswerKey}
+                loadPdfBuffer={() => Promise.resolve(modelAnswerBuffer.slice(0))}
+              />
+            </div>
+          )}
+        </div>
 
         {stage6.gradeMarks.length > 0 && (
           <ul className="doc-list">
@@ -446,9 +553,9 @@ export function TeacherToolPanels({
             value={stage6.practiceKind}
             onChange={(val) => { onChange('practiceKind', val); }}
             options={[
-              { value: 'arabic-handwriting' as PracticePaperKind, label: isAr ? 'خط عربي مسطّر ومنقط' : 'Arabic Handwriting' },
-              { value: 'squared-math' as PracticePaperKind, label: isAr ? 'رياضيات مربّع (5 مم)' : 'Squared Maths (5 mm)' },
-              { value: 'millimeter-graph' as PracticePaperKind, label: isAr ? 'ورق بياني مليمتري' : 'Millimeter Graph' },
+              { value: 'arabic-handwriting', label: isAr ? 'خط عربي مسطّر ومنقط' : 'Arabic Handwriting' },
+              { value: 'squared-math', label: isAr ? 'رياضيات مربّع (5 مم)' : 'Squared Maths (5 mm)' },
+              { value: 'millimeter-graph', label: isAr ? 'ورق بياني مليمتري' : 'Millimeter Graph' },
             ]}
           />
           <SegmentedControl
@@ -494,6 +601,351 @@ export function TeacherToolPanels({
           <span>{isAr ? 'قائمة الطلاب (الاسم، الرقم — سطر لكل طالب)' : 'Student Roster (Name, ID — one per line)'}</span>
           <textarea className="text-input" rows={6} value={stage6.roomRosterCsv} onChange={(e) => { onChange('roomRosterCsv', e.target.value); }} placeholder={'Name,ID\nSalim Al-Kindi,10201\nMaryam Al-Lawati,10202'} />
         </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'omr-bubble-reader') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'عدد الأسئلة في الورقة (10–100)' : 'Questions per sheet (10–100)'}</span><input type="number" min={10} max={100} className="text-input" value={stage6.omrReadQuestionCount} onChange={(e) => { onChange('omrReadQuestionCount', Math.min(100, Math.max(10, Number(e.target.value) || 30))); }} /></label>
+          <SegmentedControl
+            label={isAr ? 'عدد الخيارات لكل سؤال' : 'Choices per question'}
+            value={stage6.omrReadChoices}
+            onChange={(val) => { onChange('omrReadChoices', val); }}
+            options={[
+              { value: 4 as const, label: 'A – D (4)' },
+              { value: 5 as const, label: 'A – E (5)' },
+            ]}
+          />
+        </div>
+        <label className="field">
+          <span>{isAr ? 'مفتاح الإجابة (اختياري — مثال: A, C, B, D أو 1:A, 2:C)' : 'Answer Key (optional — e.g. A, C, B, D or 1:A, 2:C)'}</span>
+          <textarea className="text-input" dir="ltr" rows={3} value={stage6.omrAnswerKeyText} onChange={(e) => { onChange('omrAnswerKeyText', e.target.value); }} placeholder="A, B, C, D, A, C..." />
+        </label>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'الدوائر المزدوجة أو الباهتة تُعزل تلقائياً في قائمة مراجعة المعلم قبل اعتماد الدرجات النهائية.'
+            : 'Double marks and faint marks are automatically routed to a teacher review queue before finalizing grades.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'moderate-rubric-grading') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'هامش الفرق المسموح (درجات)' : 'Allowed variance tolerance (points)'}</span><input type="number" min={0} max={50} step={0.5} className="text-input" value={stage6.modTolerancePoints} onChange={(e) => { onChange('modTolerancePoints', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+          <SegmentedControl
+            label={isAr ? 'آلية حسم الدرجة المعتمدة' : 'Agreed mark strategy'}
+            value={stage6.modStrategy}
+            onChange={(val) => { onChange('modStrategy', val); }}
+            options={[
+              { value: 'average', label: isAr ? 'متوسط المصححَين' : 'Average A & B' },
+              { value: 'higher', label: isAr ? 'الدرجة الأعلى' : 'Higher score' },
+              { value: 'flag-only', label: isAr ? 'تنبيه فقط للفروق' : 'Flag for discussion' },
+            ]}
+          />
+        </div>
+        <div className="form-grid">
+          <label className="field">
+            <span>{isAr ? 'جدول المصحح أ CSV (الكود، المعيار، الدرجة)' : 'Marker A Rubric CSV (Code,Criterion,Score)'}</span>
+            <textarea className="text-input" rows={5} value={stage6.modMarkerACsv} onChange={(e) => { onChange('modMarkerACsv', e.target.value); }} placeholder={'Code,Criterion,Score\nANON-001,Analysis,18\nANON-001,Clarity,9'} />
+          </label>
+          <label className="field">
+            <span>{isAr ? 'جدول المصحح ب CSV (الكود، المعيار، الدرجة)' : 'Marker B Rubric CSV (Code,Criterion,Score)'}</span>
+            <textarea className="text-input" rows={5} value={stage6.modMarkerBCsv} onChange={(e) => { onChange('modMarkerBCsv', e.target.value); }} placeholder={'Code,Criterion,Score\nANON-001,Analysis,14\nANON-001,Clarity,9'} />
+          </label>
+        </div>
+      </div>
+    );
+  }
+
+  if (activeTool === 'private-feedback-return') {
+    const codeMap = new Map<string, string>();
+    stage6.feedbackMappingCsv.replace(/\r\n/g, '\n').split('\n').forEach((line, idx) => {
+      const parts = line.split(/[,;\t]/).map((p) => p.replace(/^"|"$/g, '').trim());
+      const c = parts[0] ?? '';
+      const r = parts[1] ?? '';
+      if (idx === 0 && /^code$/i.test(c)) return;
+      if (c.length > 0 && r.length > 0) codeMap.set(c.toUpperCase(), r);
+    });
+    return (
+      <div className="tool-panel">
+        <label className="field">
+          <span>{isAr ? 'جدول مطابقة الأكواد المحلي CSV (الكود، اسم الطالب)' : 'Local Anonymous Mapping CSV (Code,Student Name)'}</span>
+          <textarea className="text-input" rows={4} value={stage6.feedbackMappingCsv} onChange={(e) => { onChange('feedbackMappingCsv', e.target.value); }} placeholder={'Code,Original File\nANON-001,Noor Al-Balushi\nANON-002,Ahmed Al-Harthi'} />
+        </label>
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'رسالة التغذية الراجعة المرفقة' : 'Instructor cover note'}</span><input type="text" className="text-input" value={stage6.feedbackNote} onChange={(e) => { onChange('feedbackNote', e.target.value); }} placeholder={isAr ? 'مرفق ورقتك المصححة مع الدرجات والملاحظات.' : 'Attached is your graded paper with instructor comments.'} /></label>
+          <label className="field"><span>{isAr ? 'خط عربي للأسماء العربية (اختياري)' : 'Arabic font (optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        {loadedDocsMeta.length > 0 && (
+          <div className="cost-preview-banner" role="region" aria-label={isAr ? 'مراجعة المستلمين قبل التسليم' : 'Verify recipients before handoff'}>
+            <strong>🛡 {isAr ? 'تأكيد مطابقة المستلمين قبل التصدير:' : 'Verify recipient + paper match before handoff:'}</strong>
+            <ul className="doc-list" style={{ marginBlockStart: '0.4rem' }}>
+              {loadedDocsMeta.map((d) => {
+                const code = d.fileName.replace(/\.pdf$/i, '').trim().toUpperCase();
+                const matchedName = codeMap.get(code);
+                return (
+                  <li key={d.id} className="doc-item">
+                    <span><strong><bdi>{d.fileName}</bdi></strong> → {matchedName !== undefined ? <strong className="text-safe">{matchedName}</strong> : <span className="text-warn">{isAr ? 'غير مطابق في الجدول' : 'Unmatched in CSV'}</span>}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <label className="checkbox-label" style={{ marginBlockStart: '0.45rem' }}>
+              <input type="checkbox" checked={stage6.feedbackHandoffConfirmed} onChange={(e) => { onChange('feedbackHandoffConfirmed', e.target.checked); }} />
+              <span>{isAr ? 'أؤكد مراجعة أسماء المستلمين ومطابقتها للأوراق المصححة قبل التصدير' : 'I verified every recipient name matches its graded paper before handoff'}</span>
+            </label>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTool === 'verify-scanned-split') {
+    return (
+      <div className="tool-panel form-grid">
+        <label className="field"><span>{isAr ? 'عدد الطلاب الحاضرين المتوقع' : 'Expected submissions (from attendance)'}</span><input type="number" min={1} max={500} className="text-input" value={stage6.verifySplitExpectedCount} onChange={(e) => { onChange('verifySplitExpectedCount', Math.max(1, Number(e.target.value) || 1)); }} /></label>
+        <label className="field"><span>{isAr ? 'عدد الصفحات المتوقع لكل ورقة اختبار' : 'Expected pages per student paper'}</span><input type="number" min={1} max={50} className="text-input" value={stage6.verifySplitExpectedPages} onChange={(e) => { onChange('verifySplitExpectedPages', Math.max(1, Number(e.target.value) || 2)); }} /></label>
+        <label className="field"><span>{isAr ? 'بادئة كود الغلاف (اختياري للتحقق)' : 'Expected cover code prefix (optional)'}</span><input type="text" dir="ltr" className="text-input" value={stage6.verifySplitCodePrefix} onChange={(e) => { onChange('verifySplitCodePrefix', e.target.value); }} placeholder="ANON-" /></label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'accessible-exam-variants') {
+    const toggleVar = (v: AccessibleVariantKind): void => {
+      const has = stage6.accessibleVariants.includes(v);
+      const next = has ? stage6.accessibleVariants.filter((x) => x !== v) : [...stage6.accessibleVariants, v];
+      onChange('accessibleVariants', next);
+    };
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'عنوان الاختبار' : 'Exam title'}</span><input type="text" className="text-input" value={stage6.qbExamTitle} onChange={(e) => { onChange('qbExamTitle', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'رمز المقرر' : 'Course code'}</span><input type="text" dir="ltr" className="text-input" value={stage6.qbCourseCode} onChange={(e) => { onChange('qbCourseCode', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'خط عربي للأسئلة العربية (اختياري)' : 'Arabic font (optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <fieldset className="permissions-fieldset">
+          <legend>{isAr ? 'النسخ الميسّرة المطلوبة (بنفس أرقام الأسئلة Q1, Q2...)' : 'Accessible variants (aligned Q1, Q2... IDs across all versions)'}</legend>
+          <label className="checkbox-label"><input type="checkbox" checked={stage6.accessibleVariants.includes('large-type')} onChange={() => { toggleVar('large-type'); }} /><span>{isAr ? 'خط كبير (17pt Large Print)' : 'Large Print (17 pt)'}</span></label>
+          <label className="checkbox-label"><input type="checkbox" checked={stage6.accessibleVariants.includes('extra-spacing')} onChange={() => { toggleVar('extra-spacing'); }} /><span>{isAr ? 'تباعد أسطر واسع (2.15× Extra Spacing)' : 'Extra Line Spacing (2.15×)'}</span></label>
+          <label className="checkbox-label"><input type="checkbox" checked={stage6.accessibleVariants.includes('high-contrast')} onChange={() => { toggleVar('high-contrast'); }} /><span>{isAr ? 'تباين عالٍ (خلفية دافئة مريحة + حبر أسود صريح)' : 'High Contrast (soft cream + crisp black ink)'}</span></label>
+        </fieldset>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? `تُستخدم الأسئلة المختارة حالياً من بنك الأسئلة (${String(stage6.qbSelectedQuestions.length)} سؤال) مع توحيد أرقام الأسئلة لتسهيل التصحيح.`
+            : `Uses your ${String(stage6.qbSelectedQuestions.length)} selected Question Bank item(s), keeping Q1, Q2… IDs aligned with the standard exam.`}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'question-bank-exam') {
+    const selectedIds = new Set(stage6.qbSelectedQuestions.map((q) => q.id));
+    const toggleQ = (q: SavedBankQuestion): void => {
+      if (selectedIds.has(q.id)) onChange('qbSelectedQuestions', stage6.qbSelectedQuestions.filter((item) => item.id !== q.id));
+      else onChange('qbSelectedQuestions', [...stage6.qbSelectedQuestions, q]);
+    };
+    const addQuestionToBank = (): void => {
+      if (newQPrompt.trim().length === 0) return;
+      const item: SavedBankQuestion = {
+        id: `qb-${String(Date.now())}`,
+        topic: newQTopic.trim() || 'General',
+        difficulty: newQDiff,
+        points: Math.max(1, newQPoints),
+        promptText: newQPrompt.trim(),
+        answerKey: newQAnswer.trim() || '—',
+        ...(newQBlockId.trim().length > 0 ? { blockGroupId: newQBlockId.trim() } : {}),
+      };
+      const updated = [item, ...bankQuestions];
+      setBankQuestions(updated);
+      saveQuestionBank(updated);
+      onChange('qbSelectedQuestions', [...stage6.qbSelectedQuestions, item]);
+      setNewQPrompt('');
+      setNewQAnswer('');
+    };
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'عنوان الاختبار' : 'Exam title'}</span><input type="text" className="text-input" value={stage6.qbExamTitle} onChange={(e) => { onChange('qbExamTitle', e.target.value); }} placeholder="Midterm Exam" /></label>
+          <label className="field"><span>{isAr ? 'رمز المقرر' : 'Course code'}</span><input type="text" dir="ltr" className="text-input" value={stage6.qbCourseCode} onChange={(e) => { onChange('qbCourseCode', e.target.value); }} placeholder="PHYS 101" /></label>
+          <SegmentedControl
+            label={isAr ? 'اتجاه الاختبار' : 'Exam direction'}
+            value={stage6.qbDirection}
+            onChange={(val) => { onChange('qbDirection', val); }}
+            options={[
+              { value: 'ltr' as const, label: 'English (LTR)' },
+              { value: 'rtl' as const, label: 'العربية (RTL)' },
+            ]}
+          />
+          <label className="field"><span>{isAr ? 'خط عربي للأسئلة العربية (اختياري)' : 'Arabic font (optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={stage6.qbIncludeVersionB} onChange={(e) => { onChange('qbIncludeVersionB', e.target.checked); }} />
+          <span>{isAr ? 'توليد نسخة B بترتيب أسئلة مخلوط فعلياً + خريطة الإجابة A/B (ZIP)' : 'Generate Version B with truly shuffled question order + Answer Key Map (ZIP)'}</span>
+        </label>
+
+        <details>
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>+ {isAr ? 'إضافة سؤال جديد إلى بنك الأسئلة المحلي' : 'Add a new tagged question to your local Question Bank'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'الموضوع' : 'Topic'}</span><input type="text" className="text-input" value={newQTopic} onChange={(e) => { setNewQTopic(e.target.value); }} placeholder="Thermodynamics" /></label>
+              <label className="field"><span>{isAr ? 'الصعوبة' : 'Difficulty'}</span><select className="select-input" value={newQDiff} onChange={(e) => { setNewQDiff(e.target.value as QuestionDifficulty); }}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>
+              <label className="field"><span>{isAr ? 'الدرجات' : 'Points'}</span><input type="number" min={1} max={100} className="text-input" value={newQPoints} onChange={(e) => { setNewQPoints(Math.max(1, Number(e.target.value) || 5)); }} /></label>
+              <label className="field"><span>{isAr ? 'رمز كتلة مقفلة (اختياري للنص+أسئلته)' : 'Locked block ID (keeps passage + follow-ups together)'}</span><input type="text" className="text-input" value={newQBlockId} onChange={(e) => { setNewQBlockId(e.target.value); }} placeholder="Block-A" /></label>
+            </div>
+            <label className="field"><span>{isAr ? 'نص السؤال' : 'Question prompt'}</span><textarea className="text-input" rows={2} value={newQPrompt} onChange={(e) => { setNewQPrompt(e.target.value); }} /></label>
+            <label className="field"><span>{isAr ? 'الإجابة النموذجية' : 'Model answer key'}</span><input type="text" className="text-input" value={newQAnswer} onChange={(e) => { setNewQAnswer(e.target.value); }} /></label>
+            <button type="button" className="btn btn--sm btn--primary" disabled={newQPrompt.trim().length === 0} onClick={addQuestionToBank}>💾 {isAr ? 'حفظ في بنك الأسئلة وإضافته للاختبار' : 'Save to Bank & Add to Exam'}</button>
+          </div>
+        </details>
+
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <span className="meta-chip">{isAr ? `الأسئلة المختارة: ${String(stage6.qbSelectedQuestions.length)} / ${String(bankQuestions.length)}` : `Selected questions: ${String(stage6.qbSelectedQuestions.length)} / ${String(bankQuestions.length)}`}</span>
+          <button type="button" className="btn btn--sm" onClick={() => { onChange('qbSelectedQuestions', bankQuestions); }}>{isAr ? 'تحديد كل البنك' : 'Select all'}</button>
+          <button type="button" className="btn btn--sm" onClick={() => { onChange('qbSelectedQuestions', []); }}>{isAr ? 'إلغاء التحديد' : 'Clear'}</button>
+        </div>
+        <ul className="doc-list">
+          {bankQuestions.map((q) => (
+            <li key={q.id} className="doc-item">
+              <label className="checkbox-label" style={{ flex: 1 }}>
+                <input type="checkbox" checked={selectedIds.has(q.id)} onChange={() => { toggleQ(q); }} />
+                <span><strong>[{q.topic} · {q.difficulty} · {String(q.points)} pts{q.blockGroupId !== undefined ? ` · 🔒 ${q.blockGroupId}` : ''}]</strong> {q.promptText}</span>
+              </label>
+              <button type="button" className="icon-btn" aria-label="Delete question" onClick={() => {
+                const updated = bankQuestions.filter((item) => item.id !== q.id);
+                setBankQuestions(updated);
+                saveQuestionBank(updated);
+                onChange('qbSelectedQuestions', stage6.qbSelectedQuestions.filter((item) => item.id !== q.id));
+              }}>×</button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  if (activeTool === 'grade-report-pdf') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'اسم المقرر والقسم' : 'Course & department title'}</span><input type="text" className="text-input" value={stage6.gradeReportCourse} onChange={(e) => { onChange('gradeReportCourse', e.target.value); }} placeholder="CS 201 — Midterm Report" /></label>
+          <label className="field"><span>{isAr ? 'الدرجة العظمى' : 'Maximum score'}</span><input type="number" min={1} max={1000} className="text-input" value={stage6.gradeReportMaxScore} onChange={(e) => { onChange('gradeReportMaxScore', Math.max(1, Number(e.target.value) || 100)); }} /></label>
+          <label className="field"><span>{isAr ? 'نسبة النجاح (%)' : 'Pass threshold (%)'}</span><input type="number" min={10} max={100} className="text-input" value={stage6.gradeReportPassPct} onChange={(e) => { onChange('gradeReportPassPct', Math.min(100, Math.max(10, Number(e.target.value) || 60))); }} /></label>
+        </div>
+        <label className="field">
+          <span>{isAr ? 'بيانات الدرجات CSV (الاسم، الرقم، الدرجة)' : 'Marks CSV (Name,ID,Score)'}</span>
+          <textarea className="text-input" rows={6} value={stage6.gradeReportCsv} onChange={(e) => { onChange('gradeReportCsv', e.target.value); }} placeholder={'Name,ID,Score\nAhmed,104201,92\nFatima,104202,84\nSalim,104203,55'} />
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'attendance-from-scan') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'اتجاه كشف التوقيع' : 'Sign-in sheet direction'}
+            value={stage6.attendScanDirection}
+            onChange={(val) => { onChange('attendScanDirection', val); }}
+            options={[
+              { value: 'ltr' as const, label: 'English (Right signature col)' },
+              { value: 'rtl' as const, label: 'العربية (عمود التوقيع يساراً)' },
+            ]}
+          />
+          <label className="field"><span>{isAr ? 'عدد الصفوف في كل صفحة' : 'Student rows per page'}</span><input type="number" min={5} max={40} className="text-input" value={stage6.attendScanRowsPerPage} onChange={(e) => { onChange('attendScanRowsPerPage', Math.min(40, Math.max(5, Number(e.target.value) || 24))); }} /></label>
+        </div>
+        <label className="field">
+          <span>{isAr ? 'قائمة الطلاب المطابقة لترتيب الكشف (الاسم، الرقم)' : 'Class roster matching sheet order (Name,ID)'}</span>
+          <textarea className="text-input" rows={5} value={stage6.attendScanRoster} onChange={(e) => { onChange('attendScanRoster', e.target.value); }} placeholder={'Name,ID\nAhmed,104201\nFatima,104202'} />
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'report-card-merge') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'اسم المدرسة / الكلية' : 'School / institution name'}</span><input type="text" className="text-input" value={stage6.reportCardSchool} onChange={(e) => { onChange('reportCardSchool', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'الفصل الدراسي' : 'Academic term'}</span><input type="text" className="text-input" value={stage6.reportCardTerm} onChange={(e) => { onChange('reportCardTerm', e.target.value); }} placeholder="Term 1 — 2026" /></label>
+          <SegmentedControl
+            label={isAr ? 'لغة التقرير' : 'Report language'}
+            value={stage6.reportCardLang}
+            onChange={(val) => { onChange('reportCardLang', val); }}
+            options={[
+              { value: 'ar' as const, label: 'العربية (RTL)' },
+              { value: 'en' as const, label: 'English (LTR)' },
+            ]}
+          />
+          <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic font (.ttf / .otf)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <label className="field"><span>{isAr ? 'نص المقدمة (اختياري)' : 'Intro message (optional)'}</span><input type="text" className="text-input" value={stage6.reportCardIntro} onChange={(e) => { onChange('reportCardIntro', e.target.value); }} /></label>
+        <label className="field">
+          <span>{isAr ? 'بيانات الطلاب CSV (الاسم، الرقم، الدرجة، الملاحظة)' : 'Students CSV (Name,ID,Mark,Comment)'}</span>
+          <textarea className="text-input" rows={6} value={stage6.reportCardCsv} onChange={(e) => { onChange('reportCardCsv', e.target.value); }} placeholder={'Name,ID,Mark,Comment\nAhmed,101,94% (A),Excellent participation\nFatima,102,86% (B+),Strong analytical skills'} />
+        </label>
+      </div>
+    );
+  }
+
+  if (activeTool === 'ministry-plan-template') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <SegmentedControl
+            label={isAr ? 'نوع النموذج التربوي' : 'Ministry form type'}
+            value={stage6.ministryPlanKind}
+            onChange={(val) => { onChange('ministryPlanKind', val); }}
+            options={[
+              { value: 'weekly-plan', label: isAr ? 'خطة أسبوعية' : 'Weekly plan' },
+              { value: 'lesson-plan', label: isAr ? 'تحضير درس يومي' : 'Daily lesson plan' },
+            ]}
+          />
+          <SegmentedControl
+            label={isAr ? 'اللغة' : 'Language'}
+            value={stage6.ministryPlanLang}
+            onChange={(val) => { onChange('ministryPlanLang', val); }}
+            options={[
+              { value: 'ar' as const, label: 'العربية (RTL)' },
+              { value: 'en' as const, label: 'English (LTR)' },
+            ]}
+          />
+        </div>
+        <div className="form-grid">
+          <label className="field"><span>{isAr ? 'المدرسة' : 'School'}</span><input type="text" className="text-input" value={stage6.ministrySchool} onChange={(e) => { onChange('ministrySchool', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'اسم المعلم' : 'Teacher name'}</span><input type="text" className="text-input" value={stage6.ministryTeacher} onChange={(e) => { onChange('ministryTeacher', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'المادة' : 'Subject'}</span><input type="text" className="text-input" value={stage6.ministrySubject} onChange={(e) => { onChange('ministrySubject', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'الصف' : 'Grade'}</span><input type="text" className="text-input" value={stage6.ministryGrade} onChange={(e) => { onChange('ministryGrade', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'الوحدة / الأسبوع' : 'Unit / week'}</span><input type="text" className="text-input" value={stage6.ministryUnitOrWeek} onChange={(e) => { onChange('ministryUnitOrWeek', e.target.value); }} /></label>
+          <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic font (.ttf / .otf)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          <button type="button" className="btn btn--sm" onClick={() => {
+            onChange('ministryRows', [
+              ...stage6.ministryRows,
+              { id: `mp-${String(Date.now())}`, dayOrPhase: isAr ? 'حصة جديدة' : 'New row', topic: '', objectives: '', activities: '', assessment: '' },
+            ]);
+          }}>+ {isAr ? 'إضافة صف للجدول' : 'Add table row'}</button>
+        </div>
+        <ul className="doc-list">
+          {stage6.ministryRows.map((row, idx) => (
+            <li key={row.id} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
+              <input type="text" className="text-input" style={{ inlineSize: '110px' }} value={row.dayOrPhase} placeholder={isAr ? 'اليوم/المرحلة' : 'Day/Phase'} onChange={(e) => { onChange('ministryRows', stage6.ministryRows.map((r, i) => (i === idx ? { ...r, dayOrPhase: e.target.value } : r))); }} />
+              <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={row.topic} placeholder={isAr ? 'الموضوع' : 'Topic'} onChange={(e) => { onChange('ministryRows', stage6.ministryRows.map((r, i) => (i === idx ? { ...r, topic: e.target.value } : r))); }} />
+              <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '140px' }} value={row.objectives} placeholder={isAr ? 'الأهداف' : 'Objectives'} onChange={(e) => { onChange('ministryRows', stage6.ministryRows.map((r, i) => (i === idx ? { ...r, objectives: e.target.value } : r))); }} />
+              <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '140px' }} value={row.activities} placeholder={isAr ? 'الأنشطة' : 'Activities'} onChange={(e) => { onChange('ministryRows', stage6.ministryRows.map((r, i) => (i === idx ? { ...r, activities: e.target.value } : r))); }} />
+              <input type="text" className="text-input" style={{ inlineSize: '120px' }} value={row.assessment} placeholder={isAr ? 'التقويم' : 'Assessment'} onChange={(e) => { onChange('ministryRows', stage6.ministryRows.map((r, i) => (i === idx ? { ...r, assessment: e.target.value } : r))); }} />
+              <button type="button" className="icon-btn" onClick={() => { onChange('ministryRows', stage6.ministryRows.filter((_, i) => i !== idx)); }}>×</button>
+            </li>
+          ))}
+        </ul>
+        <label className="field"><span>{isAr ? 'الواجب المنزلي / ملاحظات إضافية' : 'Homework / notes'}</span><input type="text" className="text-input" value={stage6.ministryHomework} onChange={(e) => { onChange('ministryHomework', e.target.value); }} /></label>
       </div>
     );
   }

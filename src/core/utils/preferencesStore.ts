@@ -4,6 +4,9 @@ import { TOOL_MICRO_GUIDES } from './toolMicroGuides';
 const PREFS_KEY = 'pdftoolbox.user.prefs.v1';
 
 export type PreferredDigitStyle = 'western' | 'arabic-indic';
+export type SidebarDensity = 'comfortable' | 'compact';
+export type OnboardedRole = '' | 'everyday' | 'student' | 'teacher';
+export type DocumentDirectionPref = 'auto' | 'rtl' | 'ltr';
 
 export interface UserPreferences {
   readonly uiMode: 'simple' | 'advanced';
@@ -12,17 +15,25 @@ export interface UserPreferences {
   readonly enableSessionBackup: boolean;
   readonly defaultDigits: PreferredDigitStyle;
   readonly dismissedWhatsNewVersion: string;
+  readonly sidebarDensity: SidebarDensity;
+  readonly onboardedRole: OnboardedRole;
+  readonly easyMode: boolean;
+  readonly documentDirection: DocumentDirectionPref;
 }
 
-export const CURRENT_WHATS_NEW_VERSION = '3.0.0';
+export const CURRENT_WHATS_NEW_VERSION = '5.0.0';
 
 export const DEFAULT_PREFS: UserPreferences = {
   uiMode: 'simple',
-  pinnedTools: ['compress', 'merge', 'id-card-merge', 'sign-handwritten'],
+  pinnedTools: [],
   recentTools: [],
   enableSessionBackup: false,
   defaultDigits: 'western',
   dismissedWhatsNewVersion: '',
+  sidebarDensity: 'comfortable',
+  onboardedRole: '',
+  easyMode: false,
+  documentDirection: 'auto',
 };
 
 function isValidTool(value: unknown): value is ActiveWorkspaceTool {
@@ -52,6 +63,18 @@ export function loadUserPreferences(): UserPreferences {
       defaultDigits: obj['defaultDigits'] === 'arabic-indic' ? 'arabic-indic' : 'western',
       dismissedWhatsNewVersion:
         typeof obj['dismissedWhatsNewVersion'] === 'string' ? obj['dismissedWhatsNewVersion'] : '',
+      sidebarDensity: obj['sidebarDensity'] === 'compact' ? 'compact' : 'comfortable',
+      onboardedRole:
+        obj['onboardedRole'] === 'everyday' ||
+        obj['onboardedRole'] === 'student' ||
+        obj['onboardedRole'] === 'teacher'
+          ? obj['onboardedRole']
+          : '',
+      easyMode: obj['easyMode'] === true,
+      documentDirection:
+        obj['documentDirection'] === 'rtl' || obj['documentDirection'] === 'ltr'
+          ? obj['documentDirection']
+          : 'auto',
     };
   } catch {
     return DEFAULT_PREFS;
@@ -81,4 +104,59 @@ export function togglePinnedTool(
     return prev.filter((t) => t !== tool);
   }
   return [tool, ...prev].slice(0, 6);
+}
+
+export type ThemePreference = 'dark' | 'light' | 'system';
+export type AccentPresetId = 'ocean' | 'emerald' | 'indigo' | 'terracotta';
+
+export interface AccentPresetSpec {
+  readonly id: AccentPresetId;
+  readonly labelEn: string;
+  readonly labelAr: string;
+  readonly darkPrimary: string;
+  readonly darkStrong: string;
+  readonly lightPrimary: string;
+  readonly lightStrong: string;
+}
+
+export const ACCENT_PRESETS: readonly AccentPresetSpec[] = [
+  { id: 'ocean', labelEn: 'Ocean Blue', labelAr: 'أزرق محيطي', darkPrimary: '#38bdf8', darkStrong: '#0369a1', lightPrimary: '#0369a1', lightStrong: '#0369a1' },
+  { id: 'emerald', labelEn: 'Emerald Teal', labelAr: 'زمردي هادئ', darkPrimary: '#34d399', darkStrong: '#047857', lightPrimary: '#047857', lightStrong: '#047857' },
+  { id: 'indigo', labelEn: 'Royal Indigo', labelAr: 'نيلي ملكي', darkPrimary: '#a5b4fc', darkStrong: '#4338ca', lightPrimary: '#4338ca', lightStrong: '#4338ca' },
+  { id: 'terracotta', labelEn: 'Warm Terracotta', labelAr: 'عقيقي دافئ', darkPrimary: '#fdba74', darkStrong: '#b45309', lightPrimary: '#9a3412', lightStrong: '#9a3412' },
+];
+
+const THEME_MODE_KEY = 'pdftoolbox.theme.mode.v1';
+const ACCENT_PRESET_KEY = 'pdftoolbox.accent.preset.v1';
+
+export function loadThemePreference(): ThemePreference {
+  try {
+    const raw = window.localStorage.getItem(THEME_MODE_KEY);
+    if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
+  } catch { /* ignore */ }
+  return 'dark';
+}
+
+export function saveThemePreference(mode: ThemePreference): void {
+  try { window.localStorage.setItem(THEME_MODE_KEY, mode); } catch { /* ignore */ }
+}
+
+export function loadAccentPreset(): AccentPresetId {
+  try {
+    const raw = window.localStorage.getItem(ACCENT_PRESET_KEY);
+    if (raw === 'ocean' || raw === 'emerald' || raw === 'indigo' || raw === 'terracotta') return raw;
+  } catch { /* ignore */ }
+  return 'ocean';
+}
+
+export function saveAccentPreset(id: AccentPresetId): void {
+  try { window.localStorage.setItem(ACCENT_PRESET_KEY, id); } catch { /* ignore */ }
+}
+
+export function resolveEffectiveTheme(pref: ThemePreference): 'dark' | 'light' {
+  if (pref === 'dark' || pref === 'light') return pref;
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return 'dark';
 }

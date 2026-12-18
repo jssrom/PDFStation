@@ -4,6 +4,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRe
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, PreflightIssue, PreflightReport, VisualDiffPageSummary, VisualDiffReport } from '../../types.campus';
+import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
@@ -105,6 +106,124 @@ function alignDraftPages(fpsA: readonly Uint8Array[], fpsB: readonly Uint8Array[
   return aligned;
 }
 
+
+function tokenizePageText(raw: string): ReadonlySet<string> {
+  const words = raw
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  return new Set(words);
+}
+
+export function computeTextJaccardSimilarity(textA: string, textB: string): number {
+  const a = tokenizePageText(textA);
+  const b = tokenizePageText(textB);
+  if (a.size === 0 && b.size === 0) return 1;
+  if (a.size === 0 || b.size === 0) return 0;
+  let inter = 0;
+  for (const tok of a) {
+    if (b.has(tok)) inter += 1;
+  }
+  const union = a.size + b.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+
+/**
+ * Critical 6: Aligns pages across two drafts using extracted text similarity first
+ * (threshold >= 0.65) so inserting or deleting a page cleanly aligns all shifted unchanged pages,
+ * falling back to pixel fingerprints for scanned/image-only pages.
+ */
+export function alignDraftPagesWithText(
+  textsA: readonly string[],
+  textsB: readonly string[],
+  fpsA: readonly Uint8Array[],
+  fpsB: readonly Uint8Array[],
+): readonly (
+  | { readonly kind: 'pair'; readonly idxA: number; readonly idxB: number }
+  | { readonly kind: 'removed'; readonly idxA: number }
+  | { readonly kind: 'added'; readonly idxB: number }
+)[] {
+  const m = fpsA.length;
+  const n = fpsB.length;
+  const pagesMatch = (i: number, j: number): boolean => {
+    const tA = (textsA[i] ?? '').trim();
+    const tB = (textsB[j] ?? '').trim();
+    if (tA.length >= 12 || tB.length >= 12) {
+      return computeTextJaccardSimilarity(tA, tB) >= 0.65;
+    }
+    const fA = fpsA[i];
+    const fB = fpsB[j];
+    if (fA === undefined || fB === undefined || fA.length !== fB.length) return false;
+    let diff = 0;
+    for (let k = 0; k < fA.length; k += 1) diff += Math.abs((fA[k] ?? 0) - (fB[k] ?? 0));
+    return diff / Math.max(1, fA.length) < 10;
+  };
+
+  // Classic LCS DP table
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i -= 1) {
+    for (let j = n - 1; j >= 0; j -= 1) {
+      const row = dp[i];
+      const nextRow = dp[i + 1];
+      if (row === undefined || nextRow === undefined) continue;
+      if (pagesMatch(i, j)) {
+        row[j] = 1 + (nextRow[j + 1] ?? 0);
+      } else {
+        row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
+      }
+    }
+  }
+
+  const out: (
+    | { readonly kind: 'pair'; readonly idxA: number; readonly idxB: number }
+    | { readonly kind: 'removed'; readonly idxA: number }
+    | { readonly kind: 'added'; readonly idxB: number }
+  )[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (pagesMatch(i, j)) {
+      out.push({ kind: 'pair', idxA: i, idxB: j });
+      i += 1;
+      j += 1;
+    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
+      out.push({ kind: 'removed', idxA: i });
+      i += 1;
+    } else {
+      out.push({ kind: 'added', idxB: j });
+      j += 1;
+    }
+  }
+  while (i < m) { out.push({ kind: 'removed', idxA: i }); i += 1; }
+  while (j < n) { out.push({ kind: 'added', idxB: j }); j += 1; }
+  return out;
+}
+
+async function extractDraftPageTexts(bytes: Uint8Array, pageCount: number): Promise<readonly string[]> {
+  try {
+    const doc = await openLocalPdfJsDocument(bytes);
+    const out: string[] = [];
+    try {
+      for (let i = 0; i < pageCount; i += 1) {
+        if (i + 1 > doc.numPages) { out.push(''); continue; }
+        const p = await doc.getPage(i + 1);
+        try {
+          const tc = await p.getTextContent();
+          out.push(tc.items.map((it) => it.str ?? '').join(' '));
+        } finally {
+          p.cleanup();
+        }
+      }
+    } finally {
+      await doc.destroy();
+    }
+    return out;
+  } catch {
+    return Array.from({ length: pageCount }, () => '');
+  }
+}
+
 export async function executeVisualDiff(
   op: Extract<CampusToolOperation, { readonly tool: 'visual-diff' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
@@ -114,6 +233,7 @@ export async function executeVisualDiff(
   const sessionA = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentAId));
   const sessionB = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentBId));
   const outDoc = await PDFDocument.create();
+  const legendFont = await outDoc.embedFont(StandardFonts.Helvetica);
   const pageSummaries: VisualDiffPageSummary[] = [];
 
   try {
@@ -128,7 +248,9 @@ export async function executeVisualDiff(
       fpsB.push(computePageFingerprint(p.rgba, p.width, p.height));
     }
 
-    const plan = alignDraftPages(fpsA, fpsB);
+    const textsA = await extractDraftPageTexts(getBytes(sourceBuffers, op.documentAId), sessionA.numPages);
+    const textsB = await extractDraftPageTexts(getBytes(sourceBuffers, op.documentBId), sessionB.numPages);
+    const plan = alignDraftPagesWithText(textsA, textsB, fpsA, fpsB);
 
     for (let stepIdx = 0; stepIdx < plan.length; stepIdx += 1) {
       const item = plan[stepIdx];
@@ -143,13 +265,15 @@ export async function executeVisualDiff(
         const tinted = new Uint8ClampedArray(solo.rgba);
         for (let p = 0; p < tinted.length; p += 4) {
           if (isAdded) {
-            tinted[p] = Math.round((tinted[p] ?? 255) * 0.8);
-            tinted[p + 1] = Math.min(255, Math.round((tinted[p + 1] ?? 255) * 0.85 + 38));
-            tinted[p + 2] = Math.round((tinted[p + 2] ?? 255) * 0.82);
+            // Colour-blind-safe Blue tint for added pages
+            tinted[p] = Math.round((tinted[p] ?? 255) * 0.78);
+            tinted[p + 1] = Math.round((tinted[p + 1] ?? 255) * 0.88);
+            tinted[p + 2] = Math.min(255, Math.round((tinted[p + 2] ?? 255) * 0.88 + 38));
           } else {
-            tinted[p] = Math.min(255, Math.round((tinted[p] ?? 255) * 0.85 + 38));
-            tinted[p + 1] = Math.round((tinted[p + 1] ?? 255) * 0.78);
-            tinted[p + 2] = Math.round((tinted[p + 2] ?? 255) * 0.78);
+            // Colour-blind-safe Orange tint for removed pages
+            tinted[p] = Math.min(255, Math.round((tinted[p] ?? 255) * 0.88 + 36));
+            tinted[p + 1] = Math.round((tinted[p + 1] ?? 255) * 0.84 + 14);
+            tinted[p + 2] = Math.round((tinted[p + 2] ?? 255) * 0.68);
           }
         }
         const jpgBytes = await encodeRgbaBuffer(tinted, solo.width, solo.height, 'image/jpeg', 0.84);
@@ -185,7 +309,15 @@ export async function executeVisualDiff(
           const delta = Math.abs(rAv - rBv) + Math.abs(gAv - gBv) + Math.abs(bAv - bBv);
           if (delta > 36) {
             changedPixels += 1;
-            out[dstIdx] = 230; out[dstIdx + 1] = 35; out[dstIdx + 2] = 65; out[dstIdx + 3] = 255;
+            const lumA = 0.299 * rAv + 0.587 * gAv + 0.114 * bAv;
+            const lumB = 0.299 * rBv + 0.587 * gBv + 0.114 * bBv;
+            if (lumB < lumA) {
+              // Added in Draft B -> Colour-blind-safe Blue (#0072B2)
+              out[dstIdx] = 0; out[dstIdx + 1] = 114; out[dstIdx + 2] = 178; out[dstIdx + 3] = 255;
+            } else {
+              // Removed from Draft A -> Colour-blind-safe Orange (#D55E00)
+              out[dstIdx] = 213; out[dstIdx + 1] = 94; out[dstIdx + 2] = 0; out[dstIdx + 3] = 255;
+            }
           } else {
             const faded = Math.min(255, Math.round((0.299 * rBv + 0.587 * gBv + 0.114 * bBv) * 0.55 + 115));
             out[dstIdx] = faded; out[dstIdx + 1] = faded; out[dstIdx + 2] = faded; out[dstIdx + 3] = 255;
@@ -203,6 +335,14 @@ export async function executeVisualDiff(
       const emb = await outDoc.embedJpg(jpgBytes);
       const outPage = outDoc.addPage([outW, outH]);
       outPage.drawImage(emb, { x: 0, y: 0, width: outW, height: outH });
+      // Colour 20: On-page colour-blind-safe legend
+      outPage.drawRectangle({ x: 10, y: 8, width: Math.min(outW - 20, 320), height: 18, color: rgb(0.98, 0.99, 1), borderColor: rgb(0.75, 0.8, 0.86), borderWidth: 0.6, opacity: 0.92 });
+      outPage.drawRectangle({ x: 16, y: 13, width: 8, height: 8, color: rgb(0, 114 / 255, 178 / 255) });
+      outPage.drawText('Added (Blue)', { x: 28, y: 13, size: 8, font: legendFont, color: rgb(0.1, 0.15, 0.24) });
+      outPage.drawRectangle({ x: 96, y: 13, width: 8, height: 8, color: rgb(213 / 255, 94 / 255, 0) });
+      outPage.drawText('Removed (Orange)', { x: 108, y: 13, size: 8, font: legendFont, color: rgb(0.1, 0.15, 0.24) });
+      outPage.drawRectangle({ x: 196, y: 13, width: 8, height: 8, color: rgb(0.65, 0.65, 0.65) });
+      outPage.drawText('Unchanged (Grey)', { x: 208, y: 13, size: 8, font: legendFont, color: rgb(0.1, 0.15, 0.24) });
       onProgress(15 + Math.round(((stepIdx + 1) / Math.max(1, plan.length)) * 80), 'comparing-pages');
     }
   } finally {
@@ -405,8 +545,19 @@ export async function executePrintPreflight(
         const avgPageIn = pages.length > 0 ? Math.max(...pages.map((p) => p.getWidth())) / 72 : 8.27;
         if (wPx > 160 && hPx > 160 && Math.max(wPx, hPx) / Math.max(1, avgPageIn) < 140) lowDpiImageCount += 1;
       }
-    } else if (obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('FontDescriptor')) {
-      if (!obj.has(PDFName.of('FontFile')) && !obj.has(PDFName.of('FontFile2')) && !obj.has(PDFName.of('FontFile3'))) unembeddedFontCount += 1;
+    } else if (obj instanceof PDFDict && obj.get(PDFName.of('Type')) === PDFName.of('Font')) {
+      const subtype = obj.get(PDFName.of('Subtype'));
+      if (subtype !== PDFName.of('CIDFontType0') && subtype !== PDFName.of('CIDFontType2')) {
+        let desc = obj.lookupMaybe(PDFName.of('FontDescriptor'), PDFDict);
+        if (desc === undefined) {
+          const descArr = obj.lookupMaybe(PDFName.of('DescendantFonts'), PDFArray);
+          desc = descArr?.lookupMaybe(0, PDFDict)?.lookupMaybe(PDFName.of('FontDescriptor'), PDFDict);
+        }
+        const isEmbedded =
+          desc !== undefined &&
+          (desc.has(PDFName.of('FontFile')) || desc.has(PDFName.of('FontFile2')) || desc.has(PDFName.of('FontFile3')));
+        if (!isEmbedded) unembeddedFontCount += 1;
+      }
     }
   }
 

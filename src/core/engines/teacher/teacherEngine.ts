@@ -378,6 +378,15 @@ export async function executeClassListPersonalize(
   if (roster.length === 0) {
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Provide at least one student row (Name, ID).');
   }
+  if (
+    roster.some((r) => containsArabicScript(r.name)) &&
+    (op.arabicFontBytes === undefined || op.arabicFontBytes.byteLength === 0)
+  ) {
+    throw new PdfToolboxDomainError(
+      'ARABIC_FONT_REQUIRED',
+      'Arabic student names detected in class roster. Attach an Arabic TTF/OTF font first.',
+    );
+  }
 
   const baseBytes = getBytes(sourceBuffers, op.documentId);
   const zipInput: Zippable = {};
@@ -778,14 +787,12 @@ export async function executeRedactBySearch(
                 m = rx.exec(str);
                 continue;
               }
-              const startFrac = m.index / Math.max(1, str.length);
-              const endFrac = (m.index + matchedText.length) / Math.max(1, str.length);
-
-              // Exact substring box in PDF user space (handles horizontal, vertical, and rotated text!)
-              const s0 = startFrac * fullW - 2;
-              const s1 = endFrac * fullW + 2;
-              const desc = -fontH * 0.25;
-              const asc = fontH * 1.05;
+              // F01 (P0): Mask the ENTIRE matching text run with conservative padding rather than
+              // proportional character-index slicing (which leaks characters in variable-width fonts or Arabic).
+              const s0 = -4;
+              const s1 = fullW + 4;
+              const desc = -fontH * 0.35;
+              const asc = fontH * 1.15;
 
               const corners: readonly (readonly [number, number])[] = [
                 [tx + ux * s0 + vxUp * desc, ty + uy * s0 + vyUp * desc],
@@ -810,8 +817,7 @@ export async function executeRedactBySearch(
               const widthRatio = Math.max(0.01, Math.min(1 - xRatio, (vxMax - vxMin) / Math.max(1, vp.width)));
               const heightRatio = Math.max(0.01, Math.min(1 - yRatio, (vyMax - vyMin) / Math.max(1, vp.height)));
               boxes.push({ pageIndex: i, xRatio, yRatio, widthRatio, heightRatio });
-
-              m = rx.exec(str);
+              break;
             }
           }
         }
@@ -918,6 +924,16 @@ export async function executeSignInSheetGenerator(
   const roster = parseClassRosterText(op.rosterText);
   if (roster.length === 0) {
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Paste at least one student name to generate a sign-in sheet.');
+  }
+  const hasArabicRoster =
+    containsArabicScript(op.title) ||
+    containsArabicScript(op.course) ||
+    roster.some((r) => containsArabicScript(r.name));
+  if (hasArabicRoster && (op.arabicFontBytes === undefined || op.arabicFontBytes.byteLength === 0)) {
+    throw new PdfToolboxDomainError(
+      'ARABIC_FONT_REQUIRED',
+      'Arabic student names or titles detected. Attach an Arabic TTF/OTF font so Arabic names do not disappear.',
+    );
   }
 
   onProgress(15, 'generating-attendance-table');

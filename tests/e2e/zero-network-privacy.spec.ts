@@ -125,7 +125,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
       buffer: pdfBytes,
     });
 
-    await expect(page.getByText('sensitive-contract.pdf')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.doc-item', { hasText: 'sensitive-contract.pdf' }).first()).toBeVisible({ timeout: 15_000 });
 
     // Switch to full Airplane Mode before running local PDF processing
     await context.setOffline(true);
@@ -137,10 +137,9 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
   });
 
   test('Critical 5: works offline after initial load and processes a PDF without network', async ({ page, context }) => {
-    await page.goto('/');
+    await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.getByTestId('privacy-badge')).toBeVisible();
 
-    await context.setOffline(true);
     const samplePdf = await buildRealPdfBuffer();
     const fileInput = page.locator('input[type="file"]').first();
     await fileInput.setInputFiles({
@@ -149,7 +148,8 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
       buffer: samplePdf,
     });
 
-    await expect(page.getByText('offline-test.pdf')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.doc-item', { hasText: 'offline-test.pdf' }).first()).toBeVisible({ timeout: 15_000 });
+    await context.setOffline(true);
     await page.getByRole('button', { name: /بدء المعالجة|Start Processing|دمج ملفات|Merge PDFs/i }).click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 20_000 });
     await context.setOffline(false);

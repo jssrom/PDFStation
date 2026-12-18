@@ -129,7 +129,8 @@ async function dispatchOperation(
   }
   if (op.tool === 'split-by-size') {
     const { executeSplitBySize } = await import('../engines/everyday/normalUserToolsEngine');
-    return { jobId, tool: op.tool, artifacts: await executeSplitBySize(op, sourceBuffers, onProgress), durationMs: duration() };
+    const res = await executeSplitBySize(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, ...(res.warning !== undefined ? { extractedText: res.warning } : {}), durationMs: duration() };
   }
   if (op.tool === 'repair-pdf') {
     const { executeRepairPdf } = await import('../engines/everyday/normalUserToolsEngine');
@@ -138,15 +139,74 @@ async function dispatchOperation(
   if (op.tool === 'auto-straighten') {
     const { executeAutoStraighten } = await import('../engines/everyday/normalUserToolsEngine');
     const res = await executeAutoStraighten(op, sourceBuffers, onProgress);
-    const summary =
-      res.rotatedPages.length > 0
-        ? `Straightened ${String(res.rotatedPages.length)} sideways page(s): ${res.rotatedPages.join(', ')}`
-        : 'All pages were already upright — no rotation needed.';
+    const parts: string[] = [];
+    if (res.rotatedPages.length > 0) parts.push(`Straightened ${String(res.rotatedPages.length)} sideways page(s): ${res.rotatedPages.join(', ')}.`);
+    else parts.push('No sideways text pages needed rotation.');
+    if (res.scannedNoTextPages.length > 0) parts.push(`Note: Page(s) ${res.scannedNoTextPages.join(', ')} are scanned images with no text layer — run OCR first or rotate manually in Organize.`);
+    const summary = parts.join(' ');
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: summary, durationMs: duration() };
   }
   if (op.tool === 'fix-typo') {
     const { executeFixTypo } = await import('../engines/everyday/normalUserToolsEngine');
     return { jobId, tool: op.tool, artifacts: await executeFixTypo(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  // Stage 5 Normal User Errands & Everyday Suite
+  if (op.tool === 'office-to-pdf') {
+    const { executeOfficeToPdf } = await import('../engines/everyday/officeToPdfEngine');
+    return { jobId, tool: op.tool, artifacts: await executeOfficeToPdf(op, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'errand-presets') {
+    const { executeErrandPreset } = await import('../engines/everyday/everydayErrandsEngine');
+    const res = await executeErrandPreset(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'passport-photo-sheet') {
+    const { executePassportPhotoSheet } = await import('../engines/everyday/everydayErrandsEngine');
+    const res = await executePassportPhotoSheet(op, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'letter-templates') {
+    const { executeLetterTemplate } = await import('../engines/everyday/everydayErrandsEngine');
+    return { jobId, tool: op.tool, artifacts: await executeLetterTemplate(op, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'photo-to-text') {
+    const { executePhotoToText } = await import('../engines/everyday/everydayErrandsEngine');
+    const res = await executePhotoToText(op, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'pdf-attachments') {
+    const { executePdfAttachments } = await import('../engines/everyday/everydayErrandsEngine');
+    const res = await executePdfAttachments(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  // v5 Stage 3 Everyday Users Pro Suite (01-06)
+  if (op.tool === 'application-packet') {
+    const { executeApplicationPacket } = await import('../engines/everyday/everydayV5Engine');
+    const res = await executeApplicationPacket(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'find-duplicate-pages') {
+    const { executeFindDuplicatePages } = await import('../engines/everyday/everydayV5Engine');
+    const res = await executeFindDuplicatePages(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'rescue-phone-photo') {
+    const { executeRescuePhonePhoto } = await import('../engines/everyday/everydayV5Engine');
+    return { jobId, tool: op.tool, artifacts: await executeRescuePhonePhoto(op, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'split-by-bookmarks') {
+    const { executeSplitByBookmarks } = await import('../engines/everyday/everydayV5Engine');
+    const res = await executeSplitByBookmarks(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'fill-acroform') {
+    const { executeFillAcroForm } = await import('../engines/everyday/everydayV5Engine');
+    return { jobId, tool: op.tool, artifacts: await executeFillAcroForm(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'smart-signature-lines') {
+    const { executeSmartSignatureLines } = await import('../engines/everyday/everydayV5Engine');
+    const res = await executeSmartSignatureLines(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
 
   // Campus Features (1-25)
@@ -370,6 +430,199 @@ async function dispatchOperation(
   if (op.tool === 'extract-palette') {
     const { executeExtractPalette } = await import('../engines/designer/designerPrintEngine');
     const res = await executeExtractPalette(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  // Stage 6 Student Revision Suite (6)
+  if (op.tool === 'citation-crosscheck') {
+    const { executeCitationCrossCheck } = await import('../engines/student/studentRevisionEngine');
+    const res = await executeCitationCrossCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'thesis-format-check') {
+    const { executeThesisFormatCheck } = await import('../engines/student/studentRevisionEngine');
+    const res = await executeThesisFormatCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'cheat-sheet-builder') {
+    const { executeCheatSheetBuilder } = await import('../engines/student/studentRevisionEngine');
+    return { jobId, tool: op.tool, artifacts: await executeCheatSheetBuilder(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'course-pack-builder') {
+    const { executeCoursePackBuilder } = await import('../engines/student/studentRevisionEngine');
+    return { jobId, tool: op.tool, artifacts: await executeCoursePackBuilder(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'clean-notebook-scans') {
+    const { executeCleanNotebookScans } = await import('../engines/student/studentRevisionEngine');
+    return { jobId, tool: op.tool, artifacts: await executeCleanNotebookScans(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'past-paper-selftest') {
+    const { executePastPaperSelfTest } = await import('../engines/student/studentRevisionEngine');
+    return { jobId, tool: op.tool, artifacts: await executePastPaperSelfTest(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  // v5 Stage 4 Student Pro Suite (09-14)
+  if (op.tool === 'source-linked-citations') {
+    const { executeSourceLinkedCitations } = await import('../engines/student/studentV5Engine');
+    const res = await executeSourceLinkedCitations(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'image-occlusion-cards') {
+    const { executeImageOcclusionCards } = await import('../engines/student/studentV5Engine');
+    return { jobId, tool: op.tool, artifacts: await executeImageOcclusionCards(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'thesis-consistency-check') {
+    const { executeThesisConsistencyCheck } = await import('../engines/student/studentV5Engine');
+    const res = await executeThesisConsistencyCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'arabic-tech-glossary') {
+    const { executeArabicTechGlossary } = await import('../engines/student/studentV5Engine');
+    const res = await executeArabicTechGlossary(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'reading-queue-builder') {
+    const { executeReadingQueueBuilder } = await import('../engines/student/studentV5Engine');
+    const res = await executeReadingQueueBuilder(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'submission-receipt') {
+    const { executeSubmissionReceipt } = await import('../engines/student/studentV5Engine');
+    const res = await executeSubmissionReceipt(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  // Stage 6 Teacher Assessment Suite (5 worker ops + Mark Beside Model Answer in UI)
+  if (op.tool === 'question-bank-exam') {
+    const { executeQuestionBankExam } = await import('../engines/teacher/teacherAssessmentEngine');
+    const res = await executeQuestionBankExam(op, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'grade-report-pdf') {
+    const { executeGradeReportPdf } = await import('../engines/teacher/teacherAssessmentEngine');
+    const res = await executeGradeReportPdf(op, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'attendance-from-scan') {
+    const { executeAttendanceFromScan } = await import('../engines/teacher/teacherAssessmentEngine');
+    const res = await executeAttendanceFromScan(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'report-card-merge') {
+    const { executeReportCardMerge } = await import('../engines/teacher/teacherAssessmentEngine');
+    return { jobId, tool: op.tool, artifacts: await executeReportCardMerge(op, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'ministry-plan-template') {
+    const { executeMinistryPlanTemplate } = await import('../engines/teacher/teacherAssessmentEngine');
+    return { jobId, tool: op.tool, artifacts: await executeMinistryPlanTemplate(op, onProgress), durationMs: duration() };
+  }
+  // v5 Stage 5 Teacher Pro Suite (15-20)
+  if (op.tool === 'omr-bubble-reader') {
+    const { executeOmrBubbleReader } = await import('../engines/teacher/teacherV5Engine');
+    const res = await executeOmrBubbleReader(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'moderate-rubric-grading') {
+    const { executeModerateRubricGrading } = await import('../engines/teacher/teacherV5Engine');
+    const res = await executeModerateRubricGrading(op, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'private-feedback-return') {
+    const { executePrivateFeedbackReturn } = await import('../engines/teacher/teacherV5Engine');
+    const res = await executePrivateFeedbackReturn(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'verify-scanned-split') {
+    const { executeVerifyScannedSplit } = await import('../engines/teacher/teacherV5Engine');
+    const res = await executeVerifyScannedSplit(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'accessible-exam-variants') {
+    const { executeAccessibleExamVariants } = await import('../engines/teacher/teacherV5Engine');
+    return { jobId, tool: op.tool, artifacts: await executeAccessibleExamVariants(op, onProgress), durationMs: duration() };
+  }
+  // Stage 7 Designer Prepress & Pro Print Studio (10 worker ops)
+  if (op.tool === 'ink-coverage-check') {
+    const { executeInkCoverageCheck } = await import('../engines/designer/designerPrepressEngine');
+    const res = await executeInkCoverageCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'cmyk-soft-proof') {
+    const { executeCmykSoftProof } = await import('../engines/designer/designerPrepressEngine');
+    return { jobId, tool: op.tool, artifacts: await executeCmykSoftProof(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'low-res-map') {
+    const { executeLowResMap } = await import('../engines/designer/designerPrepressEngine');
+    const res = await executeLowResMap(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'rich-black-overprint') {
+    const { executeRichBlackOverprintCheck } = await import('../engines/designer/designerPrepressEngine');
+    const res = await executeRichBlackOverprintCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'pdfx-preflight') {
+    const { executePdfXPreflight } = await import('../engines/designer/designerPrepressEngine');
+    const res = await executePdfXPreflight(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'transparency-report') {
+    const { executeTransparencyReport } = await import('../engines/designer/designerPrepressEngine');
+    const res = await executeTransparencyReport(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'grid-guides-overlay') {
+    const { executeGridGuidesOverlay } = await import('../engines/designer/designerPrepressEngine');
+    return { jobId, tool: op.tool, artifacts: await executeGridGuidesOverlay(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'portfolio-builder') {
+    const { executePortfolioBuilder } = await import('../engines/designer/designerPrepressEngine');
+    return { jobId, tool: op.tool, artifacts: await executePortfolioBuilder(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'client-proof-sheet') {
+    const { executeClientProofSheet } = await import('../engines/designer/designerPrepressEngine');
+    return { jobId, tool: op.tool, artifacts: await executeClientProofSheet(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  if (op.tool === 'export-spreads') {
+    const { executeExportSpreads } = await import('../engines/designer/designerPrepressEngine');
+    return { jobId, tool: op.tool, artifacts: await executeExportSpreads(op, sourceBuffers, onProgress), durationMs: duration() };
+  }
+  // v5 Stage 6 Designers Pro Suite (Items 21-31)
+  if (op.tool === 'page-box-inspector') {
+    const { executePageBoxInspector } = await import('../engines/designer/designerV5Engine');
+    const res = await executePageBoxInspector(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'bleed-coverage-check') {
+    const { executeBleedCoverageCheck } = await import('../engines/designer/designerV5Engine');
+    const res = await executeBleedCoverageCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'plate-separations') {
+    const { executePlateSeparations } = await import('../engines/designer/designerV5Engine');
+    const res = await executePlateSeparations(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'hairline-finder') {
+    const { executeHairlineFinder } = await import('../engines/designer/designerV5Engine');
+    const res = await executeHairlineFinder(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'translated-layout-check') {
+    const { executeTranslatedLayoutCheck } = await import('../engines/designer/designerV5Engine');
+    const res = await executeTranslatedLayoutCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'extract-vector-region') {
+    const { executeExtractVectorRegion } = await import('../engines/designer/designerV5Engine');
+    const res = await executeExtractVectorRegion(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'typography-audit') {
+    const { executeTypographyAudit } = await import('../engines/designer/designerV5Engine');
+    const res = await executeTypographyAudit(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'print-handoff-package') {
+    const { executePrintHandoffPackage } = await import('../engines/designer/designerV5Engine');
+    const res = await executePrintHandoffPackage(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
 

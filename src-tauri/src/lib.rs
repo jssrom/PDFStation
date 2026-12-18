@@ -200,8 +200,22 @@ fn write_local_file_bytes(
         }
     }
 
+    let mut final_dest = dest.clone();
+    if final_dest.exists() {
+        let stem = dest
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("output");
+        let parent_dir = dest.parent().unwrap_or(&allowed_out);
+        let mut suffix: u32 = 2;
+        while final_dest.exists() {
+            final_dest = parent_dir.join(format!("{stem}_{suffix}.pdf"));
+            suffix += 1;
+        }
+    }
+
     let bytes = BASE64.decode(base64_bytes).map_err(|e| format!("Invalid base64 payload: {e}"))?;
-    fs::write(&dest, bytes).map_err(|e| format!("Failed to write output PDF: {e}"))
+    fs::write(&final_dest, bytes).map_err(|e| format!("Failed to write output PDF: {e}"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

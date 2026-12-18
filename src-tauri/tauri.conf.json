@@ -1,23 +1,42 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PDFToolbox Desktop Pro",
-  "version": "2.0.0",
-  "identifier": "org.pdftoolbox.wasm.desktop",
+  "productName": "PDF Studio",
+  "version": "5.0.0",
+  "identifier": "org.pdftoolbox.wasm.studio",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
+  "bundle": {
+    "active": true,
+    "category": "Productivity",
+    "shortDescription": "100% offline local-first Arabic & English PDF Studio powered by WebAssembly.",
+    "fileAssociations": [
+      {
+        "ext": ["pdf"],
+        "name": "PDF Document",
+        "mimeType": "application/pdf",
+        "role": "Editor"
+      }
+    ],
+    "iOS": {
+      "minimumSystemVersion": "15.0"
+    },
+    "android": {
+      "minSdkVersion": 26
+    }
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "PDFToolbox Desktop Pro",
+        "title": "PDF Studio — Offline PDF Workspace",
         "width": 1280,
         "height": 840,
-        "minWidth": 900,
-        "minHeight": 640
+        "minWidth": 768,
+        "minHeight": 600
       }
     ],
     "security": {

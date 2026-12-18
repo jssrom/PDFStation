@@ -38,7 +38,7 @@ export async function executeSplitBySize(
   op: Extract<EverydayToolOperation, { readonly tool: 'split-by-size' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
-): Promise<readonly OutputArtifact[]> {
+): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly warning?: string }> {
   onProgress(5, 'loading-source');
   const srcBytes = getBytes(sourceBuffers, op.documentId);
   const maxBytes = Math.max(50 * 1024, Math.round(op.maxPartSizeMb * 1_000_000 * 0.97));
@@ -56,20 +56,22 @@ export async function executeSplitBySize(
     return await outDoc.save({ useObjectStreams: true });
   };
 
-  // Fast path: whole document already fits under the limit
   if (srcBytes.byteLength <= maxBytes) {
     onProgress(100, 'done');
-    return [
-      {
-        fileName: sanitizeFileName(`${op.outputBaseName}_pages_1-${String(totalPages)}`, '.pdf'),
-        mimeType: 'application/pdf',
-        byteLength: srcBytes.byteLength,
-        buffer: toIndependentBuffer(srcBytes),
-      },
-    ];
+    return {
+      artifacts: [
+        {
+          fileName: sanitizeFileName(`${op.outputBaseName}_pages_1-${String(totalPages)}`, '.pdf'),
+          mimeType: 'application/pdf',
+          byteLength: srcBytes.byteLength,
+          buffer: toIndependentBuffer(srcBytes),
+        },
+      ],
+    };
   }
 
   const parts: { readonly startPage1: number; readonly endPage1: number; readonly bytes: Uint8Array }[] = [];
+  const oversizedPages: number[] = [];
   let cursor = 0;
 
   while (cursor < totalPages) {
@@ -100,6 +102,7 @@ export async function executeSplitBySize(
       if (bestBytes === null) {
         bestEnd = cursor;
         bestBytes = await buildRangePdf(cursor, cursor);
+        if (bestBytes.byteLength > maxBytes) oversizedPages.push(cursor + 1);
       }
     }
 
@@ -108,18 +111,26 @@ export async function executeSplitBySize(
     onProgress(10 + Math.round((cursor / totalPages) * 80), 'splitting-by-size');
   }
 
+  const oversizedWarning =
+    oversizedPages.length > 0
+      ? `Warning: Page(s) ${oversizedPages.join(', ')} individually exceed the ${String(op.maxPartSizeMb)} MB limit and were kept as single-page parts. Run Compress first if needed.`
+      : undefined;
+
   if (parts.length === 1) {
     const only = parts[0];
     if (only === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Split failed.');
     onProgress(100, 'done');
-    return [
-      {
-        fileName: sanitizeFileName(`${op.outputBaseName}_pages_${String(only.startPage1)}-${String(only.endPage1)}`, '.pdf'),
-        mimeType: 'application/pdf',
-        byteLength: only.bytes.byteLength,
-        buffer: toIndependentBuffer(only.bytes),
-      },
-    ];
+    return {
+      ...(oversizedWarning !== undefined ? { warning: oversizedWarning } : {}),
+      artifacts: [
+        {
+          fileName: sanitizeFileName(`${op.outputBaseName}_pages_${String(only.startPage1)}-${String(only.endPage1)}`, '.pdf'),
+          mimeType: 'application/pdf',
+          byteLength: only.bytes.byteLength,
+          buffer: toIndependentBuffer(only.bytes),
+        },
+      ],
+    };
   }
 
   onProgress(94, 'archiving-parts-zip');
@@ -134,14 +145,17 @@ export async function executeSplitBySize(
   }
   const zipBytes = zipSync(zipInput);
   onProgress(100, 'done');
-  return [
-    {
-      fileName: sanitizeFileName(`${op.outputBaseName}_under_${String(op.maxPartSizeMb)}mb_parts`, '.zip'),
-      mimeType: 'application/zip',
-      byteLength: zipBytes.byteLength,
-      buffer: toIndependentBuffer(zipBytes),
-    },
-  ];
+  return {
+    ...(oversizedWarning !== undefined ? { warning: oversizedWarning } : {}),
+    artifacts: [
+      {
+        fileName: sanitizeFileName(`${op.outputBaseName}_under_${String(op.maxPartSizeMb)}mb_parts`, '.zip'),
+        mimeType: 'application/zip',
+        byteLength: zipBytes.byteLength,
+        buffer: toIndependentBuffer(zipBytes),
+      },
+    ],
+  };
 }
 
 /**
@@ -157,24 +171,48 @@ export async function executeRepairPdf(
   const rawBytes = getBytes(sourceBuffers, op.documentId);
   const mupdf = await loadMuPdfWasm();
 
-  onProgress(45, 'rebuilding-xref-table');
+  onProgress(40, 'rebuilding-xref-table');
   const doc = mupdf.PDFDocument.openDocument(rawBytes, 'application/pdf');
+  const saveProfiles = ['compress', 'garbage=1,compress', 'garbage=4,compress'] as const;
+
+  let lastErr: unknown = null;
   try {
-    const repaired = doc.saveToBuffer('garbage=4,clean,compress,sanitize').asUint8Array();
-    const copy = new Uint8Array(repaired.byteLength);
-    copy.set(repaired);
-    onProgress(100, 'done');
-    return [
-      {
-        fileName: op.outputFileName,
-        mimeType: 'application/pdf',
-        byteLength: copy.byteLength,
-        buffer: copy.buffer,
-      },
-    ];
+    const sourcePages = doc.countPages();
+    for (let idx = 0; idx < saveProfiles.length; idx += 1) {
+      const profile = saveProfiles[idx] ?? 'compress';
+      try {
+        onProgress(50 + idx * 12, 'saving-repaired-pdf');
+        const repaired = doc.saveToBuffer(profile).asUint8Array();
+        const copy = new Uint8Array(repaired.byteLength);
+        copy.set(repaired);
+
+        const verifyDoc = mupdf.PDFDocument.openDocument(copy, 'application/pdf');
+        const repairedPages = verifyDoc.countPages();
+        verifyDoc.destroy();
+        if (repairedPages > 0 && (sourcePages === 0 || repairedPages >= Math.min(1, sourcePages))) {
+          onProgress(100, 'done');
+          return [
+            {
+              fileName: op.outputFileName,
+              mimeType: 'application/pdf',
+              byteLength: copy.byteLength,
+              buffer: copy.buffer,
+            },
+          ];
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
   } finally {
     doc.destroy();
   }
+
+  throw new PdfToolboxDomainError(
+    'CORRUPTED_PDF_STRUCTURE',
+    'Could not rebuild this damaged PDF automatically.',
+    lastErr instanceof Error ? lastErr.message : 'All MuPDF repair profiles failed',
+  );
 }
 
 /**
@@ -218,13 +256,14 @@ export async function executeAutoStraighten(
   op: Extract<EverydayToolOperation, { readonly tool: 'auto-straighten' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
-): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly rotatedPages: readonly number[] }> {
+): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly rotatedPages: readonly number[]; readonly scannedNoTextPages: readonly number[] }> {
   onProgress(10, 'analyzing-text-orientation');
   const bytes = getBytes(sourceBuffers, op.documentId);
   const pdfJsDoc = await openLocalPdfJsDocument(bytes);
   const doc = await PDFDocument.load(bytes, { updateMetadata: false });
   const pages = doc.getPages();
   const rotatedPages: number[] = [];
+  const scannedNoTextPages: number[] = [];
 
   try {
     for (let i = 0; i < pages.length; i += 1) {
@@ -249,6 +288,7 @@ export async function executeAutoStraighten(
           samples.push({ angleDeg: visualAngleDeg, weight: str.length });
         }
 
+        if (samples.length === 0) scannedNoTextPages.push(i + 1);
         const delta = detectCorrectiveRotationFromAngles(samples);
         if (delta !== 0) {
           page.setRotation(degrees((currentRot + delta) % 360));
@@ -267,6 +307,7 @@ export async function executeAutoStraighten(
   onProgress(100, 'done');
   return {
     rotatedPages,
+    scannedNoTextPages,
     artifacts: [
       {
         fileName: op.outputFileName,

@@ -1,3 +1,5 @@
+import { summarizeFeedbackForTool } from './feedbackStore';
+
 export interface PrivateProblemReportContext {
   readonly appVersion: string;
   readonly toolId: string;
@@ -7,16 +9,13 @@ export interface PrivateProblemReportContext {
 
 const REPO_ISSUES_BASE = 'https://github.com/jssrom/PDFToolbox-WASM/issues/new';
 
-/**
- * UX 6: Builds a privacy-safe GitHub issue URL containing only app version, active tool ID,
- * browser user agent, locale, and sanitized error summary — never any file name or document bytes.
- */
 export function buildPrivateProblemReportUrl(ctx: PrivateProblemReportContext): string {
   const browserInfo =
     typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 140) : 'Unknown Browser';
   const safeError = (ctx.errorSummary ?? 'None')
     .replace(/[A-Za-z0-9._-]+\.(?:pdf|png|jpg|jpeg|csv|zip)/gi, '[redacted-filename]')
     .slice(0, 260);
+  const feedbackNote = summarizeFeedbackForTool(ctx.toolId);
 
   const title = `[Bug] Tool: ${ctx.toolId} (v${ctx.appVersion})`;
   const body = [
@@ -26,6 +25,7 @@ export function buildPrivateProblemReportUrl(ctx: PrivateProblemReportContext): 
     `- **UI Locale:** ${ctx.locale}`,
     `- **Browser:** ${browserInfo}`,
     `- **Error Message:** ${safeError}`,
+    ...(feedbackNote !== null ? [`- **Local Tool Feedback:** ${feedbackNote}`] : []),
     '',
     '### Steps to Reproduce',
     '1. ',

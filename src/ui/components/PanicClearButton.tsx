@@ -1,43 +1,68 @@
-import { useModalA11y } from '@ui/hooks/useModalA11y';
 import { useRef, useState } from 'react';
-import { pdfWorkerPool } from '@core/workers/workerPool';
 import { useI18n } from '@i18n/I18nProvider';
+import { useModalA11y } from '@ui/hooks/useModalA11y';
 import { revokeAllDownloadUrls } from '@ui/utils/safeDownload';
 
 export interface PanicClearButtonProps {
   readonly onBeforeReload: () => Promise<void>;
 }
 
+const OWNED_STORAGE_PREFIXES = ['pdftoolbox.', 'bayanpdf.'] as const;
+const OWNED_CACHE_PREFIXES = ['pdftoolbox', 'bayanpdf', 'workbox'] as const;
+const OWNED_IDB_PREFIXES = ['pdftoolbox', 'bayanpdf', 'tesseract', 'keyval'] as const;
+
+export function isOwnedStorageKey(key: string): boolean {
+  const lower = key.toLowerCase();
+  return OWNED_STORAGE_PREFIXES.some((pref) => lower.startsWith(pref));
+}
+
+export function clearOwnedStorageEntries(storage: Storage): number {
+  const toDelete: string[] = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    const k = storage.key(i);
+    if (k !== null && isOwnedStorageKey(k)) toDelete.push(k);
+  }
+  for (const k of toDelete) storage.removeItem(k);
+  return toDelete.length;
+}
+
 export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
-  const { locale } = useI18n();
+  const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
-  const modalCardRef = useRef<HTMLDivElement | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [alsoClearAppCache, setAlsoClearAppCache] = useState(false);
   const [clearing, setClearing] = useState(false);
-  useModalA11y(confirmOpen, () => { if (!clearing) setConfirmOpen(false); }, modalCardRef);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  useModalA11y(confirmOpen, () => { if (!clearing) setConfirmOpen(false); }, modalRef);
 
-  const handlePanicClear = async (): Promise<void> => {
+  const handleConfirmClear = async (): Promise<void> => {
     setClearing(true);
     try {
-      pdfWorkerPool.terminateAll();
       revokeAllDownloadUrls();
       await onBeforeReload();
       try {
-        window.localStorage.clear();
-        window.sessionStorage.clear();
+        clearOwnedStorageEntries(window.localStorage);
+        clearOwnedStorageEntries(window.sessionStorage);
       } catch {
         // Ignore restricted storage
       }
       if (alsoClearAppCache && 'caches' in window) {
         const keys = await window.caches.keys();
-        await Promise.all(keys.map((k) => window.caches.delete(k)));
+        const ownedCaches = keys.filter((k) => {
+          const lower = k.toLowerCase();
+          return OWNED_CACHE_PREFIXES.some((p) => lower.includes(p));
+        });
+        await Promise.all(ownedCaches.map((k) => window.caches.delete(k)));
       }
       if ('indexedDB' in window && typeof window.indexedDB.databases === 'function') {
         try {
           const dbs = await window.indexedDB.databases();
+          const ownedDbs = dbs.filter((db) => {
+            const name = db.name?.toLowerCase() ?? '';
+            return name.length > 0 && OWNED_IDB_PREFIXES.some((p) => name.includes(p));
+          });
           await Promise.all(
-            dbs.map(
+            ownedDbs.map(
               (db) =>
                 new Promise<void>((resolve) => {
                   if (db.name === undefined) { resolve(); return; }
@@ -49,11 +74,12 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
             ),
           );
         } catch {
-          // Ignore browsers without databases() permission
+          // Ignore browsers that restrict indexedDB.databases()
         }
       }
-    } finally {
       window.location.reload();
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -61,12 +87,10 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
     <>
       <button
         type="button"
-        className="btn btn--danger-outline"
-        disabled={clearing}
-        title={isAr ? 'مسح فوري لكل الملفات والذاكرة على جهاز مشترك' : 'Wipe all local user files and storage on a shared PC'}
+        className="btn btn--danger btn--sm"
         onClick={() => { setConfirmOpen(true); }}
       >
-        🚨 {isAr ? 'مسح فوري' : 'Panic Clear'}
+        🧹 {dict.privacy.panicClear}
       </button>
 
       {confirmOpen && (
@@ -74,20 +98,20 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm Panic Clear"
+          aria-label={dict.privacy.panicClear}
           onClick={() => { if (!clearing) setConfirmOpen(false); }}
         >
-          <div ref={modalCardRef} className="modal-card" onClick={(e) => { e.stopPropagation(); }}>
+          <div ref={modalRef} className="modal-card" onClick={(e) => { e.stopPropagation(); }}>
             <header className="modal-header">
-              <strong>🚨 {isAr ? 'تأكيد المسح الفوري' : 'Confirm Panic Clear'}</strong>
-              <button type="button" className="icon-btn" disabled={clearing} onClick={() => { setConfirmOpen(false); }} aria-label="Close">×</button>
+              <strong>🧹 {dict.privacy.panicClear}</strong>
+              <button type="button" className="icon-btn" onClick={() => { if (!clearing) setConfirmOpen(false); }} aria-label="Close">×</button>
             </header>
             <p className="alert-body" style={{ marginBlockEnd: '0.75rem' }}>
               {isAr
-                ? 'سيؤدي هذا إلى إغلاق جميع العمليات ومسح كل ملفاتك وإعداداتك من المتصفح (OPFS، التخزين المحلي، IndexedDB) وإعادة تحميل الصفحة.'
-                : 'This terminates active workers, deletes all your files and settings from browser storage (OPFS, localStorage, IndexedDB), and reloads the page.'}
+                ? 'سيتم مسح ملفاتك وإعدادات استوديو PDF المحفوظة على هذا الجهاز فقط دون التأثير على أي تطبيقات أخرى.'
+                : 'This clears PDF Studio files, drafts, and settings stored on this device without affecting any other apps.'}
             </p>
-            <label className="checkbox-label" style={{ marginBlockEnd: '1rem' }}>
+            <label className="checkbox-label" style={{ marginBlockEnd: '0.85rem' }}>
               <input
                 type="checkbox"
                 checked={alsoClearAppCache}
@@ -95,18 +119,13 @@ export function PanicClearButton({ onBeforeReload }: PanicClearButtonProps) {
               />
               <span>
                 {isAr
-                  ? 'مسح ذاكرة التطبيق للعمل دون اتصال أيضاً (Cache Storage)'
-                  : 'Also clear offline app cache (requires internet to reload)'}
+                  ? 'مسح ذاكرة التخزين المؤقت للعمل دون اتصال وحزم OCR أيضاً'
+                  : 'Also clear offline app & OCR caches (requires reload online)'}
               </span>
             </label>
             <div className="actions-row" style={{ marginBlockStart: 0 }}>
-              <button
-                type="button"
-                className="btn btn--danger-outline"
-                disabled={clearing}
-                onClick={() => { void handlePanicClear(); }}
-              >
-                {clearing ? '...' : (isAr ? 'نعم، امسح الآن' : 'Yes, Wipe Everything')}
+              <button type="button" className="btn btn--danger" disabled={clearing} onClick={() => { void handleConfirmClear(); }}>
+                {clearing ? '...' : isAr ? 'تأكيد المسح الفوري' : 'Confirm Clear Now'}
               </button>
               <button type="button" className="btn" disabled={clearing} onClick={() => { setConfirmOpen(false); }}>
                 {isAr ? 'إلغاء' : 'Cancel'}

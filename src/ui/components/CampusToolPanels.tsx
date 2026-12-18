@@ -17,6 +17,10 @@ import type {
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { CameraScannerPanel } from './CameraScannerPanel';
+import { dryRunPipelineSteps } from '@core/utils/uxIntelligence';
+import { GlossaryTerm } from './GlossaryTerm';
+import { PrintSheetDiagram } from './PrintSheetDiagram';
+import { RedactionProofView } from './RedactionProofView';
 import { SegmentedControl } from './SegmentedControl';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SignaturePad } from './SignaturePad';
@@ -273,8 +277,15 @@ export function CampusToolPanels({
   }
 
   if (activeTool === 'normalize-pages') {
+    const isA4 = campus.normalizeTargetSize === 'A4';
+    const baseW = isA4 ? 210 : 216;
+    const baseH = isA4 ? 297 : 279;
+    const wMm = campus.normalizeOrientation === 'landscape' ? baseH : baseW;
+    const hMm = campus.normalizeOrientation === 'landscape' ? baseW : baseH;
     return (
-      <div className="tool-panel form-grid">
+      <div className="tool-panel">
+        <PrintSheetDiagram widthMm={wMm} heightMm={hMm} marginMm={campus.normalizeMarginMm} label={`${campus.normalizeTargetSize} (${campus.normalizeOrientation})`} />
+        <div className="form-grid">
         <label className="field">
           <span>{isAr ? 'المقاس' : 'Size'}</span>
           <select className="select-input" value={campus.normalizeTargetSize} onChange={(e) => { onChange('normalizeTargetSize', e.target.value as Exclude<PaperSize, 'FIT'>); }}>
@@ -294,6 +305,7 @@ export function CampusToolPanels({
           <span>{isAr ? 'الهامش (ملم)' : 'Margin (mm)'}</span>
           <input type="number" min={0} max={30} className="text-input" value={campus.normalizeMarginMm} onChange={(e) => { onChange('normalizeMarginMm', Math.max(0, Number(e.target.value) || 0)); }} />
         </label>
+        </div>
       </div>
     );
   }
@@ -395,15 +407,16 @@ export function CampusToolPanels({
   if (activeTool === 'offline-ocr') {
     return (
       <div className="tool-panel">
+        <div><GlossaryTerm term="ocr" /> <GlossaryTerm term="dpi" /></div>
         <div className="form-grid">
           <SegmentedControl
             label={isAr ? 'اللغة' : 'Language'}
             value={campus.ocrLanguage}
             onChange={(val) => { onChange('ocrLanguage', val); }}
             options={[
-              { value: 'ara+eng' as OcrLanguage, label: 'العربية + EN' },
-              { value: 'ara' as OcrLanguage, label: 'العربية' },
-              { value: 'eng' as OcrLanguage, label: 'English' },
+              { value: 'ara+eng', label: 'العربية + EN' },
+              { value: 'ara', label: 'العربية' },
+              { value: 'eng', label: 'English' },
             ]}
           />
           <SegmentedControl
@@ -543,8 +556,23 @@ export function CampusToolPanels({
     );
   }
 
+  const dryRun = dryRunPipelineSteps(campus.pipelineSteps);
   return (
     <div className="tool-panel">
+      <div className="cost-preview-banner" role="region" aria-label={isAr ? 'معاينة خطوات المسار قبل التشغيل' : 'Pipeline dry-run preview'}>
+        <strong>{isAr ? `معاينة جافة للمسار (${String(dryRun.items.length)} خطوات):` : `Pipeline Dry-Run (${String(dryRun.items.length)} step(s)):`}</strong>
+        <ol style={{ margin: '0.35rem 0 0', paddingInlineStart: '1.2rem', fontSize: '0.84rem' }}>
+          {dryRun.items.map((it, idx) => (
+            <li key={`dr-${String(idx)}`}>
+              {isAr ? it.labelAr : it.labelEn}
+              {it.irreversible && <span className="badge-pill" style={{ marginInlineStart: '0.35rem' }}>{isAr ? 'لا يمكن التراجع' : 'Irreversible'}</span>}
+              {it.warningEn !== undefined && (
+                <div className="text-warn" style={{ fontSize: '0.8rem' }}>⚠ {isAr ? (it.warningAr ?? it.warningEn) : it.warningEn}</div>
+              )}
+            </li>
+          ))}
+        </ol>
+      </div>
       <div className="actions-row" style={{ marginBlockStart: 0 }}>
         {savedPipelines.map((pl) => (
           <div key={pl.id} style={{ display: 'inline-flex', gap: '0.25rem', alignItems: 'center' }}>

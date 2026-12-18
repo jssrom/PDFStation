@@ -42,6 +42,17 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 35 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/.*(?:tesseract|tessdata)/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'pdftoolbox-ocr-pack-v1',
+              expiration: { maxEntries: 16, maxAgeSeconds: 60 * 60 * 24 * 90 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+        ],
       },
       manifest: {
         name: 'PDF Studio — استوديو PDF المحلي',

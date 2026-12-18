@@ -356,9 +356,7 @@ function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: stri
   }
 
   const triggerPrint = (): void => { win.focus(); win.print(); };
-  const docFonts = (doc as Document & { readonly fonts?: { readonly ready: Promise<unknown> } }).fonts;
-  if (docFonts !== undefined) { void docFonts.ready.then(() => { win.setTimeout(triggerPrint, 80); }); }
-  else { win.setTimeout(triggerPrint, 200); }
+  void doc.fonts.ready.then(() => { win.setTimeout(triggerPrint, 80); });
   return true;
 }
 

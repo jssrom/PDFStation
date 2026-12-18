@@ -1,0 +1,37 @@
+{
+  "version": "5.0.0",
+  "bundleId": "org.pdftoolbox.wasm.studio",
+  "primaryCategory": "Productivity",
+  "secondaryCategory": "Education",
+  "privacyHeadline": "Data Not Collected — 100% On-Device PDF Processing",
+  "screenshots": {
+    "iphone69": {
+      "resolution": "1320x2868",
+      "locales": ["ar-SA", "en-US"],
+      "firstSlideMessageEn": "Zero Uploads. Every PDF stays on your iPhone.",
+      "firstSlideMessageAr": "دون رفع أي ملف. كل ملفاتك تبقى داخل جهازك 100%."
+    },
+    "ipad13": {
+      "resolution": "2064x2752",
+      "focus": "Teacher Apple Pencil marking, Split View with class roster, and Drag & Drop"
+    },
+    "androidTabletAndChromebook": {
+      "resolution": "1920x1200",
+      "focus": "Desktop-grade sidebar, Multi-doc Course Pack & Prepress Studio"
+    }
+  },
+  "locales": {
+    "ar-SA": {
+      "name": "استوديو PDF — محلي وآمن",
+      "subtitle": "دمج وضغط وتوقيع PDF دون إنترنت",
+      "keywords": "دمج PDF,ضغط PDF,توقيع PDF,تحويل وورد,مسح ضوئي,عربي,اختبارات,فهرس,مطبعة,دون نت",
+      "shortDescription": "أكثر من 100 أداة PDF تعمل 100% داخل جهازك دون رفع ملفاتك — للطلاب والمعلمين والمصممين."
+    },
+    "en-US": {
+      "name": "PDF Studio — Offline & Private",
+      "subtitle": "Merge, Compress, Sign & Prepress",
+      "keywords": "pdf merge,compress pdf,sign pdf,offline pdf,arabic pdf,ocr,student thesis,teacher grading,prepress,cmyk",
+      "shortDescription": "100+ local-first PDF tools running 100% on your device with zero uploads — for everyday tasks, study, teaching, and print."
+    }
+  }
+}

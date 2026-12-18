@@ -12,8 +12,10 @@ export function asJobId(value: string): JobId {
 export interface DeviceCapabilities {
   readonly isMobile: boolean;
   readonly isIOSSafari: boolean;
+  readonly isIpad: boolean;
   readonly hardwareConcurrency: number;
   readonly maxWorkers: number;
+  readonly maxRenderDpi: number;
   readonly supportsOPFS: boolean;
   readonly opfsThresholdBytes: number;
   readonly thumbnailCacheLimit: number;
@@ -223,6 +225,7 @@ export type PdfToolboxErrorCode =
   | 'OPFS_NOT_AVAILABLE'
   | 'WASM_MODULE_LOAD_FAILED'
   | 'OCR_MODELS_NOT_INSTALLED'
+  | 'ARABIC_FONT_REQUIRED'
   | 'JOB_CANCELLED'
   | 'UNKNOWN_PROCESSING_ERROR';
 

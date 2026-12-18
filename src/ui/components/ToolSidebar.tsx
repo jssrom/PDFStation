@@ -7,6 +7,7 @@ import {
   type ToolJobGroupId,
 } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
+import type { SidebarDensity } from '@core/utils/preferencesStore';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface ToolSidebarProps {
@@ -17,6 +18,8 @@ export interface ToolSidebarProps {
   readonly onSelectTool: (tool: ActiveWorkspaceTool) => void;
   readonly onTogglePin: (tool: ActiveWorkspaceTool) => void;
   readonly isDesktopRuntime: boolean;
+  readonly density: SidebarDensity;
+  readonly onToggleDensity: () => void;
 }
 
 const COLLAPSED_GROUPS_KEY = 'pdftoolbox.sidebar.collapsed.v1';
@@ -49,6 +52,8 @@ export function ToolSidebar({
   onSelectTool,
   onTogglePin,
   isDesktopRuntime,
+  density,
+  onToggleDensity,
 }: ToolSidebarProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
@@ -75,7 +80,13 @@ export function ToolSidebar({
   ];
 
   return (
-    <aside className="tool-sidebar" aria-label={isAr ? 'قائمة الأدوات المصنّفة حسب المهمة' : 'Tools by Job'}>
+    <aside className={density === "compact" ? "tool-sidebar tool-sidebar--compact" : "tool-sidebar"} aria-label={isAr ? 'قائمة الأدوات المصنّفة حسب المهمة' : 'Tools by Job'}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBlockEnd: '0.35rem' }}>
+        <span className="field-hint" style={{ margin: 0, fontSize: '0.78rem' }}>{isAr ? 'الأدوات' : 'Tools'}</span>
+        <button type="button" className="btn btn--sm" onClick={onToggleDensity} title={isAr ? 'تبديل كثافة القائمة' : 'Toggle sidebar density'}>
+          {density === 'compact' ? (isAr ? 'عرض مريح' : 'Comfortable') : (isAr ? 'عرض مضغوط' : 'Compact')}
+        </button>
+      </div>
       <div className="audience-filter-bar" role="tablist" aria-label={dict.workspace.filterByRole}>
         {audiences.map((aud) => (
           <button

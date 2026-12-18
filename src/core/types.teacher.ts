@@ -19,6 +19,31 @@ export interface RubricRowInput {
   readonly pointsMax: number;
 }
 
+export type QuestionDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface SavedBankQuestion {
+  readonly id: string;
+  readonly topic: string;
+  readonly difficulty: QuestionDifficulty;
+  readonly points: number;
+  readonly promptText: string;
+  readonly answerKey: string;
+  readonly blockGroupId?: string; // Teacher 16: lock passage/diagram + follow-up questions together when shuffling
+}
+
+export type AccessibleVariantKind = 'large-type' | 'extra-spacing' | 'high-contrast';
+
+export type MinistryPlanKind = 'weekly-plan' | 'lesson-plan';
+
+export interface MinistryPlanRow {
+  readonly id: string;
+  readonly dayOrPhase: string;
+  readonly topic: string;
+  readonly objectives: string;
+  readonly activities: string;
+  readonly assessment: string;
+}
+
 export type PracticePaperKind = 'arabic-handwriting' | 'squared-math' | 'millimeter-graph';
 
 export type Stage6ToolOperation =
@@ -139,4 +164,107 @@ export type Stage6ToolOperation =
       readonly seatsPerRow: number;
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
+    }
+  // Stage 6 Teacher 1: Question Bank Exam Builder (real shuffled question order A & B + Answer Key!)
+  | {
+      readonly tool: 'question-bank-exam';
+      readonly questions: readonly SavedBankQuestion[];
+      readonly examTitle: string;
+      readonly courseCode: string;
+      readonly direction: 'rtl' | 'ltr';
+      readonly includeVersionB: boolean;
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputBaseName: string;
+    }
+  // Stage 6 Teacher 3: Department Grade Report PDF (mean, pass rate, grade distribution bar chart)
+  | {
+      readonly tool: 'grade-report-pdf';
+      readonly marksCsvText: string;
+      readonly courseTitle: string;
+      readonly passThresholdPercent: number;
+      readonly maxScore: number;
+      readonly outputFileName: string;
+    }
+  // Stage 6 Teacher 4: Attendance from Scanned Sign-In Sheets (ink density detection per signature row)
+  | {
+      readonly tool: 'attendance-from-scan';
+      readonly documentId: DocumentId;
+      readonly rosterCsvText: string;
+      readonly rowsPerPage: number;
+      readonly direction: 'rtl' | 'ltr';
+      readonly outputBaseName: string;
+    }
+  // Stage 6 Teacher 5: Report-Card Mail-Merge Letters (one personalized PDF per student in ZIP)
+  | {
+      readonly tool: 'report-card-merge';
+      readonly studentsCsvText: string; // Name,ID,Mark,Comment
+      readonly schoolName: string;
+      readonly termLabel: string;
+      readonly language: 'ar' | 'en';
+      readonly introTemplate: string;
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputZipName: string;
+    }
+  // Stage 6 Teacher 6: Ministry of Education Weekly & Lesson-Plan Templates
+  | {
+      readonly tool: 'ministry-plan-template';
+      readonly planKind: MinistryPlanKind;
+      readonly language: 'ar' | 'en';
+      readonly schoolName: string;
+      readonly teacherName: string;
+      readonly subjectName: string;
+      readonly gradeLevel: string;
+      readonly unitOrWeekTitle: string;
+      readonly rows: readonly MinistryPlanRow[];
+      readonly homeworkNote: string;
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputFileName: string;
+    }
+  // v5 Stage 5 — Teacher 15: OMR Completed Bubble Sheet Reader + Ambiguous Bubble Review
+  | {
+      readonly tool: 'omr-bubble-reader';
+      readonly documentId: DocumentId;
+      readonly questionCount: number;
+      readonly choicesPerQuestion: 4 | 5;
+      readonly answerKeyText: string; // e.g. "A,C,B,D" or "1:A, 2:C"
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 5 — Teacher 17: Cross-Teacher Rubric Moderation Comparator
+  | {
+      readonly tool: 'moderate-rubric-grading';
+      readonly markerACsv: string; // Code,Criterion,Score
+      readonly markerBCsv: string; // Code,Criterion,Score
+      readonly tolerancePoints: number;
+      readonly resolutionStrategy: 'average' | 'higher' | 'flag-only';
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 5 — Teacher 18: Return Feedback Privately (Anonymous Codes -> Named Student PDFs)
+  | {
+      readonly tool: 'private-feedback-return';
+      readonly documentIds: readonly DocumentId[];
+      readonly fileNamesById: Readonly<Record<DocumentId, string>>;
+      readonly mappingCsvText: string; // Code,Original Student Name/File
+      readonly feedbackNote: string;
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputZipName: string;
+    }
+  // v5 Stage 5 — Teacher 19: Check Scanned Split Before Grading (vs Attendance & Expected Pages)
+  | {
+      readonly tool: 'verify-scanned-split';
+      readonly documentId: DocumentId;
+      readonly expectedSubmissionsCount: number;
+      readonly expectedPagesPerPaper: number;
+      readonly codePrefix: string;
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 5 — Teacher 20: Accessible Exam Variants (Large-Type, Extra-Spacing, High-Contrast)
+  | {
+      readonly tool: 'accessible-exam-variants';
+      readonly questions: readonly SavedBankQuestion[];
+      readonly examTitle: string;
+      readonly courseCode: string;
+      readonly direction: 'rtl' | 'ltr';
+      readonly variants: readonly AccessibleVariantKind[];
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputBaseName: string;
     };

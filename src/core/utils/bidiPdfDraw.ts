@@ -1,4 +1,4 @@
-import { degrees, type Color, type PDFFont, type PDFPage, type Rotation } from 'pdf-lib';
+import { degrees, PDFHexString, PDFName, PDFOperator, PDFOperatorNames, type Color, type PDFFont, type PDFPage, type Rotation } from 'pdf-lib';
 import { prepareArabicPdfText } from './securityUtils';
 
 export type BiDiRunKind = 'rtl' | 'ltr' | 'an' | 'neutral';
@@ -138,11 +138,25 @@ export function drawBiDiText(
   const sinA = Math.sin(rad);
   const rotObj = options.rotate ?? degrees(0);
 
+  // Logic 8: Wrap Arabic runs with PDF /Span << /ActualText <UTF-16BE> >> BDC ... EMC
+  // so copying or extracting text from generated Arabic PDFs returns logical reading order!
+  const logicalText = prepareArabicPdfText(text);
+  const tagWithActualText = ARABIC_LETTER_REGEX.test(logicalText);
+  if (tagWithActualText) {
+    const propsDict = page.doc.context.obj({
+      ActualText: PDFHexString.fromText(logicalText),
+    });
+    page.pushOperators(
+      PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequenceWithProperties, [
+        PDFName.of('Span'),
+        propsDict,
+      ]),
+    );
+  }
+
   let offset = 0;
   for (const run of runs) {
     if (run.kind === 'an') {
-      // Draw each Arabic-Indic digit character left-to-right individually so fontkit
-      // never reverses multi-digit Arabic-Indic numbers (e.g. ١٢ stays ١٢, not ٢١)!
       for (const ch of Array.from(run.text)) {
         page.drawText(ch, {
           x: options.x + offset * cosA,
@@ -167,5 +181,9 @@ export function drawBiDiText(
       });
       offset += options.font.widthOfTextAtSize(run.text, options.size);
     }
+  }
+
+  if (tagWithActualText) {
+    page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContentSequence, []));
   }
 }

@@ -1,10 +1,11 @@
 import { useState, type ChangeEvent } from 'react';
-import { parseRangeExpression } from '@core/engines/structural/pageRangeParser';
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import type { CompressionPreset, PageOrientation, PageReference, PaperSize, SplitMode } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
-import type { ReceiptEntryInput } from '@core/types.everyday';
-import type { DesktopBatchProgress, PageNumberFormat, PdfPermissions, WatermarkPosition } from '@core/types.v2';
+import type { PortfolioImageItem } from '@core/types.designer';
+import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
+import type { SourceDocBadge } from '@core/utils/docIdentity';
+import type { DesktopBatchProgress, PageNumberFormat, PdfPermissions, WatermarkPosition } from '@core/types.securityAndBatch';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { isTauriDesktopRuntime } from '@core/desktop/tauriBatchBridge';
 import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
@@ -12,9 +13,16 @@ import { useI18n } from '@i18n/I18nProvider';
 import { CampusToolPanels, type CampusOptionsState } from './CampusToolPanels';
 import { EverydayToolPanels, type EverydayOptionsState } from './EverydayToolPanels';
 import { StudentToolPanels, type Stage5OptionsState } from './StudentToolPanels';
+import { formatSelectedIndicesToRange } from '@core/utils/pageSelectionFormatter';
+import type { PreferredDigitStyle } from '@core/utils/preferencesStore';
+import { describePageRangeSentence } from '@core/utils/uxIntelligence';
+import { CompressionProofModal } from './CompressionProofModal';
+import { GlossaryTerm } from './GlossaryTerm';
+import { NumericUnitField } from './NumericUnitField';
 import { UnifiedToolFrame } from './UnifiedToolFrame';
 import { BayanArabicStudio } from './BayanArabicStudio';
 import { DesignerToolPanels, type DesignerOptionsState } from './DesignerToolPanels';
+import { DrawingMeasurePanel } from './DrawingMeasurePanel';
 import { TeacherToolPanels, type Stage6OptionsState } from './TeacherToolPanels';
 import { VirtualizedThumbnailGrid } from './VirtualizedThumbnailGrid';
 
@@ -39,6 +47,7 @@ export interface ToolOptionsState {
   readonly exportImageDpi: 72 | 150 | 300;
   readonly exportImagesAsZip: boolean;
   readonly userPassword: string;
+  readonly confirmUserPassword: string;
   readonly ownerPassword: string;
   readonly unlockPassword: string;
   readonly permissions: PdfPermissions;
@@ -83,7 +92,7 @@ export interface ToolPanelProps {
   readonly onSelectIdBack: (file: File) => void;
   readonly receipts: readonly ReceiptEntryInput[];
   readonly onAddReceiptFiles: (files: readonly File[]) => void;
-  readonly onUpdateReceiptMeta: (id: string, field: 'storeName' | 'purchaseDate' | 'amountText', value: string) => void;
+  readonly onUpdateReceiptMeta: (id: string, field: 'storeName' | 'purchaseDate' | 'amountText' | 'taxText', value: string) => void;
   readonly onRemoveReceipt: (id: string) => void;
   readonly onSelectArabicFont: (file: File) => void;
   readonly onSelectCoverLogo: (file: File) => void;
@@ -117,6 +126,21 @@ export interface ToolPanelProps {
   readonly onReorderPages: (from: number, to: number) => void;
   readonly onRotatePage: (index: number) => void;
   readonly onDeletePage: (index: number) => void;
+  readonly onExtractSinglePage?: (pageNumber1Based: number) => void;
+  readonly sourceDocBadges?: Readonly<Record<string, SourceDocBadge>>;
+  readonly defaultDigits?: PreferredDigitStyle;
+  readonly hasRescuedPhoto?: boolean;
+  readonly onRectifiedPhotoReady?: (buf: ArrayBuffer, fileName: string) => void;
+  readonly onSelectOfficeFile?: (file: File) => void;
+  readonly onSelectPassportPhoto?: (file: File) => void;
+  readonly onSelectPhotoForOcr?: (file: File) => void;
+  readonly attachmentUploads?: readonly AttachmentUploadItem[];
+  readonly onAddAttachments?: (files: readonly File[]) => void;
+  readonly onRemoveAttachment?: (fileName: string) => void;
+  readonly portfolioImages?: readonly PortfolioImageItem[];
+  readonly onAddPortfolioImages?: (files: readonly File[]) => void;
+  readonly onUpdatePortfolioCaption?: (id: string, caption: string) => void;
+  readonly onRemovePortfolioImage?: (id: string) => void;
   readonly busy: boolean;
   readonly hasDocs: boolean;
   readonly totalDocsCount: number;
@@ -134,6 +158,24 @@ const DESIGNER_TOOLS = new Set<ActiveWorkspaceTool>([
   'export-svg-png',
   'step-and-repeat',
   'extract-palette',
+  'ink-coverage-check',
+  'cmyk-soft-proof',
+  'low-res-map',
+  'rich-black-overprint',
+  'pdfx-preflight',
+  'transparency-report',
+  'grid-guides-overlay',
+  'portfolio-builder',
+  'client-proof-sheet',
+  'export-spreads',
+  'page-box-inspector',
+  'bleed-coverage-check',
+  'plate-separations',
+  'hairline-finder',
+  'translated-layout-check',
+  'extract-vector-region',
+  'typography-audit',
+  'print-handoff-package',
 ]);
 
 const STAGE6_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -149,6 +191,16 @@ const STAGE6_TOOLS = new Set<ActiveWorkspaceTool>([
   'anonymous-marking',
   'practice-paper',
   'exam-room-labels',
+  'question-bank-exam',
+  'grade-report-pdf',
+  'attendance-from-scan',
+  'report-card-merge',
+  'ministry-plan-template',
+  'omr-bubble-reader',
+  'moderate-rubric-grading',
+  'private-feedback-return',
+  'verify-scanned-split',
+  'accessible-exam-variants',
 ]);
 
 const STAGE5_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -161,6 +213,18 @@ const STAGE5_TOOLS = new Set<ActiveWorkspaceTool>([
   'bibtex-references',
   'chapter-word-count',
   'highlights-to-quiz',
+  'citation-crosscheck',
+  'thesis-format-check',
+  'cheat-sheet-builder',
+  'course-pack-builder',
+  'clean-notebook-scans',
+  'past-paper-selftest',
+  'source-linked-citations',
+  'image-occlusion-cards',
+  'thesis-consistency-check',
+  'arabic-tech-glossary',
+  'reading-queue-builder',
+  'submission-receipt',
 ]);
 
 const EVERYDAY_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -178,6 +242,18 @@ const EVERYDAY_TOOLS = new Set<ActiveWorkspaceTool>([
   'repair-pdf',
   'auto-straighten',
   'fix-typo',
+  'office-to-pdf',
+  'errand-presets',
+  'passport-photo-sheet',
+  'letter-templates',
+  'photo-to-text',
+  'pdf-attachments',
+  'application-packet',
+  'find-duplicate-pages',
+  'rescue-phone-photo',
+  'split-by-bookmarks',
+  'fill-acroform',
+  'smart-signature-lines',
 ]);
 
 const CORE_AND_PRO_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -200,8 +276,8 @@ export function ToolPanel(props: ToolPanelProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
   const [showGuide, setShowGuide] = useState(true);
-  const [confirmUserPw, setConfirmUserPw] = useState('');
   const [showPasswords, setShowPasswords] = useState(false);
+  const [compProofOpen, setCompProofOpen] = useState(false);
   const guide = TOOL_MICRO_GUIDES[activeTool];
   const isDesktop = isTauriDesktopRuntime();
 
@@ -212,12 +288,31 @@ export function ToolPanel(props: ToolPanelProps) {
   };
 
   const renderBody = () => {
+    if (activeTool === 'drawing-measure') {
+      return (
+        <DrawingMeasurePanel
+          docKey={props.selectedDocId}
+          loadPdfBuffer={props.loadActivePdfBuffer}
+        />
+      );
+    }
+
     if (activeTool === 'bayan-arabic-studio') {
       return (
         <BayanArabicStudio
           hasActivePdf={props.hasDocs}
           activePdfName={props.activeDocName}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
+          {...(props.onSelectOfficeFile !== undefined ? { onSelectOfficeFile: props.onSelectOfficeFile } : {})}
+          {...(props.onSelectPassportPhoto !== undefined ? { onSelectPassportPhoto: props.onSelectPassportPhoto } : {})}
+          {...(props.onSelectPhotoForOcr !== undefined ? { onSelectPhotoForOcr: props.onSelectPhotoForOcr } : {})}
+          {...(props.attachmentUploads !== undefined ? { attachmentUploads: props.attachmentUploads } : {})}
+          {...(props.onAddAttachments !== undefined ? { onAddAttachments: props.onAddAttachments } : {})}
+          {...(props.onRemoveAttachment !== undefined ? { onRemoveAttachment: props.onRemoveAttachment } : {})}
+          hasSavedSignature={props.hasSignaturePng}
+          loadedDocsMeta={props.loadedDocsMeta}
+          {...(props.hasRescuedPhoto !== undefined ? { hasRescuedPhoto: props.hasRescuedPhoto } : {})}
+          {...(props.onRectifiedPhotoReady !== undefined ? { onRectifiedPhotoReady: props.onRectifiedPhotoReady } : {})}
         />
       );
     }
@@ -228,6 +323,12 @@ export function ToolPanel(props: ToolPanelProps) {
           activeTool={activeTool}
           designer={props.designer}
           onChange={props.onDesignerChange}
+          {...(props.portfolioImages !== undefined ? { portfolioImages: props.portfolioImages } : {})}
+          {...(props.onAddPortfolioImages !== undefined ? { onAddPortfolioImages: props.onAddPortfolioImages } : {})}
+          {...(props.onUpdatePortfolioCaption !== undefined ? { onUpdatePortfolioCaption: props.onUpdatePortfolioCaption } : {})}
+          {...(props.onRemovePortfolioImage !== undefined ? { onRemovePortfolioImage: props.onRemovePortfolioImage } : {})}
+          activeDocKey={props.selectedDocId}
+          loadActivePdfBuffer={props.loadActivePdfBuffer}
         />
       );
     }
@@ -242,6 +343,16 @@ export function ToolPanel(props: ToolPanelProps) {
           onSelectArabicFont={props.onSelectArabicFont}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
+          {...(props.onSelectOfficeFile !== undefined ? { onSelectOfficeFile: props.onSelectOfficeFile } : {})}
+          {...(props.onSelectPassportPhoto !== undefined ? { onSelectPassportPhoto: props.onSelectPassportPhoto } : {})}
+          {...(props.onSelectPhotoForOcr !== undefined ? { onSelectPhotoForOcr: props.onSelectPhotoForOcr } : {})}
+          {...(props.attachmentUploads !== undefined ? { attachmentUploads: props.attachmentUploads } : {})}
+          {...(props.onAddAttachments !== undefined ? { onAddAttachments: props.onAddAttachments } : {})}
+          {...(props.onRemoveAttachment !== undefined ? { onRemoveAttachment: props.onRemoveAttachment } : {})}
+          hasSavedSignature={props.hasSignaturePng}
+          loadedDocsMeta={props.loadedDocsMeta}
+          {...(props.hasRescuedPhoto !== undefined ? { hasRescuedPhoto: props.hasRescuedPhoto } : {})}
+          {...(props.onRectifiedPhotoReady !== undefined ? { onRectifiedPhotoReady: props.onRectifiedPhotoReady } : {})}
         />
       );
     }
@@ -255,6 +366,9 @@ export function ToolPanel(props: ToolPanelProps) {
           arabicFontName={options.arabicFontName}
           onSelectArabicFont={props.onSelectArabicFont}
           totalDocsCount={props.totalDocsCount}
+          loadedDocsMeta={props.loadedDocsMeta}
+          activeDocKey={props.selectedDocId}
+          loadActivePdfBuffer={props.loadActivePdfBuffer}
           loadedDocsMeta={props.loadedDocsMeta}
         />
       );
@@ -277,6 +391,16 @@ export function ToolPanel(props: ToolPanelProps) {
           totalDocsCount={props.totalDocsCount}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
+          {...(props.onSelectOfficeFile !== undefined ? { onSelectOfficeFile: props.onSelectOfficeFile } : {})}
+          {...(props.onSelectPassportPhoto !== undefined ? { onSelectPassportPhoto: props.onSelectPassportPhoto } : {})}
+          {...(props.onSelectPhotoForOcr !== undefined ? { onSelectPhotoForOcr: props.onSelectPhotoForOcr } : {})}
+          {...(props.attachmentUploads !== undefined ? { attachmentUploads: props.attachmentUploads } : {})}
+          {...(props.onAddAttachments !== undefined ? { onAddAttachments: props.onAddAttachments } : {})}
+          {...(props.onRemoveAttachment !== undefined ? { onRemoveAttachment: props.onRemoveAttachment } : {})}
+          hasSavedSignature={props.hasSignaturePng}
+          loadedDocsMeta={props.loadedDocsMeta}
+          {...(props.hasRescuedPhoto !== undefined ? { hasRescuedPhoto: props.hasRescuedPhoto } : {})}
+          {...(props.onRectifiedPhotoReady !== undefined ? { onRectifiedPhotoReady: props.onRectifiedPhotoReady } : {})}
         />
       );
     }
@@ -345,6 +469,8 @@ export function ToolPanel(props: ToolPanelProps) {
                 onReorderPages={props.onReorderPages}
                 onRotatePage={props.onRotatePage}
                 onDeletePage={props.onDeletePage}
+            {...(props.sourceDocBadges !== undefined ? { sourceDocBadges: props.sourceDocBadges } : {})}
+            {...(props.onExtractSinglePage !== undefined ? { onExtractSinglePage: props.onExtractSinglePage } : {})}
               />
             </div>
           )}
@@ -362,25 +488,68 @@ export function ToolPanel(props: ToolPanelProps) {
                 <span>{isAr ? 'النطاقات (مثال: 1-3، 5، 8-آخر)' : 'Ranges (e.g. 1-3, 5, 8-end)'}</span>
                 <input type="text" dir="ltr" className="text-input" value={options.splitRangeExpr} onChange={(e) => { onChange('splitRangeExpr', e.target.value); }} />
                 {props.activeDocPageCount > 0 && (() => {
-                  try {
-                    const groups = parseRangeExpression(options.splitRangeExpr, props.activeDocPageCount);
-                    return (
-                      <small className="text-safe">
-                        ✓ {isAr ? `سينشئ ${String(groups.length)} ملفاً` : `Will create ${String(groups.length)} file(s)`}
+                  const info = describePageRangeSentence(
+                    options.splitRangeExpr,
+                    props.activeDocPageCount,
+                    props.activeDocName ?? 'document.pdf',
+                    props.defaultDigits ?? 'western',
+                  );
+                  return (
+                    <div style={{ marginBlockStart: '0.25rem' }}>
+                      <small className={info.valid ? 'text-safe' : 'text-warn'}>
+                        {info.valid ? '✓ ' : '⚠ '}{isAr ? info.sentenceAr : info.sentenceEn}
                       </small>
-                    );
-                  } catch {
-                    return (
-                      <small className="text-warn">
-                        {isAr ? `أدخل أرقاماً بين 1 و ${String(props.activeDocPageCount)}` : `Use page numbers between 1 and ${String(props.activeDocPageCount)}`}
-                      </small>
-                    );
-                  }
+                      {info.valid && info.previewFileNames.length > 0 && (
+                        <div className="field-hint" style={{ margin: '0.15rem 0 0', fontSize: '0.78rem' }}>
+                          <bdi>{info.previewFileNames.join(' · ')}</bdi>
+                        </div>
+                      )}
+                    </div>
+                  );
                 })()}
               </label>
             )}
-            {options.splitKind === 'every-n' && <label className="field"><span>N</span><input type="number" min={1} className="text-input" value={options.splitInterval} onChange={(e) => { onChange('splitInterval', Math.max(1, Number(e.target.value) || 1)); }} /></label>}
+            {options.splitKind === 'every-n' && <NumericUnitField label={isAr ? 'عدد الصفحات في كل جزء' : 'Pages per part'} value={options.splitInterval} min={1} max={Math.max(100, props.activeDocPageCount || 100)} unit={isAr ? 'صفحة' : 'pages'} onCommit={(v) => { onChange('splitInterval', Math.round(v)); }} />}
           </div>
+          {options.splitKind === 'ranges' && props.pages.length > 0 && (
+            <div className="tool-panel" style={{ gap: '0.45rem' }}>
+              <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  disabled={props.selectedPages.size === 0}
+                  onClick={() => { onChange('splitRangeExpr', formatSelectedIndicesToRange(props.selectedPages)); }}
+                >
+                  👆 {isAr ? `استخدام الصفحات المحددة (${String(props.selectedPages.size)})` : `Use tapped pages (${String(props.selectedPages.size)})`}
+                </button>
+                <span className="field-hint" style={{ margin: 0 }}>
+                  {isAr ? 'اضغط على أرقام الصفحات أدناه للتحديد دون كتابة نطاقات:' : 'Tap page numbers below instead of typing ranges:'}
+                </span>
+              </div>
+              <div className="chips-scroll-row" role="group" aria-label={isAr ? 'اختيار الصفحات باللمس' : 'Pick pages by tapping'}>
+                {props.pages.slice(0, 60).map((_, idx) => {
+                  const picked = props.selectedPages.has(idx);
+                  return (
+                    <button
+                      key={`pick-${String(idx)}`}
+                      type="button"
+                      className={picked ? 'chip-pill chip-pill--active' : 'chip-pill'}
+                      onClick={(e) => {
+                        const next = new Set(props.selectedPages);
+                        if (next.has(idx)) next.delete(idx);
+                        else next.add(idx);
+                        props.onToggleSelectPage(idx, e.shiftKey);
+                        const formatted = formatSelectedIndicesToRange(next);
+                        if (formatted.length > 0) onChange('splitRangeExpr', formatted);
+                      }}
+                    >
+                      {picked ? '✓ ' : ''}{String(idx + 1)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <label className="checkbox-label"><input type="checkbox" checked={options.splitAsZip} onChange={(e) => { onChange('splitAsZip', e.target.checked); }} /><span>{isAr ? 'تصدير كملف ZIP' : 'Export as ZIP'}</span></label>
         </div>
       );
@@ -414,6 +583,19 @@ export function ToolPanel(props: ToolPanelProps) {
     if (activeTool === 'flatten') {
       return (
         <div className="tool-panel">
+          <details className="result-more-menu" style={{ marginBlockStart: 0 }}>
+            <summary>ℹ {isAr ? 'ما معنى التسطيح؟ (قفل الإجابات المعبّأة بشكل دائم)' : 'What does Flatten do? (Make filled answers permanent)'}</summary>
+            <div className="bayan-split-grid" style={{ marginBlockStart: '0.45rem', fontSize: '0.84rem' }}>
+              <div>
+                <strong>{isAr ? 'قبل التسطيح' : 'Before Flatten'}</strong>
+                <p className="field-hint" style={{ margin: '0.2rem 0 0' }}>{isAr ? 'يمكن لأي شخص تعديل خانات النموذج والتعليقات.' : 'Recipients can still edit form answers and comments.'}</p>
+              </div>
+              <div>
+                <strong>{isAr ? 'بعد التسطيح' : 'After Flatten'}</strong>
+                <p className="field-hint" style={{ margin: '0.2rem 0 0' }}>{isAr ? 'تُدمج الإجابات في الصفحة نفسها لتصبح غير قابلة للتعديل، مع إبقاء النص قابلاً للبحث.' : 'Answers are baked into the page as read-only ink while keeping regular text searchable.'}</p>
+              </div>
+            </div>
+          </details>
           <label className="checkbox-label"><input type="checkbox" checked={options.flattenForms} onChange={(e) => { onChange('flattenForms', e.target.checked); }} /><span>{isAr ? 'تسطيح النماذج (AcroForm)' : 'Flatten Forms'}</span></label>
           <label className="checkbox-label"><input type="checkbox" checked={options.flattenAnnotations} onChange={(e) => { onChange('flattenAnnotations', e.target.checked); }} /><span>{isAr ? 'دمج التعليقات' : 'Bake Annotations'}</span></label>
           <label className="checkbox-label"><input type="checkbox" checked={options.removeScripts} onChange={(e) => { onChange('removeScripts', e.target.checked); }} /><span>{isAr ? 'حذف السكريبتات المضمّنة (/JS, /OpenAction)' : 'Strip Embedded Scripts'}</span></label>
@@ -476,8 +658,8 @@ export function ToolPanel(props: ToolPanelProps) {
             </label>
             <label className="field">
               <span>{isAr ? 'تأكيد كلمة المرور' : 'Confirm Password'}</span>
-              <input type={showPasswords ? 'text' : 'password'} className="text-input" value={confirmUserPw} onChange={(e) => { setConfirmUserPw(e.target.value); }} />
-              {confirmUserPw.length > 0 && confirmUserPw !== options.userPassword && (
+              <input type={showPasswords ? 'text' : 'password'} className="text-input" value={options.confirmUserPassword} onChange={(e) => { onChange('confirmUserPassword', e.target.value); }} />
+              {options.userPassword.length > 0 && options.confirmUserPassword !== options.userPassword && (
                 <small className="text-warn">{isAr ? 'كلمتا المرور غير متطابقتين' : 'Passwords do not match'}</small>
               )}
             </label>

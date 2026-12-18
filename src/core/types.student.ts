@@ -1,5 +1,24 @@
 import type { DocumentId } from './types';
-import type { BookmarkNodeInput, FrontMatterStyle } from './types.campus';
+import type { BookmarkNodeInput, FrontMatterStyle, RedactionBox } from './types.campus';
+
+export interface GlossaryTermEntry {
+  readonly id: string;
+  readonly arabicTerm: string;
+  readonly englishTerm: string;
+  readonly symbol: string;
+  readonly pageRef: string;
+}
+
+export interface OcclusionMaskBox extends RedactionBox {
+  readonly label: string;
+}
+
+export interface ThesisFormatRules {
+  readonly minMarginMm: number;
+  readonly minFontSizePt: number;
+  readonly maxFontSizePt: number;
+  readonly minLineSpacingRatio: number;
+}
 
 export type BrowserBatchAction = 'compress-balanced' | 'wipe-metadata' | 'flatten-sanitize' | 'rename-only';
 
@@ -100,4 +119,105 @@ export type Stage5ToolOperation =
       readonly title: string;
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
+    }
+  // Stage 6 Student 1: Citation Cross-Check (in-text vs Reference List)
+  | {
+      readonly tool: 'citation-crosscheck';
+      readonly documentId: DocumentId;
+      readonly outputBaseName: string;
+    }
+  // Stage 6 Student 2: Thesis Format Checker (margins, font sizes, line spacing vs university rules)
+  | {
+      readonly tool: 'thesis-format-check';
+      readonly documentId: DocumentId;
+      readonly rules: ThesisFormatRules;
+      readonly outputBaseName: string;
+    }
+  // Stage 6 Student 3: Cheat-Sheet Builder (crop boxes across pages -> single A4 revision sheet)
+  | {
+      readonly tool: 'cheat-sheet-builder';
+      readonly documentId: DocumentId;
+      readonly boxes: readonly RedactionBox[];
+      readonly columns: 2 | 3;
+      readonly title: string;
+      readonly outputFileName: string;
+    }
+  // Stage 6 Student 4: Course Pack Builder (semester lecture PDFs -> auto-titled dividers + TOC + bookmarks)
+  | {
+      readonly tool: 'course-pack-builder';
+      readonly documentIds: readonly DocumentId[];
+      readonly fileNamesById: Readonly<Record<DocumentId, string>>;
+      readonly courseTitle: string;
+      readonly semesterLabel: string;
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputFileName: string;
+    }
+  // Stage 6 Student 5: Clean Notebook Scans (remove ruled/grid lines & darken handwriting)
+  | {
+      readonly tool: 'clean-notebook-scans';
+      readonly documentId: DocumentId;
+      readonly removeColoredGrid: boolean;
+      readonly darkenInkStrength: number; // 1..3
+      readonly dpi: 150 | 200;
+      readonly outputFileName: string;
+    }
+  // Stage 6 Student 6: Self-Test from Past Papers (mask answers -> practice PDF + original key ZIP)
+  | {
+      readonly tool: 'past-paper-selftest';
+      readonly documentId: DocumentId;
+      readonly answerBoxes: readonly RedactionBox[];
+      readonly bundleAnswerKeyZip: boolean;
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 4 — Student 09: Source-Linked Highlight Citations
+  | {
+      readonly tool: 'source-linked-citations';
+      readonly documentId: DocumentId;
+      readonly contextChars: number; // surrounding quote chars
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 4 — Student 10: Image-Occlusion Lecture Revision Cards
+  | {
+      readonly tool: 'image-occlusion-cards';
+      readonly documentId: DocumentId;
+      readonly masks: readonly OcclusionMaskBox[];
+      readonly deckTitle: string;
+      readonly exportAnkiZip: boolean;
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 4 — Student 11: Thesis Consistency Check (Headings vs TOC vs Bookmarks)
+  | {
+      readonly tool: 'thesis-consistency-check';
+      readonly documentId: DocumentId;
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 4 — Student 12: Arabic Technical Glossary Builder
+  | {
+      readonly tool: 'arabic-tech-glossary';
+      readonly documentId?: DocumentId;
+      readonly title: string;
+      readonly entries: readonly GlossaryTermEntry[];
+      readonly autoExtractFromPdf: boolean;
+      readonly arabicFontBytes?: ArrayBuffer;
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 4 — Student 13: Reading Queue by Available Time (WPM packet)
+  | {
+      readonly tool: 'reading-queue-builder';
+      readonly documentId: DocumentId;
+      readonly wordsPerMinute: number;
+      readonly targetMinutes: number;
+      readonly startPage1: number;
+      readonly excludeLastRefPages: number;
+      readonly outputBaseName: string;
+    }
+  // v5 Stage 4 — Student 14: SHA-256 Submission Receipt & Verifier
+  | {
+      readonly tool: 'submission-receipt';
+      readonly documentId: DocumentId;
+      readonly fileName: string;
+      readonly courseName: string;
+      readonly maxSizeMb: number;
+      readonly requireA4: boolean;
+      readonly outputBaseName: string;
     };
