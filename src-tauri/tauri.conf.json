@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "PDF Station",
-  "version": "5.4.0",
+  "version": "5.5.0",
   "identifier": "org.pdfstation.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -15,7 +15,9 @@
     "shortDescription": "PDF Station (محطة PDF) — 100% offline all-in-one Arabic & English PDF workspace powered by WebAssembly.",
     "fileAssociations": [
       {
-        "ext": ["pdf"],
+        "ext": [
+          "pdf"
+        ],
         "name": "PDF Document",
         "mimeType": "application/pdf",
         "role": "Editor"

@@ -41,35 +41,18 @@ jobs:
       - name: Production Build
         run: npm run build
 
-      - name: Enforce True Initial Entry Budget (< 300 KB gzipped) & Lazy Engine Isolation
-        run: |
-          node -e '
-            const fs = require("fs");
-            const path = require("path");
-            const zlib = require("zlib");
-            const html = fs.readFileSync(path.resolve("dist/index.html"), "utf8");
-            const refs = [...html.matchAll(/(?:src|href)="(\/?assets\/[^"]+\.(?:js|css))"/g)].map(m => m[1]);
-            const uniqueRefs = [...new Set(refs)];
-            let totalGzip = 0;
-            for (const ref of uniqueRefs) {
-              if (ref.includes("engine-mupdf-wasm") || ref.includes("engine-pdfjs") || ref.includes("engine-ocr")) {
-                console.error(`Heavy engine leaked into initial HTML load: ${ref}`);
-                process.exit(1);
-              }
-              const rel = ref.startsWith("/") ? ref.slice(1) : ref;
-              const fullPath = path.resolve("dist", rel);
-              const content = fs.readFileSync(fullPath);
-              const gz = zlib.gzipSync(content).length;
-              totalGzip += gz;
-              console.log(`  entry asset ${ref}: ${(gz / 1024).toFixed(2)} KB gzip`);
-            }
-            const totalKb = (totalGzip / 1024).toFixed(2);
-            console.log(`Total Initial Critical Load (gzip): ${totalKb} KB`);
-            if (totalGzip > 300 * 1024) {
-              console.error(`Budget exceeded: ${totalKb} KB > 300 KB`);
-              process.exit(1);
-            }
-          '
+      - name: Enforce Bundle-Size Budgets & Generate Chunk Treemap
+        run: npm run check:bundle
+
+      - name: Upload Bundle Treemap Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-treemap-report
+          path: |
+            dist/bundle-treemap.md
+            dist/bundle-report.json
+          if-no-files-found: ignore
 
   unit-tests:
     name: Vitest Unit & Security Suite

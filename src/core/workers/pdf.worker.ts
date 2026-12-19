@@ -1,8 +1,6 @@
 /// <reference lib="webworker" />
 
 import { normalizeToToolboxError } from '../errors';
-import { inspectPdfBuffer } from '../inspection/pdfInspector';
-import { executeStructuralOperation } from '../engines/structural/structuralEngine';
 import type { DocumentId, JobId, OperationResult } from '../types';
 import type {
   UnifiedToolOperation,
@@ -35,6 +33,7 @@ async function dispatchOperation(
     op.tool === 'metadata' ||
     op.tool === 'images-to-pdf'
   ) {
+    const { executeStructuralOperation } = await import('../engines/structural/structuralEngine');
     const artifacts = await executeStructuralOperation(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts, durationMs: duration() };
   }
@@ -640,6 +639,7 @@ self.onmessage = async (event: MessageEvent<UnifiedWorkerRequest>): Promise<void
   const startedAt = performance.now();
   try {
     if (request.type === 'INSPECT_PDF') {
+      const { inspectPdfBuffer } = await import('../inspection/pdfInspector');
       const report = await inspectPdfBuffer(request.documentId, request.fileName, request.buffer);
       if (cancelledJobs.delete(request.jobId)) return;
       postResponse({ type: 'INSPECT_SUCCESS', jobId: request.jobId, report });

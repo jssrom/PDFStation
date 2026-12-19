@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { lazy, Suspense, useState, type ChangeEvent } from 'react';
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import type { CompressionPreset, DocumentId, PageOrientation, PageReference, PaperSize, SplitMode } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
@@ -10,9 +10,9 @@ import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { isTauriDesktopRuntime } from '@core/desktop/tauriBatchBridge';
 import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
 import { useI18n } from '@i18n/I18nProvider';
-import { CampusToolPanels, type CampusOptionsState } from './CampusToolPanels';
-import { EverydayToolPanels, type EverydayOptionsState } from './EverydayToolPanels';
-import { StudentToolPanels, type Stage5OptionsState } from './StudentToolPanels';
+import type { CampusOptionsState } from './CampusToolPanels';
+import type { EverydayOptionsState } from './EverydayToolPanels';
+import type { Stage5OptionsState } from './StudentToolPanels';
 import { formatSelectedIndicesToRange } from '@core/utils/pageSelectionFormatter';
 import type { PreferredDigitStyle } from '@core/utils/preferencesStore';
 import { describePageRangeSentence } from '@core/utils/uxIntelligence';
@@ -28,12 +28,29 @@ import {
 } from '@core/utils/roadmapStage6Utils';
 import { GuidedHelpClip } from './GuidedHelpClip';
 import { NumericUnitField } from './NumericUnitField';
+import {
+  buildVisualRangePreset,
+  SECURITY_INTENT_PRESETS,
+  type VisualRangePresetKind,
+} from '@core/utils/uxPolishBatch2Utils';
+import {
+  estimateCompressedOutputSize,
+  suggestDocumentTitleFromPageText,
+  type SuggestedTitleResult,
+} from '@core/utils/uxPolishBatch3Utils';
 import { PairedDimensionField } from './PairedDimensionField';
+import { TwoDocPageComposer } from './TwoDocPageComposer';
 import { UnifiedToolFrame } from './UnifiedToolFrame';
 import { BayanArabicStudio } from './BayanArabicStudio';
-import { DesignerToolPanels, type DesignerOptionsState } from './DesignerToolPanels';
+import type { DesignerOptionsState } from './DesignerToolPanels';
 import { DrawingMeasurePanel } from './DrawingMeasurePanel';
-import { TeacherToolPanels, type Stage6OptionsState } from './TeacherToolPanels';
+import type { Stage6OptionsState } from './TeacherToolPanels';
+
+const CampusToolPanels = lazy(() => import('./CampusToolPanels').then((m) => ({ default: m.CampusToolPanels })));
+const EverydayToolPanels = lazy(() => import('./EverydayToolPanels').then((m) => ({ default: m.EverydayToolPanels })));
+const StudentToolPanels = lazy(() => import('./StudentToolPanels').then((m) => ({ default: m.StudentToolPanels })));
+const TeacherToolPanels = lazy(() => import('./TeacherToolPanels').then((m) => ({ default: m.TeacherToolPanels })));
+const DesignerToolPanels = lazy(() => import('./DesignerToolPanels').then((m) => ({ default: m.DesignerToolPanels })));
 import { VirtualizedThumbnailGrid } from './VirtualizedThumbnailGrid';
 
 export interface ToolOptionsState {
@@ -136,6 +153,8 @@ export interface ToolPanelProps {
   readonly renderThumbnail: (page: PageReference, signal: AbortSignal) => Promise<ImageBitmap>;
   readonly onReorderPages: (from: number, to: number) => void;
   readonly onRotatePage: (index: number) => void;
+  readonly onDuplicatePage?: (index: number) => void;
+  readonly onApplyComposedPages?: (nextPages: readonly PageReference[]) => void;
   readonly onDeletePage: (index: number) => void;
   readonly onExtractSinglePage?: (pageNumber1Based: number) => void;
   readonly onQuickShareSinglePage?: (pageRef: PageReference, pageNumber1Based: number, format: 'pdf' | 'png') => void;
@@ -167,6 +186,9 @@ export interface ToolPanelProps {
   readonly activeDocAttachmentCount?: number;
   readonly activeDocAttachmentNames?: readonly string[];
   readonly presentationMode?: boolean;
+  readonly canRunPrimaryAction?: boolean;
+  readonly hasResult?: boolean;
+  readonly plainLanguageMode?: boolean;
 }
 
 const DESIGNER_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -301,6 +323,7 @@ export function ToolPanel(props: ToolPanelProps) {
   const [romanIntroCount, setRomanIntroCount] = useState(0);
   const [printedPageLookup, setPrintedPageLookup] = useState('');
   const [customDimMm, setCustomDimMm] = useState<{ readonly w: number; readonly h: number }>({ w: 210, h: 297 });
+  const [suggestedTitle, setSuggestedTitle] = useState<SuggestedTitleResult | null>(null);
   const guide = TOOL_MICRO_GUIDES[activeTool];
   const isDesktop = isTauriDesktopRuntime();
 
@@ -469,6 +492,13 @@ export function ToolPanel(props: ToolPanelProps) {
                   )}
                 </div>
               </div>
+              {props.loadedDocsMeta.length >= 2 && props.onApplyComposedPages !== undefined && (
+                <TwoDocPageComposer
+                  pages={props.pages}
+                  loadedDocsMeta={props.loadedDocsMeta}
+                  onApplyComposedPages={props.onApplyComposedPages}
+                />
+              )}
               <VirtualizedThumbnailGrid
                 pages={props.pages}
                 cache={props.thumbnailCache}
@@ -478,6 +508,7 @@ export function ToolPanel(props: ToolPanelProps) {
                 onZoomPage={props.onZoomPage}
                 onReorderPages={props.onReorderPages}
                 onRotatePage={props.onRotatePage}
+                {...(props.onDuplicatePage !== undefined ? { onDuplicatePage: props.onDuplicatePage } : {})}
                 onDeletePage={props.onDeletePage}
             {...(props.sourceDocBadges !== undefined ? { sourceDocBadges: props.sourceDocBadges } : {})}
             {...(props.activePageGeometryMm !== undefined && props.activePageGeometryMm !== null ? { pageSizeBadgeText: isAr ? classifyPaperSizeBadge(props.activePageGeometryMm.widthMm, props.activePageGeometryMm.heightMm).badgeAr : classifyPaperSizeBadge(props.activePageGeometryMm.widthMm, props.activePageGeometryMm.heightMm).badgeEn } : {})}
@@ -611,6 +642,29 @@ export function ToolPanel(props: ToolPanelProps) {
           )}
           {options.splitKind === 'ranges' && props.pages.length > 0 && (
             <div className="tool-panel" style={{ gap: '0.45rem' }}>
+              <div className="chips-scroll-row" role="group" aria-label={isAr ? 'نطاقات سريعة بضغطة واحدة' : 'One-tap visual range presets'}>
+                {(
+                  [
+                    ['first', isAr ? 'الصفحة الأولى' : 'First page'],
+                    ['last', isAr ? 'الصفحة الأخيرة' : 'Last page'],
+                    ['odd', isAr ? 'الفردية (1,3,5)' : 'Odd pages'],
+                    ['even', isAr ? 'الزوجية (2,4,6)' : 'Even pages'],
+                    ['invert', isAr ? 'عكس التحديد' : 'Invert selection'],
+                  ] as readonly (readonly [VisualRangePresetKind, string])[]
+                ).map(([kind, label]) => (
+                  <button
+                    key={`vr-${kind}`}
+                    type="button"
+                    className="chip-pill"
+                    onClick={() => {
+                      const res = buildVisualRangePreset(kind, props.pages.length, props.selectedPages);
+                      if (res.rangeExpr.length > 0) onChange('splitRangeExpr', res.rangeExpr);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <div className="actions-row" style={{ marginBlockStart: 0 }}>
                 <button
                   type="button"
@@ -689,6 +743,14 @@ export function ToolPanel(props: ToolPanelProps) {
               </button>
             ))}
           </div>
+          {props.activeDocSizeBytes > 0 && (() => {
+            const meter = estimateCompressedOutputSize(props.activeDocSizeBytes, options.compressionPreset);
+            return (
+              <div className={meter.fits2MbPortal ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--info'} role="status">
+                <span className="tabular-num">📊 {isAr ? meter.verdictAr : meter.verdictEn}</span>
+              </div>
+            );
+          })()}
         </div>
       );
     }
@@ -719,6 +781,44 @@ export function ToolPanel(props: ToolPanelProps) {
     if (activeTool === 'metadata') {
       return (
         <div className="tool-panel">
+          {props.hasDocs && (
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => {
+                  void props.loadActivePdfBuffer().then(async (buf) => {
+                    if (buf === null) return;
+                    const { openLocalPdfJsDocument } = await import('@core/rendering/pdfjsLoader');
+                    const d = await openLocalPdfJsDocument(new Uint8Array(buf));
+                    try {
+                      const pg = await d.getPage(1);
+                      try {
+                        const tc = await pg.getTextContent();
+                        const text = tc.items.map((it) => it.str ?? '').join('\n');
+                        setSuggestedTitle(suggestDocumentTitleFromPageText(text));
+                      } finally {
+                        pg.cleanup();
+                      }
+                    } finally {
+                      await d.destroy();
+                    }
+                  }).catch(() => { setSuggestedTitle(null); });
+                }}
+              >
+                ✨ {isAr ? 'اقتراح العنوان من الصفحة الأولى' : 'Detect Title from Page 1'}
+              </button>
+              {suggestedTitle !== null && (
+                <button
+                  type="button"
+                  className="chip-pill chip-pill--active"
+                  onClick={() => { onChange('metaTitle', suggestedTitle.displayTitle); }}
+                >
+                  ✓ {isAr ? `استخدام: ${suggestedTitle.displayTitle}` : `Use: ${suggestedTitle.displayTitle}`}
+                </button>
+              )}
+            </div>
+          )}
           <div className="form-grid">
             <label className="field"><span>{isAr ? 'العنوان' : 'Title'}</span><input type="text" className="text-input" value={options.metaTitle} onChange={(e) => { onChange('metaTitle', e.target.value); }} /></label>
             <label className="field"><span>{isAr ? 'المؤلف' : 'Author'}</span><input type="text" className="text-input" value={options.metaAuthor} onChange={(e) => { onChange('metaAuthor', e.target.value); }} /></label>
@@ -798,8 +898,28 @@ export function ToolPanel(props: ToolPanelProps) {
               ? 'تنبيه مهم: التشفير محلي 100% ولا توجد طريقة لاستعادة كلمة المرور إذا نسيتها.'
               : 'Important: Encryption is 100% local — a lost password cannot be recovered.'}
           </p>
+          <div className="security-presets-grid" role="group" aria-label={isAr ? 'قوالب الحماية المبسّطة' : 'Plain-language security presets'}>
+            {SECURITY_INTENT_PRESETS.map((preset) => {
+              const active =
+                options.permissions.allowPrinting === preset.permissions.allowPrinting &&
+                options.permissions.allowCopying === preset.permissions.allowCopying &&
+                options.permissions.allowModifying === preset.permissions.allowModifying &&
+                options.permissions.allowAnnotations === preset.permissions.allowAnnotations;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={active ? 'errand-recipe-card errand-recipe-card--active' : 'errand-recipe-card'}
+                  onClick={() => { onChange('permissions', { ...preset.permissions }); }}
+                >
+                  <strong>🛡 {isAr ? preset.titleAr : preset.titleEn}</strong>
+                  <small className="field-hint" style={{ margin: 0 }}>{isAr ? preset.descAr : preset.descEn}</small>
+                </button>
+              );
+            })}
+          </div>
           <fieldset className="permissions-fieldset">
-            <legend>{isAr ? 'الصلاحيات' : 'Permissions'}</legend>
+            <legend>{isAr ? 'الصلاحيات التفصيلية' : 'Detailed Permissions'}</legend>
             {(
               [
                 ['allowPrinting', isAr ? 'السماح بالطباعة عالية الدقة' : 'Allow High-Res Printing'],
@@ -878,6 +998,10 @@ export function ToolPanel(props: ToolPanelProps) {
       activeDocName={props.activeDocName}
       totalDocsCount={props.totalDocsCount}
       isDesktopRuntime={props.isDesktopRuntime}
+      hasRequiredFiles={props.hasDocs}
+      canRun={props.canRunPrimaryAction === true}
+      hasResult={props.hasResult === true}
+      plainLanguageMode={props.plainLanguageMode === true}
     >
       <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
         <div className="micro-guide-bar" style={{ flex: 1 }}>
@@ -913,7 +1037,9 @@ export function ToolPanel(props: ToolPanelProps) {
           onApply={(w, h) => { setCustomDimMm({ w, h }); }}
         />
       )}
-      {renderBody()}
+      <Suspense fallback={<div className="thumb-skeleton" style={{ blockSize: '120px', inlineSize: '100%' }} aria-busy="true" />}>
+        {renderBody()}
+      </Suspense>
     </UnifiedToolFrame>
   );
 }

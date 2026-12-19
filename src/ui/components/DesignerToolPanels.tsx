@@ -62,7 +62,9 @@ import {
 } from '@core/utils/roadmapStage5Utils';
 import { BOOK_PAPER_STOCKS, calculateBookSpineWidthMm, type BookPaperStockId } from '@core/utils/top10UpgradesUtils';
 import { useI18n } from '@i18n/I18nProvider';
+import { EditableCsvTable } from './EditableCsvTable';
 import { GlossaryTerm } from './GlossaryTerm';
+import { SecondaryToolsGroup } from './SecondaryToolsGroup';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
 import { SegmentedControl } from './SegmentedControl';
@@ -229,6 +231,10 @@ export function DesignerToolPanels({
   const [signOffNotes, setSignOffNotes] = useState('');
   const [signOffPhoto, setSignOffPhoto] = useState<{ readonly name: string; readonly bytes: Uint8Array } | null>(null);
   const [signOffMsg, setSignOffMsg] = useState<string | null>(null);
+  const [dualLogoMsg, setDualLogoMsg] = useState<string | null>(null);
+  const [remediateTarget, setRemediateTarget] = useState<'PDF/A-2b' | 'PDF/X-4'>('PDF/X-4');
+  const [remediateBusy, setRemediateBusy] = useState(false);
+  const [remediateMsg, setRemediateMsg] = useState<string | null>(null);
 
   if (activeTool === 'bleed-crop-marks') {
     return (
@@ -270,7 +276,7 @@ export function DesignerToolPanels({
           <input type="checkbox" checked={designer.includeRegMarks} onChange={(e) => { onChange('includeRegMarks', e.target.checked); }} />
           <span>{isAr ? 'إضافة علامات التسجيل (Registration Targets) في منتصف الحواف' : 'Include edge registration targets alongside corner crop marks'}</span>
         </label>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-finishing-clearance">
           <summary>{isAr ? '✨ قياس خلوص التشطيبات (الفويل والبارز والقص — القفز لأضيق نقطة)' : '✨ Measure Finishing Clearance (Foil, Emboss & Trim — Jump to Tightest Point)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -523,7 +529,7 @@ export function DesignerToolPanels({
             )}
           </div>
         </details>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-missing-glyphs">
           <summary>{isAr ? '🔡 خريطة الحروف المفقودة (تمييز خريطة النص التالفة /ToUnicode عن الحرف غير المطبوع)' : '🔡 Map Missing Glyphs (Distinguish Bad /ToUnicode Text Map vs Missing Printed Glyph)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <button
@@ -590,7 +596,7 @@ export function DesignerToolPanels({
         <p className="field-hint" style={{ alignSelf: 'end', margin: 0 }}>
           {isAr ? 'يفحص الحواف الأربع فعلياً لتمييز التجاوز المرسوم عن الهوامش البيضاء الفارغة.' : 'Samples actual pixels on all 4 outer edges to catch white/empty bleed borders.'}
         </p>
-        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+        <details className="result-more-menu" data-drawer-id="drawer-dieline-audit" style={{ gridColumn: '1 / -1' }}>
           <summary>{isAr ? '✂ تدقيق مسارات القص Dieline (الإغلاق والاستمرارية والتكرار ونقاط الفتح)' : '✂ Audit Dieline Cutting Paths (Closed, Continuous, Duplicate Segments & Open Endpoints)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="actions-row" style={{ marginBlockStart: 0 }}>
@@ -654,7 +660,7 @@ export function DesignerToolPanels({
             ? 'يعرض ألواح C/M/Y/K كمعاينة تقريبية ويُظهر الصفحات التي تحتوي على أحبار خاصة (Spot/Pantone).'
             : 'Generates approximate C/M/Y/K plate sheets and lists pages using Spot/Separation inks.'}
         </p>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-braille-overlay">
           <summary>{isAr ? '⠿ فحص طبقة برايل البارزة (تقاطع القص والطي — اعتماد النص اللمسي عبر مختص)' : '⠿ Prepare a Braille Overlay (Check Trim & Fold Intersections — Specialist Approval Required)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -714,7 +720,7 @@ export function DesignerToolPanels({
             ? 'ارفع النسخة الأولى (مثلاً الإنجليزية) ثم النسخة المترجمة (العربية) للمقارنة واكتشاف اختلاف الصفحات أو المقاسات أو خروج العناوين قرب الحافة.'
             : 'Load Edition A (e.g. English) and Edition B (e.g. Arabic) to audit page drift, trim mismatches, text expansion, and edge clipping.'}
         </p>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-alt-languages">
           <summary>{isAr ? '🌐 معاينة متزامنة للغات البديلة (ربط مراسي الصور + كشف قص التسميات)' : '🌐 Synchronized Alternate-Language Preview (Image Anchor Sync & Clipped Captions)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -776,6 +782,41 @@ export function DesignerToolPanels({
                 </p>
               );
             })()}
+            <div className="actions-row" style={{ marginBlockStart: '0.35rem' }}>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={loadActivePdfBuffer === undefined || activeDocKey === null}
+                onClick={() => {
+                  const inp = document.createElement('input');
+                  inp.type = 'file';
+                  inp.accept = 'application/pdf,.pdf';
+                  inp.onchange = () => {
+                    const f = inp.files?.[0];
+                    if (f === undefined || loadActivePdfBuffer === undefined) return;
+                    void Promise.all([loadActivePdfBuffer(), f.arrayBuffer()])
+                      .then(async ([beforeBuf, afterBuf]) => {
+                        if (beforeBuf === null) return;
+                        const { compareDualPdfVectorLogoGeometry } = await import('@core/engines/designer/complianceRemediationEngine');
+                        const res = await compareDualPdfVectorLogoGeometry(beforeBuf, afterBuf);
+                        if (res.comparison === null) {
+                          setDualLogoMsg(isAr ? 'لم يتم رصد مسارات متجهة قابلة للقياس في أحد الملفين.' : 'No measurable vector paths found in one of the PDFs.');
+                        } else {
+                          const c = res.comparison;
+                          setDualLogoMsg(
+                            `${c.withinTolerance ? '✓' : '⚠'} Measured Dual-PDF: ΔX=${String(c.dxPt)}pt, ΔY=${String(c.dyPt)}pt, ΔW=${String(c.dWidthPt)}pt, ΔH=${String(c.dHeightPt)}pt`,
+                          );
+                        }
+                      })
+                      .catch(() => { setDualLogoMsg(isAr ? 'تعذر قياس مسارات الملفين.' : 'Failed to measure dual-PDF vector paths.'); });
+                  };
+                  inp.click();
+                }}
+              >
+                📐 {isAr ? 'قياس حقيقي لمسارات ملفي PDF (الأصلي مقابل المصدّر)' : 'Measure Real Dual-PDF Vector Paths (Compare Against Exported PDF)'}
+              </button>
+            </div>
+            {dualLogoMsg !== null && <p className="field-hint" style={{ margin: 0 }}>{dualLogoMsg}</p>}
           </div>
         </details>
       </div>
@@ -926,7 +967,8 @@ export function DesignerToolPanels({
             {ocgSplitMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{ocgSplitMsg}</p>}
           </div>
         </details>
-        <details className="result-more-menu">
+        <SecondaryToolsGroup count={2}>
+        <details className="result-more-menu" data-drawer-id="drawer-repeated-artwork">
           <summary>{isAr ? '🖼 تدقيق الأعمال المكررة بمقاسات ودورات مختلفة + ورقة معاينة Contact Sheet' : '🖼 Audit Repeated Artwork (Scale & Rotation Variance) + Contact Sheet PDF'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <button
@@ -956,7 +998,7 @@ export function DesignerToolPanels({
             {repeatedArtSummary !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{repeatedArtSummary}</p>}
           </div>
         </details>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-physical-signoff">
           <summary>{isAr ? '📸 توثيق الاعتماد الورقي الفعلي (مجلد عمل محلي منفصل عن ملف العميل)' : '📸 Record Physical Print Sign-Off (Separate Local Job Folder ZIP)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -1012,6 +1054,7 @@ export function DesignerToolPanels({
             {signOffMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{signOffMsg}</p>}
           </div>
         </details>
+        </SecondaryToolsGroup>
       </div>
     );
   }
@@ -1088,7 +1131,7 @@ export function DesignerToolPanels({
             </span>
           </div>
         )}
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-paper-tint">
           <summary>{isAr ? '📄 محاكاة لون الورق (مقارنة ورق دافئ مقابل ناصع — تقريب شاشة)' : '📄 Simulate Paper Tint (Compare Warm vs Bright Stock Swatches — Approximation)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -1170,7 +1213,7 @@ export function DesignerToolPanels({
             })()}
           </div>
         </details>
-        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+        <details className="result-more-menu" data-drawer-id="drawer-barcode-geometry" style={{ gridColumn: '1 / -1' }}>
           <summary>{isAr ? '║▌ فحص هندسة الباركود عند المقاس النهائي (X-Dimension + المنطقة الهادئة)' : '║▌ Check Barcode Geometry at Final Scale (Module X-Dim & Quiet Zones)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -1232,7 +1275,7 @@ export function DesignerToolPanels({
             ? `يفصل تحذير النص الصغير متعدد الأحبار (≤ ${String(designer.richBlackMaxTextPt)} pt) عن الخلفيات السوداء المقصودة والعناوين الكبيرة، كما يرصد العناصر البيضاء المضبوطة على Overprint.`
             : `Separates multi-ink small-text warnings (≤ ${String(designer.richBlackMaxTextPt)} pt) from intentional rich-black backgrounds/large headlines, and flags white-overprint hazards.`}
         </p>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-white-overprint">
           <summary>{isAr ? '⬜ فحص العناصر البيضاء بالطباعة الفوقية وسياق الألواح (طلب بروفة مطبعة)' : '⬜ Inspect White Overprint Objects & Plate Context (Printer Proof Advisory)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <button
@@ -1277,6 +1320,44 @@ export function DesignerToolPanels({
             { value: 'PDF/X-4', label: 'PDF/X-4 (Modern Live Transparency)' },
           ]}
         />
+        <div className="storage-explain-box" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <strong>🛠 {isAr ? 'معالجة وتصدير نسخة مطابقة (PDF/A-2b أو PDF/X-4 Remediation)' : 'One-Click PDF/A-2b & PDF/X-4 Compliance Remediation'}</strong>
+          <div className="actions-row" style={{ marginBlockStart: 0 }}>
+            <SegmentedControl
+              label={isAr ? 'معيار التصحيح' : 'Remediation target'}
+              value={remediateTarget}
+              onChange={(v) => { setRemediateTarget(v); }}
+              options={[
+                { value: 'PDF/X-4' as const, label: 'PDF/X-4 (Print)' },
+                { value: 'PDF/A-2b' as const, label: 'PDF/A-2b (Archive)' },
+              ]}
+            />
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={loadActivePdfBuffer === undefined || activeDocKey === null || remediateBusy}
+              onClick={() => {
+                if (loadActivePdfBuffer === undefined) return;
+                setRemediateBusy(true);
+                setRemediateMsg(null);
+                void loadActivePdfBuffer()
+                  .then(async (buf) => {
+                    if (buf === null) return;
+                    const { remediatePdfCompliance } = await import('@core/engines/designer/complianceRemediationEngine');
+                    const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                    const res = await remediatePdfCompliance(buf, remediateTarget, 'remediated-doc.pdf');
+                    triggerArtifactDownload(res.artifact);
+                    setRemediateMsg(`✓ ${res.target}: ${res.actionsApplied.join(' · ')}`);
+                  })
+                  .catch(() => { setRemediateMsg(isAr ? 'تعذر تشغيل تصحيح المعيار.' : 'Compliance remediation failed.'); })
+                  .finally(() => { setRemediateBusy(false); });
+              }}
+            >
+              ⬇ {remediateBusy ? (isAr ? 'جارٍ المعالجة...' : 'Remediating...') : (isAr ? `تصدير نسخة ${remediateTarget}` : `Export ${remediateTarget} Copy`)}
+            </button>
+          </div>
+          {remediateMsg !== null && <small className="text-safe">{remediateMsg}</small>}
+        </div>
       </div>
     );
   }
@@ -1290,7 +1371,7 @@ export function DesignerToolPanels({
             ? 'يسرد الصفحات التي تستخدم مجموعات شفافية أو أقنعة ناعمة (SMask) أو أوضاع دمج مثل Multiply وScreen قد تتشوه في المطابع القديمة.'
             : 'Lists every page using live transparency groups, soft masks, reduced opacity, or non-Normal blend modes.'}
         </p>
-        <details className="result-more-menu" open>
+        <details className="result-more-menu" data-drawer-id="drawer-transparency-edges" open>
           <summary>{isAr ? '🏁 مقارنة حواف الشفافية فوق خلفية سوداء وبيضاء وشطرنجية لكشف الهالات' : '🏁 Compare Transparency Edges Over Black, White & Checkerboard Backdrops'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <SegmentedControl
@@ -1322,7 +1403,7 @@ export function DesignerToolPanels({
         <label className="field"><span>{isAr ? 'عدد الأعمدة (1–12)' : 'Columns (1–12)'}</span><input type="number" min={1} max={12} className="text-input" value={designer.guideColumns} onChange={(e) => { onChange('guideColumns', Math.min(12, Math.max(1, Number(e.target.value) || 3))); }} /></label>
         <label className="field"><span>{isAr ? 'الفجوة بين الأعمدة (مم)' : 'Column gutter (mm)'}</span><input type="number" min={0} max={20} className="text-input" value={designer.guideGutterMm} onChange={(e) => { onChange('guideGutterMm', Math.min(20, Math.max(0, Number(e.target.value) || 5))); }} /></label>
         <label className="field"><span>{isAr ? 'شبكة الأسطر (pt — 0 لإخفائها)' : 'Baseline grid (pt — 0 off)'}</span><input type="number" min={0} max={48} className="text-input" value={designer.guideBaselinePt} onChange={(e) => { onChange('guideBaselinePt', Math.min(48, Math.max(0, Number(e.target.value) || 0))); }} /></label>
-        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+        <details className="result-more-menu" data-drawer-id="drawer-tile-seams" style={{ gridColumn: '1 / -1' }}>
           <summary>{isAr ? '🧱 فحص فواصل ألواح العرض العريض (إزاحة الفاصل بعيداً عن الوجوه والنصوص والباركود)' : '🧱 Check Wide-Display Tile Seams (Shift Joins Away from Faces, Text & Codes)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -1541,7 +1622,7 @@ export function DesignerToolPanels({
             )}
           </div>
         </details>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-press-corrections">
           <summary>{isAr ? `📌 جمع تصحيحات المطبعة بدبابيس مرقّمة + تصدير قصاصات الأدلة للمطبعة (${String(pressPins.length)})` : `📌 Collect Press Corrections (Numbered Pins + Cropped Evidence PDF — ${String(pressPins.length)})`}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -1744,7 +1825,7 @@ export function DesignerToolPanels({
             </ul>
           </div>
         </details>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-jacket-spread">
           <summary>{isAr ? '📕 تخطيط غلاف الكتاب الكامل Jacket Spread (غلاف + طيّات + مفاصل + كعب + تصدير قالب بأبعاد)' : '📕 Plan a Book Jacket Spread (Flaps, Hinges & Spine + Dimensioned Overlay PDF)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -1859,13 +1940,17 @@ export function DesignerToolPanels({
           <input type="checkbox" checked={designer.stepCropMarks} onChange={(e) => { onChange('stepCropMarks', e.target.checked); }} />
           <span>{isAr ? 'رسم علامات قص حول كل بطاقة' : 'Draw cut crop marks around every tile'}</span>
         </label>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-vdp-reconcile">
           <summary>{isAr ? '📬 مطابقة البيانات المتغيرة VDP (كشف الأرقام المفقودة والأسماء الزائدة والمكررة قبل الإرسال)' : '📬 Reconcile Variable Data (Flag Missing IDs, Overset Names & Duplicates Before Dispatch)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
-            <div className="form-grid">
-              <label className="field"><span>{isAr ? 'قائمة المراسلة CSV (ID,Name)' : 'Mailing list CSV (ID,Name)'}</span><textarea className="text-input" dir="ltr" rows={4} value={vdpMailCsv} onChange={(e) => { setVdpMailCsv(e.target.value); }} /></label>
-              <label className="field"><span>{isAr ? 'نص كل صفحة مولّدة (سطر لكل صفحة)' : 'Generated page texts (one line per page)'}</span><textarea className="text-input" dir="ltr" rows={4} value={vdpSamplePagesText} onChange={(e) => { setVdpSamplePagesText(e.target.value); }} /></label>
-            </div>
+            <EditableCsvTable
+              label={isAr ? 'قائمة المراسلة (ID, Name)' : 'Mailing List (ID, Name)'}
+              csvValue={vdpMailCsv}
+              onChangeCsv={setVdpMailCsv}
+              columns={['ID', 'Name']}
+              exampleCsv={'ID,Name\nM-001,Salim Al-Harthi\nM-002,Fatma Al-Lawati'}
+            />
+            <label className="field"><span>{isAr ? 'نص كل صفحة مولّدة (سطر لكل صفحة)' : 'Generated page texts (one line per page)'}</span><textarea className="text-input" dir="ltr" rows={3} value={vdpSamplePagesText} onChange={(e) => { setVdpSamplePagesText(e.target.value); }} /></label>
             {(() => {
               const vdpRep = reconcileVariableDataMailingList(vdpMailCsv, vdpSamplePagesText.split('\n'));
               return (

@@ -11,6 +11,19 @@ import {
   classifyExportVariantRole,
 } from '@core/utils/roadmapStage7Utils';
 import { getPreflightFixBridge } from '@core/utils/top10UpgradesUtils';
+import { buildCompactOutcomePill } from '@core/utils/uxPolishBatch1Utils';
+import {
+  applySmartNameChip,
+  getNextBestStepChains,
+  type SmartNameChipKind,
+} from '@core/utils/uxPolishBatch2Utils';
+import {
+  isDesktopFolderSaveSupported,
+  pickDesktopDestinationFolder,
+  saveArtifactsToDesktopFolder,
+  type DirectoryHandleLike,
+} from '@core/utils/uxPolishBatch3Utils';
+import { ReadabilityLoupeModal } from './ReadabilityLoupeModal';
 import { getPostSaveLocationHint } from '@core/utils/uxStage5Utils';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
@@ -63,7 +76,7 @@ export interface ResultCardProps {
   readonly onOpenBeforeAfter: (afterBuffer: ArrayBuffer) => void;
   readonly onOpenQuickViewer: (fileName: string, buffer: ArrayBuffer, initialPage?: number) => void;
   readonly onJumpToFixTool?: (tool: ActiveWorkspaceTool) => void;
-  readonly onContinueWithArtifact: (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both') => void;
+  readonly onContinueWithArtifact: (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both', nextTool?: ActiveWorkspaceTool) => void;
   readonly onArtifactDownloaded?: (fileName: string) => void;
   readonly onRepeatOnAnotherFile?: () => void;
   readonly onStartOver: () => void;
@@ -80,6 +93,9 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
   const [testOpenStatus, setTestOpenStatus] = useState<'idle' | 'ok' | 'fail'>('idle');
   const [reopenVerify, setReopenVerify] = useState<ExportVerificationResult | null>(null);
   const [receiptIncludeNames, setReceiptIncludeNames] = useState(false);
+  const [loupeTarget, setLoupeTarget] = useState<{ readonly fileName: string; readonly buffer: ArrayBuffer } | null>(null);
+  const [desktopFolderHandle, setDesktopFolderHandle] = useState<DirectoryHandleLike | null>(null);
+  const [folderSaveMsg, setFolderSaveMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setDownloadedItem(null);
@@ -87,6 +103,8 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
     setReopenVerify(null);
     setTestOpenPw('');
     setTestOpenStatus('idle');
+    setLoupeTarget(null);
+    setFolderSaveMsg(null);
     const init: Record<number, string> = {};
     result.artifacts.forEach((a, idx) => { init[idx] = a.fileName; });
     setCustomNames(init);
@@ -119,8 +137,49 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
     <section className="card result-card" data-testid="result-card">
       <header className="result-header">
         <h2 className="result-title" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}><span className="result-check-anim" aria-hidden="true">✓</span>{result.artifacts.length === 0 ? (isAr ? "اكتمل الفحص المحلي" : "Local Check Complete") : dict.app.readyResultTitle}</h2>
-        <span className="meta-chip">{result.durationMs} ms</span>
+        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+          {(() => {
+            const firstArt = result.artifacts[0];
+            const pill =
+              firstArt !== undefined && report !== undefined
+                ? buildCompactOutcomePill({ originalBytes: report.originalBytes, resultBytes: firstArt.byteLength, isAr })
+                : null;
+            return pill !== null ? <span className="badge-pill send-badge--ok tabular-num">{pill}</span> : null;
+          })()}
+          <span className="meta-chip">{result.durationMs} ms</span>
+        </div>
       </header>
+
+      {result.artifacts.length > 0 && isDesktopFolderSaveSupported() && (
+        <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.5rem', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={() => {
+              void (async () => {
+                const handle = desktopFolderHandle ?? (await pickDesktopDestinationFolder());
+                if (handle === null) return;
+                setDesktopFolderHandle(handle);
+                const mapped = result.artifacts.map((art, i) => ({
+                  ...art,
+                  fileName: sanitizeFileName(customNames[i] ?? art.fileName, extensionForMime(art.mimeType)),
+                }));
+                const written = await saveArtifactsToDesktopFolder(handle, mapped);
+                setFolderSaveMsg(
+                  isAr
+                    ? `✓ تم حفظ ${String(written)} ملف مباشرة داخل المجلد «${handle.name}».`
+                    : `✓ Saved ${String(written)} file(s) directly to folder "${handle.name}".`,
+                );
+              })();
+            }}
+          >
+            📁 {desktopFolderHandle !== null
+              ? (isAr ? `حفظ مباشر في مجلد «${desktopFolderHandle.name}»` : `Save All to "${desktopFolderHandle.name}"`)
+              : (isAr ? 'حفظ مباشر في مجلد على الجهاز' : 'Save Directly to Desktop Folder')}
+          </button>
+          {folderSaveMsg !== null && <small className="text-safe">{folderSaveMsg}</small>}
+        </div>
+      )}
 
       {result.artifacts.length > 0 && (() => {
         const first = result.artifacts[0];
@@ -420,6 +479,11 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                   </button>
                 )}
                 {isPdf && (
+                  <button type="button" className="btn btn--sm" onClick={() => { setLoupeTarget({ fileName: safeFinalName, buffer: artifact.buffer }); }}>
+                    🔎 {isAr ? 'عدسة الوضوح 1:1' : '1:1 Loupe'}
+                  </button>
+                )}
+                {isPdf && (
                   <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace'); }}>
                     ➜ {isAr ? 'إرسال إلى أداة أخرى' : 'Send to another tool'}
                   </button>
@@ -434,6 +498,45 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                   ))}
                 </div>
               )}
+            </div>
+
+            {isPdf && (
+              <div className="next-best-step-bar" role="region" aria-label={isAr ? 'الخطوة التالية المقترحة' : 'Suggested next steps'}>
+                <span className="field-hint" style={{ margin: 0, fontWeight: 700 }}>{isAr ? 'الخطوة التالية:' : 'Next best step:'}</span>
+                {getNextBestStepChains(result.tool).map((step) => (
+                  <button
+                    key={`next-${step.targetTool}`}
+                    type="button"
+                    className="chip-pill"
+                    onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace', step.targetTool); }}
+                  >
+                    ➜ {isAr ? step.labelAr : step.labelEn}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="chips-scroll-row" style={{ marginBlockStart: '0.35rem' }} aria-label={isAr ? 'وسوم تسمية سريعة' : 'Smart output naming chips'}>
+              {(
+                [
+                  ['date', isAr ? '+ تاريخ اليوم' : '+ Date'],
+                  ['signed', '+ _Signed'],
+                  ['small', '+ _Small'],
+                  ['ar', '+ _AR'],
+                  ['print', '+ _Print'],
+                ] as readonly (readonly [SmartNameChipKind, string])[]
+              ).map(([chip, label]) => (
+                <button
+                  key={`nc-${chip}`}
+                  type="button"
+                  className="chip-pill"
+                  onClick={() => {
+                    const nextName = applySmartNameChip(safeFinalName, chip);
+                    setCustomNames((prev) => ({ ...prev, [idx]: nextName }));
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
             <details className="result-more-menu">
@@ -632,6 +735,11 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
           )}
         </div>
       )}
+      <ReadabilityLoupeModal
+        fileName={loupeTarget?.fileName ?? ''}
+        buffer={loupeTarget?.buffer ?? null}
+        onClose={() => { setLoupeTarget(null); }}
+      />
     </section>
   );
 }

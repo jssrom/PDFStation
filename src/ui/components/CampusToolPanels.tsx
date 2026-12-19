@@ -25,6 +25,11 @@ import { PrintSheetDiagram } from './PrintSheetDiagram';
 import { RedactionProofView } from './RedactionProofView';
 import { SegmentedControl } from './SegmentedControl';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
+import { computeBeforeYouPrintSummary } from '@core/utils/uxPolishBatch2Utils';
+import { DateQuickPicker } from './DateQuickPicker';
+import { BookmarkVisualEditor } from './BookmarkVisualEditor';
+import { LiveLayoutDiagram } from './LiveLayoutDiagram';
+import { VisualCropHandles } from './VisualCropHandles';
 import { SignaturePad } from './SignaturePad';
 
 export interface CampusOptionsState {
@@ -166,6 +171,8 @@ export function CampusToolPanels({
   const [printPricePerSheet, setPrintPricePerSheet] = useState(0.05);
   const [printBudgetLimit, setPrintBudgetLimit] = useState(1.0);
   const [printDoubleSided, setPrintDoubleSided] = useState(true);
+  const [cleanroomBusy, setCleanroomBusy] = useState(false);
+  const [cleanroomMsg, setCleanroomMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (activeTool !== 'offline-ocr') return;
@@ -190,8 +197,23 @@ export function CampusToolPanels({
   };
 
   if (activeTool === 'nup-handout') {
+    const printImpact = computeBeforeYouPrintSummary({
+      totalPages: Math.max(4, activeDocPageCount || 12),
+      pagesPerSide: campus.nupSlidesPerPage,
+      monochromeOnly: false,
+    });
     return (
       <div className="tool-panel">
+        <LiveLayoutDiagram
+          kind="nup"
+          slidesPerPage={campus.nupSlidesPerPage}
+          orientation={campus.nupOrientation}
+          includeNotes={campus.nupIncludeNotes}
+          rtlOrder={campus.nupRtlOrder}
+        />
+        <div className="alert-banner alert-banner--safe" role="status">
+          <span>🖨 {isAr ? printImpact.labelAr : printImpact.labelEn}</span>
+        </div>
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'عدد الشرائح / صفحة A4' : 'Slides per A4 Sheet'}</span>
@@ -324,6 +346,11 @@ export function CampusToolPanels({
           <input type="checkbox" checked={campus.cropUniformAllPages} onChange={(e) => { onChange('cropUniformAllPages', e.target.checked); }} />
           <span>{isAr ? 'توحيد مقاس القص لجميع الصفحات (مثالي للمذاكرة على التابلت)' : 'Use same uniform crop box for all pages (prevents size jumps on tablets)'}</span>
         </label>
+        <VisualCropHandles
+          paddingPt={campus.cropPaddingPt}
+          onChangePaddingPt={(pt) => { onChange('cropPaddingPt', pt); }}
+          onChangeUniformAll={(u) => { onChange('cropUniformAllPages', u); }}
+        />
       </div>
     );
   }
@@ -446,20 +473,13 @@ export function CampusToolPanels({
 
   if (activeTool === 'edit-bookmarks') {
     return (
-      <div className="tool-panel">
-        <button type="button" className="btn btn--sm" onClick={() => {
-          onChange('bookmarks', [...campus.bookmarks, { id: `bm-${String(Date.now())}`, title: `Chapter ${String(campus.bookmarks.length + 1)}`, pageNumber: 1 }]);
-        }}>+ {isAr ? 'إضافة فصل' : 'Add Bookmark'}</button>
-        <ul className="doc-list">
-          {campus.bookmarks.map((bm, idx) => (
-            <li key={bm.id} className="doc-item">
-              <input type="text" className="text-input" value={bm.title} onChange={(e) => { onChange('bookmarks', campus.bookmarks.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it))); }} />
-              <input type="number" min={1} className="text-input" style={{ inlineSize: '90px' }} value={bm.pageNumber} onChange={(e) => { onChange('bookmarks', campus.bookmarks.map((it, i) => (i === idx ? { ...it, pageNumber: Math.max(1, Number(e.target.value) || 1) } : it))); }} />
-              <button type="button" className="icon-btn" onClick={() => { onChange('bookmarks', campus.bookmarks.filter((_, i) => i !== idx)); }}>×</button>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <BookmarkVisualEditor
+        bookmarks={campus.bookmarks}
+        maxPage={Math.max(1, activeDocPageCount)}
+        onChangeBookmarks={(next) => {
+          onChange('bookmarks', next.map((b) => ({ id: b.id, title: b.title, pageNumber: b.pageNumber })));
+        }}
+      />
     );
   }
 
@@ -485,6 +505,7 @@ export function CampusToolPanels({
           <label className="field"><span>{isAr ? 'العرض (نقطة)' : 'Width (pt)'}</span><input type="number" min={50} max={300} className="text-input" value={campus.sigWidthPt} onChange={(e) => { onChange('sigWidthPt', Math.max(50, Number(e.target.value) || 140)); }} /></label>
         </div>
         <label className="checkbox-label"><input type="checkbox" checked={campus.sigIncludeDate} onChange={(e) => { onChange('sigIncludeDate', e.target.checked); }} /><span>{isAr ? 'إضافة تاريخ اليوم' : 'Add today’s date'}</span></label>
+        <DateQuickPicker onPickDateText={() => { onChange('sigIncludeDate', true); }} />
       </div>
     );
   }
@@ -699,6 +720,46 @@ export function CampusToolPanels({
           <label className="field"><span>{isAr ? 'علامة نسب الملخص' : 'Attribution Watermark'}</span><input type="text" className="text-input" value={campus.shareWatermarkText} onChange={(e) => { onChange('shareWatermarkText', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'كلمة مرور قفل التعديل' : 'Edit-Lock Password'}</span><input type="password" className="text-input" value={campus.shareOwnerPassword} onChange={(e) => { onChange('shareOwnerPassword', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        </div>
+        <div className="storage-explain-box" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+          <strong>🏛 {isAr ? 'تصدير «الغرفة النظيفة» للبوابات الحكومية والقانونية (Cleanroom Preset)' : 'One-Click "Portal & Legal Cleanroom" Export Preset'}</strong>
+          <small className="field-hint" style={{ margin: 0 }}>
+            {isAr
+              ? 'يدمج تسطيح النماذج + إزالة JavaScript وLaunch + مسح XMP/PieceInfo والمرفقات + توليد شهادة بصمة SHA-256 في خطوة واحدة.'
+              : 'Combines form flattening, JavaScript/Launch stripping, XMP/PieceInfo & attachment purge, and a SHA-256 verification certificate in one click.'}
+          </small>
+          <div className="actions-row" style={{ marginBlockStart: 0 }}>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={activeDocKey === null || cleanroomBusy}
+              onClick={() => {
+                setCleanroomBusy(true);
+                setCleanroomMsg(null);
+                void loadActivePdfBuffer()
+                  .then(async (buf) => {
+                    if (buf === null) return;
+                    const { executePortalLegalCleanroomExport } = await import('@core/engines/roadmap/cleanroomPresetEngine');
+                    const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                    const res = await executePortalLegalCleanroomExport(buf, 'legal-submission');
+                    triggerArtifactDownload(res.pdfArtifact);
+                    triggerArtifactDownload(res.receiptArtifact);
+                    setCleanroomMsg(
+                      isAr
+                        ? `✓ تم تصدير نسخة Cleanroom + شهادة SHA-256 (${res.sha256Hex.slice(0, 12)}...).`
+                        : `✓ Exported Cleanroom PDF + SHA-256 receipt (${res.sha256Hex.slice(0, 12)}...).`,
+                    );
+                  })
+                  .catch(() => {
+                    setCleanroomMsg(isAr ? 'تعذر تشغيل تصدير الغرفة النظيفة.' : 'Failed to run Cleanroom export.');
+                  })
+                  .finally(() => { setCleanroomBusy(false); });
+              }}
+            >
+              🛡 {cleanroomBusy ? (isAr ? 'جارٍ التعقيم...' : 'Sanitizing...') : (isAr ? 'تصدير نسخة Cleanroom + شهادة SHA-256' : 'Export Cleanroom PDF + SHA-256 Receipt')}
+            </button>
+          </div>
+          {cleanroomMsg !== null && <small className="text-safe">{cleanroomMsg}</small>}
         </div>
       </div>
     );

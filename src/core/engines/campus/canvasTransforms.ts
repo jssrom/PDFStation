@@ -335,3 +335,129 @@ export async function executeRemoveBlankPages(
     removedPages,
   };
 }
+
+/**
+ * Suggestion #64: Estimates small scan tilt angle in degrees (-6° to +6°)
+ * by maximizing row-sum variance of dark ink pixels across candidate shear angles.
+ */
+export function estimateScanSkewAngleDeg(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+): number {
+  if (width < 16 || height < 16) return 0;
+  const stepX = Math.max(1, Math.floor(width / 120));
+  const stepY = Math.max(1, Math.floor(height / 120));
+  const cx = width / 2;
+  const cy = height / 2;
+
+  let bestAngle = 0;
+  let bestVariance = -1;
+
+  for (let deg = -6; deg <= 6; deg += 0.5) {
+    const rad = (deg * Math.PI) / 180;
+    const tanA = Math.tan(rad);
+    const rowBins = new Float64Array(height);
+
+    for (let y = 0; y < height; y += stepY) {
+      for (let x = 0; x < width; x += stepX) {
+        const idx = (y * width + x) * 4;
+        const lum = 0.299 * (rgba[idx] ?? 255) + 0.587 * (rgba[idx + 1] ?? 255) + 0.114 * (rgba[idx + 2] ?? 255);
+        if (lum < 165) {
+          const rotY = cy + (y - cy) + (x - cx) * tanA;
+          const y0 = Math.floor(rotY);
+          const frac = rotY - y0;
+          if (y0 >= 0 && y0 < height) {
+            rowBins[y0] = (rowBins[y0] ?? 0) + (1 - frac);
+          }
+          if (y0 + 1 >= 0 && y0 + 1 < height) {
+            rowBins[y0 + 1] = (rowBins[y0 + 1] ?? 0) + frac;
+          }
+        }
+      }
+    }
+
+    let mean = 0;
+    for (let i = 0; i < height; i += 1) mean += rowBins[i] ?? 0;
+    mean /= height;
+    let variance = 0;
+    for (let i = 0; i < height; i += 1) {
+      const diff = (rowBins[i] ?? 0) - mean;
+      variance += diff * diff;
+    }
+    if (
+      variance > bestVariance + 1e-6 ||
+      (Math.abs(variance - bestVariance) <= 1e-6 && Math.abs(deg) < Math.abs(bestAngle))
+    ) {
+      bestVariance = variance;
+      bestAngle = deg;
+    }
+  }
+
+  return Number(bestAngle.toFixed(1));
+}
+
+/**
+ * Suggestion #64: Levels uneven lighting shadows using a coarse local paper-background grid,
+ * whitens gray phone-photo paper, and preserves crisp dark ink text.
+ */
+export function applyShadowRemovalAndWhitenRgba(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  whiteLiftStrength = 0.85,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(rgba.length);
+  if (width <= 0 || height <= 0) return out;
+
+  const gridCols = Math.max(1, Math.min(12, Math.round(width / 48)));
+  const gridRows = Math.max(1, Math.min(16, Math.round(height / 48)));
+  const cellW = width / gridCols;
+  const cellH = height / gridRows;
+  const bgEst = new Float32Array(gridCols * gridRows);
+
+  for (let gr = 0; gr < gridRows; gr += 1) {
+    for (let gc = 0; gc < gridCols; gc += 1) {
+      const x0 = Math.floor(gc * cellW);
+      const x1 = Math.min(width, Math.ceil((gc + 1) * cellW));
+      const y0 = Math.floor(gr * cellH);
+      const y1 = Math.min(height, Math.ceil((gr + 1) * cellH));
+      let maxLum = 140;
+      for (let y = y0; y < y1; y += 2) {
+        for (let x = x0; x < x1; x += 2) {
+          const i = (y * width + x) * 4;
+          const lum = 0.299 * (rgba[i] ?? 255) + 0.587 * (rgba[i + 1] ?? 255) + 0.114 * (rgba[i + 2] ?? 255);
+          if (lum > maxLum) maxLum = lum;
+        }
+      }
+      bgEst[gr * gridCols + gc] = Math.max(110, maxLum);
+    }
+  }
+
+  const strength = Math.max(0.2, Math.min(1, whiteLiftStrength));
+  for (let y = 0; y < height; y += 1) {
+    const gr = Math.min(gridRows - 1, Math.floor(y / cellH));
+    for (let x = 0; x < width; x += 1) {
+      const gc = Math.min(gridCols - 1, Math.floor(x / cellW));
+      const localBg = bgEst[gr * gridCols + gc] ?? 230;
+      const gain = 1 + ((255 / localBg) - 1) * strength;
+      const i = (y * width + x) * 4;
+      const r = Math.min(255, Math.round((rgba[i] ?? 255) * gain));
+      const g = Math.min(255, Math.round((rgba[i + 1] ?? 255) * gain));
+      const b = Math.min(255, Math.round((rgba[i + 2] ?? 255) * gain));
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (lum > 236) {
+        out[i] = 255;
+        out[i + 1] = 255;
+        out[i + 2] = 255;
+      } else {
+        out[i] = r;
+        out[i + 1] = g;
+        out[i + 2] = b;
+      }
+      out[i + 3] = 255;
+    }
+  }
+
+  return out;
+}

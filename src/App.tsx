@@ -77,6 +77,39 @@ import {
 } from '@core/utils/roadmapStage6Utils';
 import { getDestructiveCostPreview } from '@core/utils/uxIntelligence';
 import {
+  buildConcreteJobSummary,
+  buildErrorRescueCard,
+  buildFileHealthChips,
+  detectSmartDropSuggestion,
+  ERRAND_RECIPES,
+  NESTED_DRAWER_DIRECTORY,
+  openIndexedDrawerById,
+  type ErrandRecipeSpec,
+  type SmartDropSuggestion,
+} from '@core/utils/uxPolishBatch1Utils';
+import {
+  detectSidewaysPages,
+  FIRST_VISIT_SPOTLIGHT_STEPS,
+  loadActiveWorkspaceProfile,
+  loadSpotlightDismissed,
+  saveActiveWorkspaceProfile,
+  saveSpotlightDismissed,
+  WORKSPACE_PROFILES,
+  type WorkspaceProfileId,
+} from '@core/utils/uxPolishBatch2Utils';
+import {
+  computePerPageProgressCounter,
+  computeProportionalBarPercent,
+  detectBatchCleanupOpportunity,
+  evaluateDigitalSignatureGuard,
+  sortItemsByQuickMode,
+  type DocQuickSortMode,
+} from '@core/utils/uxPolishBatch3Utils';
+import { StorageCacheManager } from '@ui/components/StorageCacheManager';
+import { useA11yDisplay } from '@ui/hooks/useA11yDisplay';
+import { useClipboardIngest } from '@ui/hooks/useClipboardIngest';
+import { usePowerShortcuts } from '@ui/hooks/usePowerShortcuts';
+import {
   computeBatchSummary,
   createFailureRecoveryContext,
   estimateRemainingProcessing,
@@ -96,7 +129,6 @@ import {
   saveAccentPreset,
   saveThemePreference,
   saveUserPreferences,
-  setUniversityLabModeActive,
   togglePinnedTool,
   type AccentPresetId,
   type DocumentDirectionPref,
@@ -149,7 +181,7 @@ interface LoadedDocument {
   readonly memoryBuffer?: ArrayBuffer;
 }
 
-const APP_VERSION = '5.4.0';
+const APP_VERSION = '5.5.0';
 const GENERATOR_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isGenerator === true).map((t) => t.id));
 const READ_ONLY_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isReadOnly === true).map((t) => t.id));
 const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isMultiDoc === true).map((t) => t.id));
@@ -224,13 +256,16 @@ export function App() {
   const [progressStageKey, setProgressStageKey] = useState<string>('');
   const [sampleOutcomeNote, setSampleOutcomeNote] = useState<string | null>(null);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
+  const [textScalePct, setTextScalePct] = useState(100);
+  const [highContrastMode, setHighContrastMode] = useState(false);
 
-  useEffect(() => {
-    document.documentElement.dataset.easyMode = prefs.easyMode ? 'true' : 'false';
-    document.documentElement.dataset.lowVision = prefs.lowVisionMode === true ? 'true' : 'false';
-    document.documentElement.dataset.labMode = prefs.universityLabMode === true ? 'true' : 'false';
-    setUniversityLabModeActive(prefs.universityLabMode === true);
-  }, [prefs.easyMode, prefs.lowVisionMode, prefs.universityLabMode]);
+  useA11yDisplay({
+    easyMode: prefs.easyMode,
+    lowVisionMode: prefs.lowVisionMode === true,
+    universityLabMode: prefs.universityLabMode === true,
+    highContrastMode,
+    textScalePct,
+  });
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
@@ -284,6 +319,14 @@ export function App() {
   const [importedTicket, setImportedTicket] = useState<SettingsOnlyJobTicket | null>(null);
   const [restoredCropPages1, setRestoredCropPages1] = useState<readonly number[]>([]);
   const [workflowDrawerOpen, setWorkflowDrawerOpen] = useState(false);
+  // Batch 1 UX Polish (#6 Plain-Language, #10 Smart Drop Assistant, #11 Guided Errand Recipes)
+  const [plainLanguageMode, setPlainLanguageMode] = useState(true);
+  const [smartDropHint, setSmartDropHint] = useState<SmartDropSuggestion | null>(null);
+  const [activeRecipe, setActiveRecipe] = useState<ErrandRecipeSpec | null>(null);
+  // Batch 2 UX Polish (#16 Clipboard Paste, #23 First-Visit Spotlight, #24 Workspace Profiles)
+  const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const [spotlightStepIdx, setSpotlightStepIdx] = useState<number>(() => (loadSpotlightDismissed() ? -1 : 0));
+  const [activeProfileId, setActiveProfileId] = useState<WorkspaceProfileId>(() => loadActiveWorkspaceProfile());
   const [beforeAfterBuffers, setBeforeAfterBuffers] = useState<{ readonly before: ArrayBuffer; readonly after: ArrayBuffer } | null>(null);
 
   const [images, setImages] = useState<readonly ImageInputItem[]>([]);
@@ -676,15 +719,34 @@ export function App() {
 
   const handleFileInputChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files;
-    if (list !== null && list.length > 0) void ingestFiles(Array.from(list));
+    if (list !== null && list.length > 0) {
+      const arr = Array.from(list);
+      setSmartDropHint(detectSmartDropSuggestion(activeTool, arr));
+      void ingestFiles(arr);
+    }
     e.target.value = '';
-  }, [ingestFiles]);
+  }, [activeTool, ingestFiles]);
+
+  const handleClipboardPasteFiles = useCallback((pastedFiles: readonly File[]) => {
+    setSmartDropHint(detectSmartDropSuggestion(activeTool, pastedFiles));
+    setClipboardNotice(
+      isAr
+        ? `📋 تم لصق ${String(pastedFiles.length)} ملف من الحافظة مباشرة إلى مساحة العمل.`
+        : `📋 Pasted ${String(pastedFiles.length)} file(s) from clipboard directly into workspace.`,
+    );
+    void ingestFiles(pastedFiles);
+  }, [activeTool, ingestFiles, isAr]);
+  useClipboardIngest(handleClipboardPasteFiles);
 
   const handleDrop = useCallback((e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDraggingFiles(false);
-    if (e.dataTransfer.files.length > 0) void ingestFiles(Array.from(e.dataTransfer.files));
-  }, [ingestFiles]);
+    if (e.dataTransfer.files.length > 0) {
+      const arr = Array.from(e.dataTransfer.files);
+      setSmartDropHint(detectSmartDropSuggestion(activeTool, arr));
+      void ingestFiles(arr);
+    }
+  }, [activeTool, ingestFiles]);
 
   useEffect(() => {
     let dragDepth = 0;
@@ -776,6 +838,62 @@ export function App() {
     setSelectedPages(new Set());
     showUndoToast(isAr ? 'تم حذف صفحة واحدة.' : 'Deleted 1 page.');
   }, [activeGridEntries, isAr, pagesHistory, showUndoToast]);
+
+  const handleDuplicatePage = useCallback((index: number) => {
+    const gIdx = activeGridEntries[index]?.globalIndex;
+    if (gIdx === undefined) return;
+    pagesHistory.set((prev) => {
+      const target = prev[gIdx];
+      if (target === undefined) return prev;
+      const copy = [...prev];
+      copy.splice(gIdx + 1, 0, { ...target });
+      return copy;
+    });
+    showUndoToast(isAr ? 'تم تكرار الصفحة بنجاح.' : 'Duplicated 1 page.');
+  }, [activeGridEntries, isAr, pagesHistory, showUndoToast]);
+
+  const handleQuickSortDocs = useCallback((mode: DocQuickSortMode) => {
+    setDocs((prev) => {
+      const sorted = sortItemsByQuickMode(
+        prev.map((d) => ({ doc: d, fileName: d.report.fileName, pageCount: d.report.pageCount })),
+        mode,
+      ).map((x) => x.doc);
+      if (activeTool === 'merge') {
+        const reordered: PageReference[] = [];
+        for (const item of sorted) {
+          reordered.push(...pagesHistory.value.filter((p) => p.documentId === item.id));
+        }
+        if (reordered.length === pagesHistory.value.length) pagesHistory.set(reordered);
+      }
+      return sorted;
+    });
+  }, [activeTool, pagesHistory]);
+
+  const handleAutoStraightenSideways = useCallback(() => {
+    const det = detectSidewaysPages(workspacePages);
+    if (det.count === 0) return;
+    pagesHistory.set((prev) => prev.map((p) => (p.rotation === 0 ? p : { ...p, rotation: 0 })));
+    showUndoToast(isAr ? `تم تعديل استقامة ${String(det.count)} صفحة مائلة.` : `Straightened ${String(det.count)} sideways page(s).`);
+  }, [isAr, pagesHistory, showUndoToast, workspacePages]);
+
+  const applyWorkspaceProfile = useCallback((profileId: WorkspaceProfileId) => {
+    const spec = WORKSPACE_PROFILES.find((p) => p.id === profileId);
+    if (spec === undefined) return;
+    setActiveProfileId(profileId);
+    saveActiveWorkspaceProfile(profileId);
+    setPrefs((p) => ({ ...p, documentDirection: spec.defaults.documentDirection }));
+    setCampus((c) => ({
+      ...c,
+      targetSizeMb: spec.defaults.targetSizeMb,
+      nupSlidesPerPage: spec.defaults.nupSlidesPerPage,
+      nupRtlOrder: spec.defaults.nupRtlOrder,
+    }));
+    setEveryday((ev) => ({
+      ...ev,
+      bookletRtlBinding: spec.defaults.bookletRtlBinding,
+    }));
+    setDesigner((d) => ({ ...d, bleedMm: spec.defaults.bleedMm }));
+  }, []);
 
   const handleToggleSelectPage = useCallback((index: number, shiftKey: boolean) => {
     setSelectedPages((prev) => {
@@ -2289,12 +2407,26 @@ export function App() {
         onSelect: () => { selectTool(t.id); },
       };
     });
+    for (const dr of NESTED_DRAWER_DIRECTORY) {
+      const parentName = toolLabelById.get(dr.parentTool) ?? dr.parentTool;
+      items.push({
+        id: `drawer-${dr.drawerId}`,
+        label: isAr ? dr.labelAr : dr.labelEn,
+        pathHint: `${parentName} › ${isAr ? dr.labelAr : dr.labelEn}`,
+        category: isAr ? dr.categoryAr : dr.categoryEn,
+        keywords: dr.keywords,
+        onSelect: () => {
+          selectTool(dr.parentTool);
+          window.setTimeout(() => { openIndexedDrawerById(dr.drawerId); }, 60);
+        },
+      });
+    }
     items.push(
       { id: 'action-sample', label: isAr ? 'توليد ملف تجريبي فوري' : 'Load Sample PDF', category: isAr ? 'إجراء' : 'Action', keywords: 'sample demo تجريبي', onSelect: () => { void handleLoadSamplePdf(); } },
       { id: 'action-mode', label: isAr ? 'تبديل الوضع المبسط / المتقدم' : 'Toggle Simple / Advanced Mode', category: isAr ? 'إجراء' : 'Action', keywords: 'simple advanced وضع', onSelect: () => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); } },
     );
     return items;
-  }, [handleLoadSamplePdf, isAr, isDesktop, selectTool]);
+  }, [handleLoadSamplePdf, isAr, isDesktop, selectTool, toolLabelById]);
 
   const studioHome = prefs.uiMode === 'simple' && docs.length === 0 && activeTool === 'merge' &&
     openingStudio && errorMsg === null && result === null && activeJobId === null;
@@ -2464,6 +2596,25 @@ export function App() {
     return null;
   }, [activeTool, docs.length, isAr, stage6.classRosterCsv]);
 
+  const handlePowerShortcutAction = useCallback((action: 'rotate-selected' | 'delete-selected' | 'quick-view' | 'run-tool' | 'undo') => {
+    if (action === 'run-tool' && canRunPrimaryAction) {
+      void executeTool(false);
+    } else if (action === 'undo' && pagesHistory.canUndo) {
+      pagesHistory.undo();
+    } else if (action === 'rotate-selected') {
+      const firstSel = Array.from(selectedPages)[0];
+      if (firstSel !== undefined) handleRotatePage(firstSel);
+    } else if (action === 'delete-selected') {
+      const firstSel = Array.from(selectedPages)[0];
+      if (firstSel !== undefined) handleDeletePage(firstSel);
+    } else if (action === 'quick-view' && targetDoc !== null && viewerTarget === null) {
+      void loadDocumentBuffer(targetDoc.id).then((buf) => {
+        setViewerTarget({ fileName: targetDoc.report.fileName, buffer: buf });
+      });
+    }
+  }, [canRunPrimaryAction, executeTool, handleDeletePage, handleRotatePage, loadDocumentBuffer, pagesHistory, selectedPages, targetDoc, viewerTarget]);
+  usePowerShortcuts({ hasSelectedPages: selectedPages.size > 0, onAction: handlePowerShortcutAction });
+
   if (styleGuideOpen) {
     return (
       <StyleGuideView
@@ -2624,6 +2775,59 @@ export function App() {
                   />
                   <span>{isAr ? 'وضع ضعف البصر (أداة واحدة بالصف وتكبير حتى 200%)' : 'Low-vision mode (1 tool per row, up to 200% scale)'}</span>
                 </label>
+                <div className="a11y-scale-bar" role="group" aria-label={isAr ? 'حجم النص والتباين العالي' : 'Text scale and high contrast'}>
+                  <button type="button" className="btn btn--sm" onClick={() => { setTextScalePct((s) => Math.max(90, s - 10)); }}>A−</button>
+                  <button type="button" className="btn btn--sm" onClick={() => { setTextScalePct(100); }}>A ({String(textScalePct)}%)</button>
+                  <button type="button" className="btn btn--sm" onClick={() => { setTextScalePct((s) => Math.min(140, s + 10)); }}>A+</button>
+                  <button
+                    type="button"
+                    className={highContrastMode ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+                    aria-pressed={highContrastMode}
+                    onClick={() => { setHighContrastMode((v) => !v); }}
+                  >
+                    ◐ {isAr ? 'تباين عالٍ' : 'High Contrast'}
+                  </button>
+                </div>
+                <div style={{ marginBlockEnd: '0.65rem' }}>
+                  <span className="field-hint" style={{ display: 'block', margin: '0 0 0.3rem', fontWeight: 700 }}>
+                    {isAr ? 'ملف الإعدادات السريع (Workspace Profile):' : 'Quick Workspace Profile:'}
+                  </span>
+                  <div className="chips-scroll-row">
+                    {WORKSPACE_PROFILES.map((pr) => (
+                      <button
+                        key={pr.id}
+                        type="button"
+                        className={activeProfileId === pr.id ? 'chip-pill chip-pill--active' : 'chip-pill'}
+                        title={isAr ? pr.summaryAr : pr.summaryEn}
+                        onClick={() => { applyWorkspaceProfile(pr.id); }}
+                      >
+                        {isAr ? pr.labelAr : pr.labelEn}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {prefs.universityLabMode !== true && (
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    style={{ marginBlockEnd: '0.55rem' }}
+                    onClick={() => {
+                      saveSpotlightDismissed(false);
+                      setSpotlightStepIdx(0);
+                      setHeaderMenuOpen(false);
+                    }}
+                  >
+                    ✨ {isAr ? 'إعادة عرض جولة التعريف (3 خطوات)' : 'Replay 3-Step Intro Spotlight'}
+                  </button>
+                )}
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={plainLanguageMode}
+                    onChange={(e) => { setPlainLanguageMode(e.target.checked); }}
+                  />
+                  <span>{isAr ? 'لغة مبسّطة بدون مصطلحات تقنية في الوضع السهل' : 'Plain language mode (swap PDF jargon for clear terms)'}</span>
+                </label>
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
                   <input
                     type="checkbox"
@@ -2640,7 +2844,8 @@ export function App() {
                   />
                   <span>{isAr ? 'إيقاف حركات شريط التقدم (مع إبقاء النسبة وزر الإلغاء)' : 'Disable animated progress decoration (keep % & cancel)'}</span>
                 </label>
-                <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem' }}>
+                <StorageCacheManager />
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem', marginBlockStart: '0.5rem' }}>
                   <input
                     type="checkbox"
                     checked={prefs.universityLabMode === true}
@@ -2849,10 +3054,45 @@ export function App() {
       })()}
 
       {prefs.uiMode === 'simple' && (studioHome || homeGridOpen) && (
-        <IntentHome activeIsRunning={activeJobId !== null} activeNeedsInput={!studioHome && !canRunPrimaryAction} activeTool={activeTool} totalToolsCount={visibleToolsCount} onSelectTool={(t) => { selectTool(t); setHomeGridOpen(false); }} onSwitchToAdvanced={() => {
-          setPrefs((p) => ({ ...p, uiMode: 'advanced' }));
-          requestAnimationFrame(() => { document.querySelector('.tool-sidebar')?.scrollIntoView({ block: 'nearest' }); });
-        }} />
+        <>
+          <IntentHome
+            activeIsRunning={activeJobId !== null}
+            activeNeedsInput={!studioHome && !canRunPrimaryAction}
+            activeTool={activeTool}
+            totalToolsCount={visibleToolsCount}
+            pinnedTools={prefs.pinnedTools}
+            recentTools={prefs.recentTools}
+            onSelectTool={(t) => { selectTool(t); setHomeGridOpen(false); }}
+            onSwitchToAdvanced={() => {
+              setPrefs((p) => ({ ...p, uiMode: 'advanced' }));
+              requestAnimationFrame(() => { document.querySelector('.tool-sidebar')?.scrollIntoView({ block: 'nearest' }); });
+            }}
+          />
+          {studioHome && (
+            <section className="errand-recipes-strip" aria-label={isAr ? 'وصفات مهام سريعة متعددة الخطوات' : 'One-click multi-step errand recipes'}>
+              <div className="intent-header" style={{ marginBlockEnd: '0.45rem' }}>
+                <strong style={{ fontSize: '0.92rem' }}>⚡ {isAr ? 'وصفات المهام السريعة (عدة خطوات بضغطة واحدة)' : 'Guided Errand Recipes (Multi-Step Workflows)'}</strong>
+              </div>
+              <div className="errand-recipes-grid">
+                {ERRAND_RECIPES.map((rec) => (
+                  <button
+                    key={rec.id}
+                    type="button"
+                    className="errand-recipe-card"
+                    onClick={() => {
+                      setActiveRecipe(rec);
+                      const first = rec.steps[0];
+                      if (first !== undefined) selectTool(first.tool);
+                    }}
+                  >
+                    <strong>{isAr ? rec.titleAr : rec.titleEn}</strong>
+                    <small className="field-hint" style={{ margin: 0 }}>{isAr ? rec.summaryAr : rec.summaryEn}</small>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
       )}
       {studioHome && prefs.onboardedRole === '' && (
         <details className="studio-personal">
@@ -3029,6 +3269,84 @@ export function App() {
                 <span>🏫 {isAr ? 'وضع مختبر الجامعة نشط: لن تُحفظ أسماء الملفات أو التفضيلات على هذا الجهاز — تذكّر حذف ملفاتك من مجلد التنزيلات عند الانتهاء.' : 'University Lab Mode active: filenames, preferences, and drafts are not persisted — remember to delete downloaded files before leaving.'}</span>
               </div>
             )}
+            {spotlightStepIdx >= 0 && spotlightStepIdx < FIRST_VISIT_SPOTLIGHT_STEPS.length && prefs.universityLabMode !== true && (() => {
+              const step = FIRST_VISIT_SPOTLIGHT_STEPS[spotlightStepIdx];
+              if (step === undefined) return null;
+              return (
+                <div className="spotlight-bar" role="region" aria-label={isAr ? 'جولة سريعة' : 'Quick intro spotlight'}>
+                  <div>
+                    <strong>✨ {isAr ? step.titleAr : step.titleEn}</strong>
+                    <p className="field-hint" style={{ margin: '0.15rem 0 0' }}>{isAr ? step.bodyAr : step.bodyEn}</p>
+                  </div>
+                  <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                    {spotlightStepIdx < FIRST_VISIT_SPOTLIGHT_STEPS.length - 1 ? (
+                      <button type="button" className="btn btn--sm btn--primary" onClick={() => { setSpotlightStepIdx((i) => i + 1); }}>
+                        {isAr ? 'التالي' : 'Next'} ({String(spotlightStepIdx + 1)}/3)
+                      </button>
+                    ) : (
+                      <button type="button" className="btn btn--sm btn--primary" onClick={() => { saveSpotlightDismissed(true); setSpotlightStepIdx(-1); }}>
+                        ✓ {isAr ? 'فهمت' : 'Got it'}
+                      </button>
+                    )}
+                    <button type="button" className="icon-btn" aria-label={isAr ? 'تخطي' : 'Dismiss'} onClick={() => { saveSpotlightDismissed(true); setSpotlightStepIdx(-1); }}>×</button>
+                  </div>
+                </div>
+              );
+            })()}
+            {clipboardNotice !== null && (
+              <div className="alert-banner alert-banner--safe" role="status" style={{ marginBlockEnd: '0.5rem' }}>
+                <span>{clipboardNotice}</span>
+                <button type="button" className="icon-btn" aria-label={isAr ? 'إغلاق' : 'Dismiss'} onClick={() => { setClipboardNotice(null); }}>×</button>
+              </div>
+            )}
+            {(() => {
+              const sideways = detectSidewaysPages(workspacePages);
+              if (sideways.count === 0) return null;
+              return (
+                <div className="alert-banner alert-banner--notice" role="status" style={{ marginBlockEnd: '0.5rem' }}>
+                  <span>↻ {isAr ? sideways.labelAr : sideways.labelEn}</span>
+                  <button type="button" className="btn btn--sm btn--primary" onClick={handleAutoStraightenSideways}>
+                    {isAr ? `تعديل استقامة ${String(sideways.count)} صفحة تلقائياً` : `Auto-straighten ${String(sideways.count)} sideways page(s)`}
+                  </button>
+                </div>
+              );
+            })()}
+            {activeRecipe !== null && (
+              <div className="alert-banner alert-banner--info" role="region" aria-label={isAr ? 'خطوات الوصفة النشطة' : 'Active errand recipe'} style={{ marginBlockEnd: '0.5rem', flexWrap: 'wrap', gap: '0.45rem' }}>
+                <strong>⚡ {isAr ? activeRecipe.titleAr : activeRecipe.titleEn}:</strong>
+                <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                  {activeRecipe.steps.map((st) => (
+                    <button
+                      key={`rec-${st.tool}`}
+                      type="button"
+                      className={activeTool === st.tool ? 'chip-pill chip-pill--active' : 'chip-pill'}
+                      onClick={() => { selectTool(st.tool); }}
+                    >
+                      {isAr ? st.labelAr : st.labelEn}
+                    </button>
+                  ))}
+                  <button type="button" className="icon-btn" aria-label={isAr ? 'إغلاق الوصفة' : 'Close recipe'} onClick={() => { setActiveRecipe(null); }}>×</button>
+                </div>
+              </div>
+            )}
+            {smartDropHint !== null && (
+              <div className="alert-banner alert-banner--notice" role="status" style={{ marginBlockEnd: '0.5rem', flexWrap: 'wrap', gap: '0.45rem' }}>
+                <span>💡 {isAr ? smartDropHint.messageAr : smartDropHint.messageEn}</span>
+                <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                  {smartDropHint.actions.map((act) => (
+                    <button
+                      key={`sd-${act.tool}`}
+                      type="button"
+                      className="btn btn--sm btn--primary"
+                      onClick={() => { selectTool(act.tool); setSmartDropHint(null); }}
+                    >
+                      ➜ {isAr ? act.labelAr : act.labelEn}
+                    </button>
+                  ))}
+                  <button type="button" className="icon-btn" aria-label={isAr ? 'إغلاق' : 'Dismiss'} onClick={() => { setSmartDropHint(null); }}>×</button>
+                </div>
+              </div>
+            )}
             {lastRemovedDoc !== null && (
               <div className="alert-banner alert-banner--info" role="status" style={{ marginBlockEnd: '0.5rem' }}>
                 <span>{isAr ? `تمت إزالة «${lastRemovedDoc.doc.report.fileName}»` : `Removed "${lastRemovedDoc.doc.report.fileName}"`}</span>
@@ -3037,8 +3355,54 @@ export function App() {
                 </button>
               </div>
             )}
+            {docs.length > 0 && (() => {
+              const sigGuard = evaluateDigitalSignatureGuard(docs.map((d) => d.report));
+              if (!sigGuard.hasSignedDocs) return null;
+              return (
+                <div className="alert-banner alert-banner--warn" role="alert" style={{ marginBlockEnd: '0.5rem' }}>
+                  <span>🔏 {isAr ? sigGuard.warningAr : sigGuard.warningEn}</span>
+                </div>
+              );
+            })()}
+            {docs.length > 0 && (() => {
+              const cleanup = detectBatchCleanupOpportunity(
+                docs.map((d) => ({
+                  fileName: d.report.fileName,
+                  pageCount: d.report.pageCount,
+                  fileSizeBytes: d.report.fileSizeBytes,
+                  ...(d.report.estimatedHasTextLayer !== undefined ? { estimatedHasTextLayer: d.report.estimatedHasTextLayer } : {}),
+                })),
+              );
+              if (cleanup === null) return null;
+              return (
+                <div className="alert-banner alert-banner--notice" role="status" style={{ marginBlockEnd: '0.5rem', flexWrap: 'wrap', gap: '0.45rem' }}>
+                  <span>🧹 {isAr ? cleanup.messageAr : cleanup.messageEn}</span>
+                  <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                    {cleanup.duplicateFileCount > 0 && (
+                      <button type="button" className="btn btn--sm" onClick={() => { selectTool('find-duplicate-pages'); }}>
+                        {isAr ? 'فحص المكررات' : 'Review duplicates'}
+                      </button>
+                    )}
+                    {cleanup.suspectedScannedBatch && (
+                      <button type="button" className="btn btn--sm" onClick={() => { selectTool('remove-blank-pages'); }}>
+                        {isAr ? 'حذف الصفحات الفارغة' : 'Remove blank backs'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+            {docs.length >= 2 && !hideDropzone && activeTool !== 'images-to-pdf' && (
+              <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.4rem' }}>
+                <span className="field-hint" style={{ margin: 0 }}>{isAr ? 'فرز سريع:' : 'Quick sort:'}</span>
+                <button type="button" className="btn btn--sm" onClick={() => { handleQuickSortDocs('name-asc'); }}>{isAr ? 'الاسم أ→ي' : 'Sort A→Z'}</button>
+                <button type="button" className="btn btn--sm" onClick={() => { handleQuickSortDocs('pages-desc'); }}>{isAr ? 'الأكثر صفحات' : 'Most Pages'}</button>
+                <button type="button" className="btn btn--sm" onClick={() => { handleQuickSortDocs('reverse'); }}>{isAr ? 'عكس الترتيب' : 'Reverse'}</button>
+              </div>
+            )}
             {docs.length > 0 && !hideDropzone && activeTool !== 'images-to-pdf' && (() => {
               const distinctNames = formatDistinctFilenames(docs.map((x) => x.report.fileName));
+              const maxPages = Math.max(1, ...docs.map((x) => x.report.pageCount));
               return (
               <ul className="doc-list">
                 {docs.map((d, dIdx) => {
@@ -3060,8 +3424,20 @@ export function App() {
                       >
                         <bdi>{displayName}</bdi>
                       </strong>
-                      <span className="doc-meta-col">{formatPageCount(d.report.pageCount, locale)}</span>
+                      <span className="doc-meta-col">
+                        {formatPageCount(d.report.pageCount, locale)}
+                        <span className="doc-prop-bar" aria-hidden="true">
+                          <span className="doc-prop-fill" style={{ inlineSize: `${String(computeProportionalBarPercent(d.report.pageCount, maxPages))}%` }} />
+                        </span>
+                      </span>
                       <span className="doc-meta-col">{formatBytes(d.report.fileSizeBytes)}</span>
+                      <span className="file-health-chips" aria-label={isAr ? 'حالة الملف السريعة' : 'Quick file health'}>
+                        {buildFileHealthChips(d.report).map((chip) => (
+                          <span key={`${d.id}-${chip.id}`} className={chip.tone === 'ok' ? 'badge-pill send-badge--ok' : 'badge-pill send-badge--over'}>
+                            {isAr ? chip.labelAr : chip.labelEn}
+                          </span>
+                        ))}
+                      </span>
                       <div className="thumb-actions">
                         <button type="button" className="btn btn--sm" onClick={() => { void loadDocumentBuffer(d.id).then((buf) => { setViewerTarget({ fileName: d.report.fileName, buffer: buf }); }); }}>👁 {isAr ? 'قراءة وبحث' : 'Read & Find'}</button>
                         <button type="button" className="icon-btn" aria-label={isAr ? `إزالة ${d.report.fileName}` : `Remove ${d.report.fileName}`} onClick={() => { void removeDocument(d.id); }}>×</button>
@@ -3159,6 +3535,9 @@ export function App() {
               loadActivePdfBuffer={loadActivePdfBuffer}
               loadDocBufferById={loadDocumentBuffer}
               presentationMode={presentationMode}
+              canRunPrimaryAction={canRunPrimaryAction}
+              hasResult={result !== null}
+              plainLanguageMode={prefs.uiMode === 'simple' && plainLanguageMode}
               activeDocName={targetDoc?.report.fileName ?? null}
               isPinned={prefs.pinnedTools.includes(activeTool)}
               onTogglePin={() => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, activeTool) })); }}
@@ -3290,6 +3669,8 @@ export function App() {
               renderThumbnail={renderThumbnail}
               onReorderPages={handleReorderPages}
               onRotatePage={handleRotatePage}
+              onDuplicatePage={handleDuplicatePage}
+              onApplyComposedPages={(next) => { pagesHistory.set([...next]); showUndoToast(isAr ? 'تم إدراج الصفحة في التسلسل.' : 'Inserted page into sequence.'); }}
               onDeletePage={handleDeletePage}
               sourceDocBadges={sourceDocBadges}
               defaultDigits={prefs.defaultDigits}
@@ -3548,7 +3929,22 @@ export function App() {
             )}
 
             {activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
-              <div className="actions-row sticky-action-bar">
+              <>
+                <p className="job-plan-summary" role="status">
+                  ▸ {buildConcreteJobSummary({
+                    activeTool,
+                    toolLabel: toolLabelById.get(activeTool) ?? activeTool,
+                    docCount: docs.length,
+                    totalPages: activeTool === 'merge' ? workspacePages.length : docs.reduce((s, d) => s + d.report.pageCount, 0),
+                    totalBytes: docs.reduce((s, d) => s + d.report.fileSizeBytes, 0),
+                    targetSizeMb: campus.targetSizeMb,
+                    splitKind: options.splitKind,
+                    splitRangeExpr: options.splitRangeExpr,
+                    splitInterval: options.splitInterval,
+                    isAr,
+                  })}
+                </p>
+                <div className="actions-row sticky-action-bar">
                 <button type="button" className="btn btn--primary" disabled={!canRunPrimaryAction} onClick={() => { void executeTool(false); }}>{primaryActionLabel}</button>
                 {docs.length > 0 && (() => {
                   const batchInfo = computeBatchSummary(
@@ -3574,6 +3970,7 @@ export function App() {
                   <button type="button" className="btn" onClick={() => { void clearWorkspace(); }}>{dict.actions.clearAll}</button>
                 )}
               </div>
+              </>
             )}
 
             <div className="unified-status-area" aria-live="assertive" role="status">
@@ -3612,8 +4009,12 @@ export function App() {
                     <div className={stopProgressMotion ? 'progress-bar-track progress-bar-track--static' : 'progress-bar-track'} role="progressbar" aria-label={isAr ? 'تقدم المعالجة المحلية' : 'Local processing progress'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
                       <div className="progress-bar-fill" style={{ inlineSize: `${String(progress)}%`, transition: stopProgressMotion ? 'none' : undefined }} />
                     </div>
-                    <p className="field-hint">
+                    <p className="field-hint tabular-num">
                       <strong>{isAr ? phaseInfo.labelAr : phaseInfo.labelEn}</strong> · {progress}%
+                      {(() => {
+                        const pgCounter = computePerPageProgressCounter(progress, targetDoc?.report.pageCount ?? workspacePages.length);
+                        return pgCounter !== null ? ` · ${isAr ? pgCounter.labelAr : pgCounter.labelEn}` : '';
+                      })()}
                       {(() => {
                         const liveEta = estimateRemainingProcessing(
                           Date.now() - jobStartedAtRef.current,
@@ -3631,14 +4032,24 @@ export function App() {
                 );
               })()}
               {errorMsg !== null && (() => {
+                const rescue = buildErrorRescueCard(errorMsg);
                 const recoveryActions = getFailureRecoveryActions(activeTool, errorMsg);
                 return (
                   <div className="alert-banner alert-banner--danger" role="alert" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                         <Icon name="alert" size={18} />
-                        <span>{errorMsg}</span>
+                        <span>{isAr ? rescue.causeAr : rescue.causeEn}</span>
                       </div>
+                      {rescue.fixTool !== null && (
+                        <button
+                          type="button"
+                          className="btn btn--sm btn--primary"
+                          onClick={() => { const t = rescue.fixTool; if (t !== null) { setErrorMsg(null); selectTool(t); } }}
+                        >
+                          🔧 {isAr ? rescue.fixLabelAr : rescue.fixLabelEn}
+                        </button>
+                      )}
                       <a
                         href={buildPrivateProblemReportUrl({ appVersion: APP_VERSION, toolId: activeTool, locale, errorSummary: errorMsg })}
                         target="_blank"
@@ -3703,7 +4114,7 @@ export function App() {
                 }
                 selectTool(targetTool);
               }}
-              onContinueWithArtifact={(fileName, buf, mode) => { void handleContinueWithArtifact(fileName, buf, mode); }}
+              onContinueWithArtifact={(fileName, buf, mode, nextTool) => { void handleContinueWithArtifact(fileName, buf, mode).then(() => { if (nextTool !== undefined) selectTool(nextTool); }); }}
               onArtifactDownloaded={() => { setHasUndownloadedOutput(false); }}
               onRepeatOnAnotherFile={() => { void handleRepeatOnAnotherFile(); }}
               onStartOver={() => { void clearWorkspace(); }}

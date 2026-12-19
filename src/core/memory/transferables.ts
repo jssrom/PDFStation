@@ -39,3 +39,30 @@ export function buildTransferableSourceMap(
   }
   return result;
 }
+
+export function deduplicateTransferables(items: readonly Transferable[]): Transferable[] {
+  const unique = new Set<Transferable>();
+  for (const item of items) unique.add(item);
+  return Array.from(unique);
+}
+
+export interface OpfsWorkerHandoffDescriptor {
+  readonly documentId: DocumentId;
+  readonly opfsFileName: string;
+  readonly byteLength: number;
+  readonly transferMode: 'opfs-zero-copy' | 'arraybuffer-transfer';
+}
+
+export function createZeroCopyOpfsHandoffDescriptor(
+  documentId: DocumentId,
+  opfsFileName: string,
+  byteLength: number,
+  opfsThresholdBytes = 25 * 1024 * 1024,
+): OpfsWorkerHandoffDescriptor {
+  return {
+    documentId,
+    opfsFileName,
+    byteLength,
+    transferMode: byteLength >= opfsThresholdBytes ? 'opfs-zero-copy' : 'arraybuffer-transfer',
+  };
+}

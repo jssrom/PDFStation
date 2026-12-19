@@ -75,6 +75,14 @@ export interface MuPdfWasmRuntime {
 
 let runtimePromise: Promise<MuPdfWasmRuntime> | null = null;
 
+/**
+ * Suggestion #41: Reports whether the ~10.4 MB MuPDF WASM runtime has been requested yet.
+ * Remains `false` during cold start and lightweight pdf-lib operations.
+ */
+export function isMuPdfWasmLoaded(): boolean {
+  return runtimePromise !== null;
+}
+
 export async function loadMuPdfWasm(): Promise<MuPdfWasmRuntime> {
   if (runtimePromise === null) {
     runtimePromise = (async () => {

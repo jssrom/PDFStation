@@ -338,3 +338,49 @@ export async function prepareLocalOcrWorkerOptions(
     revokeBlobUrls: () => {},
   };
 }
+
+export interface OcrCacheRecoveryReport {
+  readonly checkedEntries: number;
+  readonly purgedCorruptedCount: number;
+  readonly healthyEntries: number;
+}
+
+/**
+ * Suggestion #46: Audits cached OCR entries and removes any truncated, mismatched-digest,
+ * or interrupted partial responses so a clean re-download succeeds automatically.
+ */
+export async function recoverInterruptedOcrCache(
+  expectedDigests: Readonly<Record<string, string>> = {},
+): Promise<OcrCacheRecoveryReport> {
+  if (typeof caches === 'undefined') {
+    return { checkedEntries: 0, purgedCorruptedCount: 0, healthyEntries: 0 };
+  }
+  const cache = await caches.open(OCR_PACK_CACHE_NAME);
+  const keys = await cache.keys();
+  let purgedCorruptedCount = 0;
+  let healthyEntries = 0;
+
+  for (const req of keys) {
+    const res = await cache.match(req);
+    if (res === undefined) continue;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const pinnedSpec = PINNED_OCR_INTEGRITY[req.url] ?? { kind: 'gzip' as const, minBytes: 1_000 };
+    const pinnedSha = expectedDigests[req.url] ?? pinnedSpec.expectedSha256;
+    try {
+      await validateOcrAssetBytes(req.url, bytes, {
+        ...pinnedSpec,
+        ...(pinnedSha !== undefined ? { expectedSha256: pinnedSha } : {}),
+      });
+      healthyEntries += 1;
+    } catch {
+      await cache.delete(req);
+      purgedCorruptedCount += 1;
+    }
+  }
+
+  return {
+    checkedEntries: keys.length,
+    purgedCorruptedCount,
+    healthyEntries,
+  };
+}

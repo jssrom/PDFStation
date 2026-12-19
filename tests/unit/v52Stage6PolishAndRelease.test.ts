@@ -24,7 +24,7 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
       guideline42NativeValue: { shareSheetTwoFileMerge: boolean; worksFullyOffline: boolean };
       shortcutsActions: readonly { identifier: string; chainsToNextShortcutStep: boolean }[];
     };
-    expect(intents.version).toBe('5.4.0');
+    expect(intents.version).toBe('5.5.0');
     expect(intents.appBundleId).toBe('org.pdfstation.app');
     expect(intents.guideline42NativeValue.shareSheetTwoFileMerge).toBe(true);
     expect(intents.shortcutsActions.every((a) => a.chainsToNextShortcutStep)).toBe(true);
@@ -36,7 +36,7 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
       privacyAudit: { documentProcessingNetworkRequests: number; ocrModelDownloadSeparateFromDocs: boolean };
       screenshots: { iphone69: { arabicThreeStepStory: readonly string[] } };
     };
-    expect(storeMeta.version).toBe('5.4.0');
+    expect(storeMeta.version).toBe('5.5.0');
     expect(storeMeta.privacyAudit.documentProcessingNetworkRequests).toBe(0);
     expect(storeMeta.privacyAudit.ocrModelDownloadSeparateFromDocs).toBe(true);
     expect(storeMeta.screenshots.iphone69.arabicThreeStepStory).toHaveLength(3);
@@ -46,10 +46,10 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
       appVersionCode: number;
       targetSdkVersion: number;
     };
-    expect(twa.appVersionName).toBe('5.4.0');
-    expect(twa.appVersionCode).toBe(50400);
+    expect(twa.appVersionName).toBe('5.5.0');
+    expect(twa.appVersionCode).toBe(50500);
     expect(twa.targetSdkVersion).toBe(36);
-    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.4.0');
+    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.5.0');
   });
 
   it('Suggestions 72, 73, 74, 75, 76: provides two-tier tool counts, A3/A4 paper badges, distinct edge patterns, exact byte diffs & quality map', () => {

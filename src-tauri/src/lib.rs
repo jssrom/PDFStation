@@ -221,6 +221,73 @@ fn write_local_file_bytes(
     fs::write(&final_dest, bytes).map_err(|e| format!("Failed to write output PDF: {e}"))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RotateFilesActionRequest {
+    pub file_path: String,
+    pub page_range: String,
+    pub angle_degrees: u16,
+    pub destination_copy_name: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RotateFilesActionResponse {
+    pub accepted: bool,
+    pub destination_copy_name: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidSharedBatchUri {
+    pub uri: String,
+    pub display_name: String,
+    pub order_index0: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TempCleanupResponse {
+    pub removed_count: u32,
+}
+
+#[tauri::command]
+fn rotate_pages_files_action(request: RotateFilesActionRequest) -> Result<RotateFilesActionResponse, String> {
+    if request.angle_degrees != 90 && request.angle_degrees != 180 && request.angle_degrees != 270 {
+        return Err("Invalid rotation angle; must be 90, 180, or 270 degrees.".to_string());
+    }
+    let path = Path::new(&request.file_path);
+    if has_parent_traversal(path) || !is_pdf_extension(path) {
+        return Err("Access denied: invalid PDF path for Files action.".to_string());
+    }
+    Ok(RotateFilesActionResponse {
+        accepted: true,
+        destination_copy_name: request.destination_copy_name,
+    })
+}
+
+#[tauri::command]
+fn receive_android_shared_batch(mut items: Vec<AndroidSharedBatchUri>) -> Vec<AndroidSharedBatchUri> {
+    items.sort_by_key(|item| item.order_index0);
+    items
+}
+
+#[tauri::command]
+fn cleanup_protected_temp_files() -> Result<TempCleanupResponse, String> {
+    let temp_dir = std::env::temp_dir().join("pdf-station-protected-tmp");
+    if !temp_dir.exists() {
+        return Ok(TempCleanupResponse { removed_count: 0 });
+    }
+    let mut removed: u32 = 0;
+    let entries = fs::read_dir(&temp_dir).map_err(|e| format!("Temp dir error: {e}"))?;
+    for entry in entries.flatten() {
+        if entry.path().is_file() && fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(TempCleanupResponse { removed_count: removed })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -228,7 +295,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             scan_pdf_folder,
             read_local_file_bytes,
-            write_local_file_bytes
+            write_local_file_bytes,
+            rotate_pages_files_action,
+            receive_android_shared_batch,
+            cleanup_protected_temp_files
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDF Station Desktop");

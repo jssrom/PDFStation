@@ -26,6 +26,7 @@ export interface VirtualizedThumbnailGridProps {
   readonly gap?: number;
   readonly onReorderPages?: (fromIndex: number, toIndex: number) => void;
   readonly onRotatePage?: (index: number) => void;
+  readonly onDuplicatePage?: (index: number) => void;
   readonly onDeletePage?: (index: number) => void;
   readonly onExtractSinglePage?: (pageNumber1Based: number) => void;
   readonly onQuickShareSinglePage?: (pageRef: PageReference, pageNumber1Based: number, format: 'pdf' | 'png') => void;
@@ -59,6 +60,7 @@ interface ThumbnailTileProps {
   readonly onDragEnd: () => void;
   readonly onMoveByOffset?: (offset: number) => void;
   readonly onRotate?: () => void;
+  readonly onDuplicate?: () => void;
   readonly onDelete?: () => void;
   readonly onKeyboardSelect?: (shiftKey: boolean) => void;
   readonly onContextMenuTile?: (e: MouseEvent<HTMLElement>) => void;
@@ -89,6 +91,7 @@ function ThumbnailTile({
   onDragEnd,
   onMoveByOffset,
   onRotate,
+  onDuplicate,
   onDelete,
   onKeyboardSelect,
   onContextMenuTile,
@@ -230,6 +233,9 @@ function ThumbnailTile({
           {onRotate !== undefined && (
             <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onRotate(); }} aria-label={isAr ? `تدوير صفحة ${String(displayIndex + 1)}` : `Rotate page ${String(displayIndex + 1)}`}>↻</button>
           )}
+          {onDuplicate !== undefined && (
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDuplicate(); }} aria-label={isAr ? `تكرار صفحة ${String(displayIndex + 1)}` : `Duplicate page ${String(displayIndex + 1)}`}>⧉</button>
+          )}
           {onDelete !== undefined && (
             <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDelete(); }} aria-label={isAr ? `حذف صفحة ${String(displayIndex + 1)}` : `Delete page ${String(displayIndex + 1)}`}>×</button>
           )}
@@ -251,6 +257,7 @@ export function VirtualizedThumbnailGrid({
   gap = 12,
   onReorderPages,
   onRotatePage,
+  onDuplicatePage,
   onDeletePage,
   onExtractSinglePage,
   onQuickShareSinglePage,
@@ -420,6 +427,7 @@ export function VirtualizedThumbnailGrid({
                 onDragEnd={() => { setDragFromIndex(null); setDragOverIndex(null); }}
                 {...(onReorderPages !== undefined ? { onMoveByOffset: (offset: number) => { onReorderPages(index, index + offset); } } : {})}
                 {...(onRotatePage !== undefined ? { onRotate: () => { onRotatePage(index); } } : {})}
+                {...(onDuplicatePage !== undefined ? { onDuplicate: () => { onDuplicatePage(index); } } : {})}
                 {...(onDeletePage !== undefined ? { onDelete: () => { onDeletePage(index); } } : {})}
               />
             </div>

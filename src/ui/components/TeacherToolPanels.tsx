@@ -58,7 +58,9 @@ import {
 } from '@core/utils/universityAcademicUtils';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
+import { EditableCsvTable } from './EditableCsvTable';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
+import { SecondaryToolsGroup } from './SecondaryToolsGroup';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage6OptionsState {
@@ -500,7 +502,7 @@ export function TeacherToolPanels({
           </ul>
         )}
 
-        <details className="result-more-menu" style={{ marginBlockStart: '0.5rem' }}>
+        <details className="result-more-menu" data-drawer-id="drawer-lab-report-audit" style={{ marginBlockStart: '0.5rem' }}>
           <summary>{isAr ? `🔬 تدقيق تقرير المختبر (وحدات القياس، اللايقين، المعايرة — ${String(labObservations.length)} ملاحظة)` : `🔬 Audit a Lab Report (Units, Uncertainty & Calibration Tags — ${String(labObservations.length)})`}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -845,7 +847,8 @@ export function TeacherToolPanels({
           </div>
         </details>
 
-        <details className="result-more-menu" style={{ marginBlockStart: '0.5rem' }}>
+        <SecondaryToolsGroup count={2}>
+        <details className="result-more-menu" data-drawer-id="drawer-reconcile-scripts" style={{ marginBlockStart: '0.25rem' }}>
           <summary>{isAr ? '📋 مطابقة الأوراق المستلمة قبل التصحيح (كشف المكرر والمفقود وغير المتوقع)' : '📋 Reconcile Returned Scripts Before Marking (Duplicates, Missing & Unexpected)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -903,6 +906,7 @@ export function TeacherToolPanels({
             {peerReviewSummary !== null && <textarea readOnly className="text-input" rows={6} value={peerReviewSummary} />}
           </div>
         </details>
+        </SecondaryToolsGroup>
       </div>
     );
   }
@@ -1075,13 +1079,16 @@ export function TeacherToolPanels({
             })()}
           </div>
         </details>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-misleading-questions">
           <summary>{isAr ? '🔎 مراجعة الأسئلة المضللة ومعاينة قبول إجابة ثانية (تصدير كشف تعديل مؤرّخ)' : '🔎 Review Misleading Distractors & Preview Accepting a Second Answer'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
-            <label className="field">
-              <span>{isAr ? 'جدول إجابات الطلاب بالحروف (Code,Q1,Q2,Q3)' : 'Student choice responses CSV (Code,Q1,Q2,Q3)'}</span>
-              <textarea className="text-input" dir="ltr" rows={4} value={omrChoiceMatrixCsv} onChange={(e) => { setOmrChoiceMatrixCsv(e.target.value); }} />
-            </label>
+            <EditableCsvTable
+              label={isAr ? 'جدول إجابات الطلاب بالحروف (Code, Q1, Q2, Q3)' : 'Student Choice Responses (Code, Q1, Q2, Q3)'}
+              csvValue={omrChoiceMatrixCsv}
+              onChangeCsv={setOmrChoiceMatrixCsv}
+              columns={['Code', 'Q1', 'Q2', 'Q3']}
+              exampleCsv={'Code,Q1,Q2,Q3\nS01,A,C,B\nS02,A,C,B\nS03,A,B,B\nS04,B,D,A'}
+            />
             {(() => {
               const keyStr = stage6.omrAnswerKeyText.trim().length > 0 ? stage6.omrAnswerKeyText : '1:A 2:B 3:B';
               const misleading = analyzeMisleadingDistractors(omrChoiceMatrixCsv, keyStr);
@@ -1276,17 +1283,20 @@ export function TeacherToolPanels({
             </details>
           );
         })()}
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-moderation-sample">
           <summary>{isAr ? '🎲 سحب عينة معايرة مجهولة قابلة للتكرار (كل فئات الدرجات + الأوراق القريبة من الحدود)' : '🎲 Draw Repeatable Blind Moderation Sample (Grade Bands + All Boundary Scripts)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
               <label className="field"><span>{isAr ? 'بذرة العينة (للتكرار والتوثيق)' : 'Reproducible sample seed'}</span><input type="text" dir="ltr" className="text-input" value={modSampleSeed} onChange={(e) => { setModSampleSeed(e.target.value); }} /></label>
               <label className="field"><span>{isAr ? 'هامش القرب من حد التقدير (±%)' : 'Boundary proximity margin (±%)'}</span><input type="number" min={0} max={5} step={0.5} className="text-input" value={modBoundaryMargin} onChange={(e) => { setModBoundaryMargin(Math.min(5, Math.max(0, Number(e.target.value) || 0))); }} /></label>
             </div>
-            <label className="field">
-              <span>{isAr ? 'جدول الدرجات المجهول (Code,Score)' : 'Blind marks CSV (Code,Score)'}</span>
-              <textarea className="text-input" dir="ltr" rows={4} value={modSampleCsv} onChange={(e) => { setModSampleCsv(e.target.value); }} />
-            </label>
+            <EditableCsvTable
+              label={isAr ? 'جدول الدرجات المجهول (Code, Score)' : 'Blind Marks Table (Code, Score)'}
+              csvValue={modSampleCsv}
+              onChangeCsv={setModSampleCsv}
+              columns={['Code', 'Score']}
+              exampleCsv={'Code,Score\nANON-01,42\nANON-02,49\nANON-03,55\nANON-04,60\nANON-05,68\nANON-06,71\nANON-07,84'}
+            />
             {(() => {
               const parsedScripts = parseModerationScriptsCsv(modSampleCsv);
               const sample = drawBlindModerationSample(parsedScripts, { seed: modSampleSeed, boundaryMargin: modBoundaryMargin });
@@ -1471,7 +1481,7 @@ export function TeacherToolPanels({
             )}
           </div>
         )}
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-revised-submissions">
           <summary>{isAr ? '🔁 متابعة التسليمات المعدّلة (ربط الملاحظة السابقة بالمقطع المعدّل: تمت المعالجة / لم يُحل)' : '🔁 Track Revised Submissions (Pair Earlier Feedback with Changed Passages)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -1839,13 +1849,16 @@ export function TeacherToolPanels({
             </ul>
           </div>
         )}
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-assessment-load">
           <summary>{isAr ? '📆 فحص عبء التقييم وتكدّس المواعيد للدفعة عبر المقررات' : '📆 Check Cohort Assessment Load & Deadline Clusters Across Modules'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
-            <label className="field">
-              <span>{isAr ? 'جداول مواعيد المقررات CSV (Module,Cohort,Assessment,DueDate,Weight)' : 'Module schedules CSV (Module,Cohort,Assessment,DueDate,Weight)'}</span>
-              <textarea className="text-input" dir="ltr" rows={4} value={cohortSchedCsv} onChange={(e) => { setCohortSchedCsv(e.target.value); }} />
-            </label>
+            <EditableCsvTable
+              label={isAr ? 'جداول مواعيد المقررات (Module, Cohort, Assessment, DueDate, Weight)' : 'Module Assessment Schedules'}
+              csvValue={cohortSchedCsv}
+              onChangeCsv={setCohortSchedCsv}
+              columns={['Module', 'Cohort', 'Assessment', 'DueDate', 'Weight']}
+              exampleCsv={'Module,Cohort,Assessment,DueDate,Weight\nMECH301,Year3,Lab Report 1,2026-10-14,15\nMECH304,Year3,Midterm Project,2026-10-16,25\nMECH308,Year3,Design Brief,2026-10-18,15'}
+            />
             {(() => {
               const entries = parseAssessmentScheduleCsv(cohortSchedCsv);
               const load = analyzeCohortAssessmentLoad(entries, 7, 2, 40);

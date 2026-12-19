@@ -182,3 +182,48 @@ export class PdfWorkerPool {
 }
 
 export const pdfWorkerPool = new PdfWorkerPool();
+
+export interface ParallelPageChunkOptions {
+  readonly totalPages: number;
+  readonly concurrency?: number;
+  readonly signal?: AbortSignal;
+  readonly onPageDone?: (completedPages: number, totalPages: number) => void;
+}
+
+/**
+ * Suggestion #57: Multi-core parallel runner for page-independent workloads
+ * (OCR, downsampling, thumbnail rendering, visual diff) capped at `Math.min(4, concurrency)`
+ * with cooperative AbortSignal support and deterministic page-order results.
+ */
+export async function executeParallelPageChunks<T>(
+  options: ParallelPageChunkOptions,
+  runPage: (pageIndex0: number, signal?: AbortSignal) => Promise<T>,
+): Promise<readonly T[]> {
+  const total = Math.max(0, Math.round(options.totalPages));
+  if (total === 0) return [];
+  const hw = typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
+    ? Math.max(1, navigator.hardwareConcurrency - 1)
+    : 2;
+  const maxConcurrency = Math.max(1, Math.min(4, Math.round(options.concurrency ?? hw)));
+  const results = new Array<T>(total);
+  let nextIndex = 0;
+  let completed = 0;
+  const isAborted = (): boolean => options.signal?.aborted === true;
+
+  const workerLoop = async (): Promise<void> => {
+    while (nextIndex < total) {
+      if (isAborted()) return;
+      const idx = nextIndex;
+      nextIndex += 1;
+      const value = await runPage(idx, options.signal);
+      if (isAborted()) return;
+      results[idx] = value;
+      completed += 1;
+      options.onPageDone?.(completed, total);
+    }
+  };
+
+  const laneCount = Math.min(maxConcurrency, total);
+  await Promise.all(Array.from({ length: laneCount }, () => workerLoop()));
+  return isAborted() ? results.slice(0, completed) : results;
+}

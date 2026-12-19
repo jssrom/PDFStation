@@ -1551,4 +1551,360 @@
       column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
     }
   }
+
+  /* === v5.5.0 Batch 1 UX Core CSS (#3, #4, #5, #8, #11, #18) === */
+  .progress-step-rail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    list-style: none;
+    margin: 4px 0 2px;
+    padding: 0;
+    font-size: 0.8rem;
+  }
+
+  .progress-step-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+  }
+
+  .progress-step-item--active {
+    border-color: var(--accent-primary);
+    color: var(--text-primary);
+    font-weight: 700;
+    background: var(--surface-elevated);
+  }
+
+  .progress-step-item--done {
+    border-color: var(--status-safe);
+    color: var(--status-safe);
+    font-weight: 600;
+  }
+
+  .progress-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 18px;
+    block-size: 18px;
+    border-radius: 999px;
+    background: var(--surface-elevated);
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  .job-plan-summary {
+    margin: 0 0 0.45rem;
+    padding: 6px 10px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .file-health-chips {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .secondary-tools-group {
+    margin-block-start: 0.65rem;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: 0.45rem 0.65rem;
+    background: var(--surface-elevated);
+  }
+
+  .secondary-tools-group > summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 0.86rem;
+    color: var(--text-primary);
+  }
+
+  .secondary-tools-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    margin-block-start: 0.55rem;
+  }
+
+  .editable-csv-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.55rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-card);
+  }
+
+  .editable-csv-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.84rem;
+  }
+
+  .editable-csv-scroll {
+    overflow-x: auto;
+  }
+
+  .editable-csv-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+
+  .editable-csv-table th,
+  .editable-csv-table td {
+    padding: 4px;
+    border-bottom: 1px solid var(--border-subtle);
+    text-align: start;
+  }
+
+  .editable-csv-input {
+    padding: 4px 6px;
+    font-size: 0.8rem;
+    min-inline-size: 72px;
+  }
+
+  .errand-recipes-strip {
+    margin-block: 0.85rem 0.5rem;
+  }
+
+  .errand-recipes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 0.6rem;
+  }
+
+  .errand-recipe-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-card);
+    color: var(--text-primary);
+    text-align: start;
+    cursor: pointer;
+    transition: border-color 140ms ease, transform 140ms ease;
+  }
+
+  .errand-recipe-card:hover {
+    border-color: var(--accent-primary);
+    transform: translateY(-1px);
+  }
+
+  /* === v5.5.0 Batch 2 Interactive Visuals & Mobile Ergonomics CSS (#13, #15, #19, #22, #23, #28, #29) === */
+  .live-diagram-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+  }
+
+  .live-diagram-caption {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    flex: 1;
+    min-inline-size: 160px;
+  }
+
+  .next-best-step-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-block-start: 0.5rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .tap-place-box {
+    padding: 0.55rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+  }
+
+  .tap-place-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .tap-zone-btn {
+    min-block-size: 38px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-card);
+    color: var(--text-primary);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .tap-zone-btn--active {
+    border-color: var(--accent-primary);
+    background: var(--accent-primary);
+    color: #ffffff;
+  }
+
+  .security-presets-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+    gap: 0.5rem;
+  }
+
+  .errand-recipe-card--active {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 2px rgba(104, 53, 223, 0.22);
+  }
+
+  .spotlight-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-block-end: 0.55rem;
+    padding: 0.6rem 0.85rem;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1.5px solid var(--accent-primary);
+  }
+
+  .loupe-scroll-viewport {
+    max-block-size: 62vh;
+    overflow: auto;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: #191f47;
+    padding: 8px;
+  }
+
+  /* #19 Thumb-reachable bottom sticky action dock on mobile with safe-area insets */
+  @media (max-width: 768px) {
+    .sticky-action-bar {
+      position: sticky;
+      inset-block-end: 0;
+      z-index: 25;
+      padding: 0.65rem 0.75rem calc(0.65rem + env(safe-area-inset-bottom, 0px));
+      margin-inline: -0.75rem;
+      background: var(--surface-card);
+      border-top: 1px solid var(--border-subtle);
+      box-shadow: 0 -6px 18px rgba(16, 19, 43, 0.14);
+    }
+  }
+
+  /* === v5.5.0 Batch 3 Workflow Accelerators & Power Controls CSS (#31, #34, #62, #65, #67) === */
+  .a11y-scale-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-block-end: 0.65rem;
+    padding-block-end: 0.55rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  [data-high-contrast="true"] {
+    --border-subtle: rgba(255, 255, 255, 0.55);
+    --border-strong: #ffffff;
+  }
+
+  [data-theme="light"][data-high-contrast="true"] {
+    --border-subtle: #191b39;
+    --border-strong: #000000;
+    --text-secondary: #191b39;
+  }
+
+  .doc-prop-bar {
+    display: block;
+    margin-block-start: 3px;
+    inline-size: 54px;
+    block-size: 4px;
+    border-radius: 999px;
+    background: var(--border-subtle);
+    overflow: hidden;
+  }
+
+  .doc-prop-fill {
+    display: block;
+    block-size: 100%;
+    border-radius: 999px;
+    background: var(--accent-primary);
+  }
+
+  .visual-crop-stage {
+    position: relative;
+    inline-size: 112px;
+    block-size: 158px;
+    border-radius: 6px;
+    background: #e2e8f0;
+    border: 1px solid var(--border-strong);
+    flex-shrink: 0;
+  }
+
+  .visual-crop-window {
+    position: absolute;
+    background: #ffffff;
+    border: 2px solid #6835df;
+    box-shadow: 0 0 0 999px rgba(16, 19, 43, 0.14);
+  }
+
+  .crop-handle {
+    position: absolute;
+    background: #ff641c;
+    border-radius: 999px;
+  }
+
+  .crop-handle--t { inset-block-start: -4px; inset-inline-start: 50%; inline-size: 18px; block-size: 6px; transform: translateX(-50%); }
+  .crop-handle--b { inset-block-end: -4px; inset-inline-start: 50%; inline-size: 18px; block-size: 6px; transform: translateX(-50%); }
+  .crop-handle--l { inset-inline-start: -4px; inset-block-start: 50%; inline-size: 6px; block-size: 18px; transform: translateY(-50%); }
+  .crop-handle--r { inset-inline-end: -4px; inset-block-start: 50%; inline-size: 6px; block-size: 18px; transform: translateY(-50%); }
+
+  .two-doc-composer-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.65rem;
+  }
+
+  .composer-pane {
+    padding: 0.6rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-card);
+  }
+
+  .live-net-log {
+    margin-block-start: 0.45rem;
+    padding: 0.45rem;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+  }
 }

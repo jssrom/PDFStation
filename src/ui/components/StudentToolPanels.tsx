@@ -230,7 +230,7 @@ export function StudentToolPanels({
             ? 'يستخرج الملاحظات والتظليلات في الملف ويصدّر لك ملفي Markdown للمذاكرة وCSV متوافق مباشرة مع بطاقات Anki.'
             : 'Extracts highlights and annotations into both a Markdown study sheet and an Anki-importable CSV flashcard deck.'}
         </p>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-refresh-lecture-notes">
           <summary>{isAr ? '🔄 تحديث ملاحظات المحاضرة مع نسخة شرائح معدّلة (نقل للمطابق فقط + قائمة مراجعة للمتغيّر)' : '🔄 Refresh Lecture Notes Against a Revised Deck (Exact Transfers + Changed Review Queue)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <label className="field">
@@ -471,7 +471,7 @@ export function StudentToolPanels({
             ? 'يصدّر كل تظليل مع رقم الصفحة المطبوع (/PageLabels) ورقم PDF واسم الفصل واقتباس محيط، ويميّز الصفحات غير المؤكدة.'
             : 'Exports each highlight with printed page label, PDF index, chapter title, and surrounding quotation, flagging uncertain page labels.'}
         </p>
-        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+        <details className="result-more-menu" data-drawer-id="drawer-viva-brief" style={{ gridColumn: '1 / -1' }}>
           <summary>{isAr ? '🎓 إعداد ملف المناقشة الشفهية Viva Brief (نسخة ممتحن خاصة + نسخة طالب نظيفة)' : '🎓 Build a Viva Brief (Private Examiner Copy + Clean Candidate Copy)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -497,6 +497,27 @@ export function StudentToolPanels({
                 }}
               >
                 + {isAr ? 'إضافة مقطع وسؤال' : 'Add Passage & Question'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => {
+                  setVivaThesisTitle('MSc Thesis — Thermal Modeling');
+                  setVivaCandidateLabel('Candidate #2026-04');
+                  setVivaItems([
+                    { pageNumber1: 12, passageExcerpt: 'The linear approximation assumes steady-state thermal equilibrium.', question: 'Under what boundary conditions does this assumption break down?', privateExaminerNote: 'Check Biot number > 0.1 discussion.' },
+                    { pageNumber1: 27, passageExcerpt: 'Figure 4.2 shows a 6% variance across ambient tests.', question: 'How was sensor calibration drift isolated?', privateExaminerNote: 'Look for thermocouple reference curve.' },
+                  ]);
+                }}
+              >
+                ✨ {isAr ? 'تعبئة بمثال' : 'Load example'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => { setVivaThesisTitle(''); setVivaCandidateLabel(''); setVivaItems([]); setVivaExportMsg(null); }}
+              >
+                ↺ {isAr ? 'مسح' : 'Clear'}
               </button>
               <button
                 type="button"
@@ -860,7 +881,7 @@ export function StudentToolPanels({
               <span className="meta-chip">{isAr ? `المقتطفات المحددة: ${String(stage5.cheatSheetBoxes.length)}` : `Selected snippets: ${String(stage5.cheatSheetBoxes.length)}`}</span>
               <button type="button" className="btn btn--sm" onClick={() => { onChange('cheatSheetBoxes', []); }}>{isAr ? 'مسح الكل' : 'Clear snippets'}</button>
             </div>
-            <details className="result-more-menu">
+            <details className="result-more-menu" data-drawer-id="drawer-formula-index">
               <summary>{isAr ? '📐 بناء فهرس القوانين (إضافة المتغيرات والوحدات وربط المثال المحلول مع حفظ قص المعادلة)' : '📐 Build a Formula Index (Add Variables, Units & Worked Example Link with Equation Crop)'}</summary>
               <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
                 <ul className="doc-list">
@@ -932,7 +953,7 @@ export function StudentToolPanels({
             ? `المحاضرات المرفوعة حالياً: ${String(totalDocsCount)} — سيتم استخراج عنوان كل محاضرة من صفحتها الأولى وإنشاء فواصل وفهرس محتويات وفهارس جانبية تلقائياً.`
             : `Loaded lectures: ${String(totalDocsCount)} — each lecture will be auto-titled from page 1 with divider pages, TOC, and clickable bookmarks.`}
         </p>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-reader-permissions">
           <summary>{isAr ? '📚 حزمة القراءة الأسبوعية (فهرس حسب الأسبوع + المصدر + الترقيم الأصلي + إذن الاستخدام)' : '📚 Weekly Reading Packet (Grouped by Week + Source, Original Pages & Permission)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <label className="field">
@@ -1140,7 +1161,7 @@ export function StudentToolPanels({
           <input type="checkbox" checked={stage5.pastPaperBundleKeyZip} onChange={(e) => { onChange('pastPaperBundleKeyZip', e.target.checked); }} />
           <span>{isAr ? 'حفظ نسخة التدريب + الورقة الأصلية المحلولة كمفتاح إجابة في ملف ZIP' : 'Bundle practice copy + original solved paper as Answer Key in a ZIP'}</span>
         </label>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-solution-replay">
           <summary>{isAr ? '🪜 إعادة عرض خطوات الحل سطراً بسطر (فاصل متحرك + تحديد أول خطوة أخطأت فيها)' : '🪜 Replay a Solution Step-by-Step (Movable Divider + Mark First Missed Step)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <label className="field">

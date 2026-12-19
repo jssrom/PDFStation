@@ -19,7 +19,11 @@ import { addSavedFormLayout, deleteSavedFormLayout, loadSavedFormLayouts, type S
 import { asDocumentId, type DocumentId } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { AcroFormFillerPanel } from './AcroFormFillerPanel';
+import { computeBeforeYouPrintSummary } from '@core/utils/uxPolishBatch2Utils';
+import { DateQuickPicker } from './DateQuickPicker';
+import { LiveLayoutDiagram } from './LiveLayoutDiagram';
 import { PhonePhotoRescuePanel } from './PhonePhotoRescuePanel';
+import { TapToPlaceGrid } from './TapToPlaceGrid';
 import { auditFamilyPacketsForDuplicates, type FamilyMemberPacketSpec, type FamilyPacketAuditResult } from '@core/utils/familyPacketAudit';
 import {
   buildEmptyPacketTemplate,
@@ -211,6 +215,7 @@ export function EverydayToolPanels({
   if (activeTool === 'id-card-merge') {
     return (
       <div className="tool-panel">
+        <LiveLayoutDiagram kind="id-card" cutGuides={everyday.idDrawCutGuides} />
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'صورة الوجه الأمامي للبطاقة' : 'Front Side Photo'}</span>
@@ -438,6 +443,26 @@ export function EverydayToolPanels({
             </button>
           </div>
         )}
+        <LiveLayoutDiagram
+          kind="stamp"
+          stampXRatio={everyday.stampCustomXRatio ?? 0.82}
+          stampYRatio={everyday.stampCustomYRatio ?? 0.84}
+          stampLabel={everyday.stampCustomLabel.trim() || everyday.stampKind.toUpperCase()}
+        />
+        <TapToPlaceGrid
+          xRatio={everyday.stampCustomXRatio ?? 0.82}
+          yRatio={everyday.stampCustomYRatio ?? 0.84}
+          onChangePoint={(nx, ny) => {
+            onChange('stampCustomXRatio', nx);
+            onChange('stampCustomYRatio', ny);
+          }}
+        />
+        <DateQuickPicker
+          onPickDateText={(dt) => {
+            const base = everyday.stampCustomLabel.trim();
+            onChange('stampCustomLabel', base.length > 0 ? `${base} ${dt}` : dt);
+          }}
+        />
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           {stamps.map((s) => (
             <button
@@ -560,7 +585,7 @@ export function EverydayToolPanels({
             resolvedReceiptDates,
           );
           return (
-            <details className="result-more-menu">
+            <details className="result-more-menu" data-drawer-id="drawer-receipt-dates">
               <summary>
                 {isAr
                   ? `📅 فرز تواريخ الإيصالات وفحص التواريخ الملتبسة (${String(dateAudit.ambiguousCount)} ملتبس)`
@@ -664,7 +689,7 @@ export function EverydayToolPanels({
           <span>{isAr ? 'رقم الصفحة (0 = كل الصفحات)' : 'Page Number (0 = All)'}</span>
           <input type="number" min={0} className="text-input" value={everyday.qrPageNumber} onChange={(e) => { onChange('qrPageNumber', Math.max(0, Number(e.target.value) || 0)); }} />
         </label>
-        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+        <details className="result-more-menu" data-drawer-id="drawer-wallet-copy" style={{ gridColumn: '1 / -1' }}>
           <summary>{isAr ? '🎫 إنشاء نسخة بطاقة هاتف للتذكرة (Wallet Copy + منطقة هادئة للرمز + إشارة للأصل)' : '🎫 Make a Phone Wallet Copy (Ticket Card + Code Quiet Zone + Original Reference)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
@@ -760,6 +785,14 @@ export function EverydayToolPanels({
           <input type="checkbox" checked={everyday.grayscaleTrueKOnly} onChange={(e) => { onChange('grayscaleTrueKOnly', e.target.checked); }} />
           <span>{isAr ? 'قناة أسود صافية للطباعة (True K-Only / DeviceGray — دون خلط أحبار CMY)' : 'True K-Channel Black-Only (DeviceGray — crisp monochrome press output, 0% CMY)'}</span>
         </label>
+        {(() => {
+          const printImpact = computeBeforeYouPrintSummary({ totalPages: Math.max(2, totalDocsCount * 4), pagesPerSide: 1, monochromeOnly: true });
+          return (
+            <div className="alert-banner alert-banner--safe" role="status">
+              <span>🖨 {isAr ? printImpact.labelAr : printImpact.labelEn}</span>
+            </div>
+          );
+        })()}
       </div>
     );
   }
@@ -774,6 +807,14 @@ export function EverydayToolPanels({
           bindingEdge={everyday.bookletRtlBinding ? 'right' : 'left'}
           label={isAr ? 'كتيّب A4 أفقي (مطبوع على الوجهين)' : 'Landscape A4 Saddle-Stitch Sheet'}
         />
+        {(() => {
+          const printImpact = computeBeforeYouPrintSummary({ totalPages: 12, pagesPerSide: 2, monochromeOnly: everyday.bookletLowInkProof });
+          return (
+            <div className="alert-banner alert-banner--safe" role="status">
+              <span>📄 {isAr ? printImpact.labelAr : printImpact.labelEn}</span>
+            </div>
+          );
+        })()}
         <div className="alert-banner alert-banner--info" role="note">
           <span>
             🖨 {isAr
@@ -1455,7 +1496,7 @@ export function EverydayToolPanels({
             <input type="range" min={0.75} max={0.98} step={0.01} value={everyday.dupThreshold} onChange={(e) => { onChange('dupThreshold', Number(e.target.value) || 0.9); }} />
           </label>
         </div>
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-find-signed-copy">
           <summary>{isAr ? '🖋 العثور على النسخة الموقّعة بين المسودات المتشابهة (بدون ادعاء أصالة بصرية)' : '🖋 Find the Signed Copy Among Near-Identical Drafts (Ink & Form Diff)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <button
@@ -1537,7 +1578,7 @@ export function EverydayToolPanels({
           onChangeValues={(vals) => { onChange('acroFormValues', vals); }}
           onChangeExportMode={(mode) => { onChange('acroFormExportMode', mode); }}
         />
-        <details className="result-more-menu">
+        <details className="result-more-menu" data-drawer-id="drawer-safe-form-renewal">
           <summary>{isAr ? '♻ تجديد نموذج بأمان (نسخ الحقول المطابقة فقط وترك التوقيعات فارغة لموافقة جديدة)' : '♻ Renew a Form Safely (Copy Unchanged Fields Only, Keep Signatures Empty)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <p className="field-hint" style={{ margin: 0 }}>

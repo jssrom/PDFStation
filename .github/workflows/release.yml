@@ -1,0 +1,69 @@
+name: Release — Verify, Checksums, GitHub Release & Pages
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  verify-and-package:
+    name: Verify, E2E, Bundle Budget & Checksums
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+      - name: Run Full Verification Gate
+        run: npm run verify
+
+      - name: Check Bundle Budgets & Treemap
+        run: npm run check:bundle
+
+      - name: Install Playwright & Run E2E
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+      - name: Package Dist Archive & SHA256SUMS.txt
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          tar -czf "PDFStation-${TAG}-web-dist.tar.gz" -C dist .
+          sha256sum "PDFStation-${TAG}-web-dist.tar.gz" dist/bundle-report.json > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            PDFStation-*.tar.gz
+            SHA256SUMS.txt
+            dist/bundle-treemap.md
+          generate_release_notes: true
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: verify-and-package
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

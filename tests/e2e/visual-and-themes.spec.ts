@@ -60,4 +60,35 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
     await expect(page.getByRole('tab', { name: /Student|طالب/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Teacher|معلم/i })).toBeVisible();
   });
+
+  test('audits zero horizontal overflow across 320px, 390px, 768px & 1280px in AR/EN and Light/Dark', async ({ page }) => {
+    const viewports = [
+      { width: 320, height: 640 },
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1280, height: 800 },
+    ] as const;
+
+    for (const locale of ['ar', 'en'] as const) {
+      for (const theme of ['light', 'dark'] as const) {
+        await page.addInitScript(
+          ({ loc, thm }) => {
+            window.localStorage.setItem('pdftoolbox.locale', loc);
+            window.localStorage.setItem('pdftoolbox.theme.mode.v1', thm);
+          },
+          { loc: locale, thm: theme },
+        );
+        for (const vp of viewports) {
+          await page.setViewportSize(vp);
+          await page.goto('/');
+          await expect(page.getByTestId('privacy-badge')).toBeVisible();
+          const overflow = await page.evaluate(() => ({
+            scrollWidth: document.documentElement.scrollWidth,
+            clientWidth: document.documentElement.clientWidth,
+          }));
+          expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 2);
+        }
+      }
+    }
+  });
 });

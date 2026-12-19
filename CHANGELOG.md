@@ -1,5 +1,26 @@
 # Changelog
 
+## [5.5.0] — 2026-12-19 (UX Polish, Architecture, Performance & Release Hardening — 65 Upgrades)
+
+### Batch 1 — UX & Navigation Core (`#2–#12`, `#18`, `#21`)
+- Indexed all 30 nested Stage 3–5 drawers in Command Search with auto-expand and scroll (`NESTED_DRAWER_DIRECTORY`, `openIndexedDrawerById`).
+- Added 3-step visual progress rail (`UnifiedToolFrame.tsx`), `SecondaryToolsGroup` clean panel default, inline `EditableCsvTable` with `.csv` import & **Load example / Clear**, plain-language toggle, 4th **My Tools / أدواتي** home tab, concrete 1-line job summary, Smart File-Type Drop Assistant, 4 guided multi-step **Errand Recipes**, actionable 2-part **Error Rescue Cards**, 3-chip File Health Readout, and **Original Stays Safe** reassurance + compact outcome pill.
+
+### Batch 2 — Interactive Visuals, Controls & Mobile Ergonomics (`#13–#29`)
+- Added `LiveLayoutDiagram` (N-Up, ID Card, Quick Stamp), Smart Output Naming Chips, Contextual **Next Best Step** chain bar, global `Ctrl+V` clipboard paste, inline Thumbnail Duplicate (`⧉`), mobile bottom sticky dock with safe-area insets, bilingual Gregorian/Hijri `DateQuickPicker`, `1:1` `ReadabilityLoupeModal`, 3-step first-visit spotlight, 1-click Workspace Profiles, 1-tap Visual Range Chips, **Before You Print** sheet/ink readout, Auto-Straighten Sideways Pages, `TapToPlaceGrid` (`3×3` + `2 mm` nudge), and plain-language Protect PDF Security Presets.
+
+### Batch 3 — Workflow Accelerators & Power Controls (`#30–#35`, `#59–#63`, `#65–#68`)
+- Added live Compression Size Meter, Proportional File-Stack Bars + Quick-Sort, Page-1 Title Auto-Suggestion, Per-Page Progress Counter (`Page X of Y`), instant `A− / A / A+` & High-Contrast bar, Duplicate & Blank-Back Cleanup Prompt, `BookmarkVisualEditor`, Digital Signature Integrity Guard, Desktop Folder-Save (`showDirectoryPicker`), `VisualCropHandles`, `StorageCacheManager`, `TwoDocPageComposer`, Power Keyboard Shortcuts (`R`, `Del`, `Space`, `Ctrl+Enter`, `Ctrl+Z`), Live Zero-Network Log inside `PrivacyBadge`, and One-Click **Portal & Legal Cleanroom** export with SHA-256 receipt.
+
+### Batch 4 — Architecture, Performance, WASM & Engines (`#37–#42`, `#44`, `#49–#52`, `#57`, `#64`)
+- Converted all 5 persona panels to `React.lazy` + `<Suspense>` chunks and extracted `useA11yDisplay`, `useClipboardIngest`, and `usePowerShortcuts` hooks.
+- Made `pdf.worker.ts` 100% lazy across all domains, added `src/i18n/domains/` typed bundles with automated key-parity checks, organized `src/core/domains/{forms,exams,prepress,ocr}/` barrels, added `isMuPdfWasmLoaded()`, bounded streaming page windows (`streamingWindow.ts`), zero-copy transferable dedup & OPFS handoff descriptors, on-demand local Arabic vector font loader, real Dual-PDF vector logo path comparator, native Tauri 2 OS bridge commands (`src-tauri/src/lib.rs`), one-click **PDF/A-2b & PDF/X-4 Compliance Remediation**, multi-core parallel page chunk runner (`executeParallelPageChunks`), and deskew + shadow-removal scan cleanup.
+
+### Batch 5 — Testing, Security, CI & Release Hardening (`#43`, `#45–#48`, `#53–#56`)
+- Added `scripts/check-bundle-budget.mjs` + CI treemap artifact upload, `.github/workflows/release.yml` automated tag release + `SHA256SUMS.txt` pipeline, `scripts/bump-version.mjs` single-command version sync, `recoverInterruptedOcrCache`, responsive `320px/390px/768px/1280px` AR/EN Light/Dark Playwright overflow audits, real-PDF golden regression suite (`v55GoldenRegression.test.ts`), malformed-PDF/ZIP fuzz hardening suite (`v55FuzzHardening.test.ts`), `docs/ARCHITECTURE.md`, refreshed `README.md`, and `docs/PHYSICAL_DEVICE_CHECKLIST.md`.
+
+---
+
 ## [5.4.0] — 2026-12-19 (Clip + Draft Edition — Full 7-Stage Release)
 
 ### Brand & UI Identity (Stage 1)

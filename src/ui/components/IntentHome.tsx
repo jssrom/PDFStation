@@ -1,3 +1,4 @@
+import { getToolEntry } from '@core/registry/toolRegistry';
 import { resolveToolCardStatus } from '@core/utils/uxStage5Utils';
 import { useState } from 'react';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
@@ -48,14 +49,31 @@ export interface IntentHomeProps {
   readonly activeIsRunning?: boolean;
   readonly activeNeedsInput?: boolean;
   readonly totalToolsCount: number;
+  readonly pinnedTools?: readonly ActiveWorkspaceTool[];
+  readonly recentTools?: readonly ActiveWorkspaceTool[];
   readonly onSwitchToAdvanced: () => void;
 }
 
-export function IntentHome({ activeTool, totalToolsCount, onSelectTool, onSwitchToAdvanced, activeIsRunning = false, activeNeedsInput = false }: IntentHomeProps) {
+export function IntentHome({ activeTool, totalToolsCount, pinnedTools = [], recentTools = [], onSelectTool, onSwitchToAdvanced, activeIsRunning = false, activeNeedsInput = false }: IntentHomeProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
   const [collection, setCollection] = useState(0);
-  const labels = isAr ? ['يومية', 'الدراسة', 'التدريس'] : ['Everyday', 'Study', 'Teach'];
+  const labels = isAr ? ['يومية', 'الدراسة', 'التدريس', 'أدواتي'] : ['Everyday', 'Study', 'Teach', 'My Tools'];
+
+  const myToolsCards: readonly IntentCardSpec[] = (() => {
+    const mergedIds = Array.from(new Set<ActiveWorkspaceTool>([...pinnedTools, ...recentTools.slice(0, 3)])).slice(0, 6);
+    return mergedIds.map((id) => {
+      const entry = getToolEntry(id);
+      return {
+        tool: id,
+        icon: 'sparkles',
+        titleAr: entry.nameAr,
+        descAr: entry.purposeAr,
+        titleEn: entry.nameEn,
+        descEn: entry.purposeEn,
+      };
+    });
+  })();
 
   return (
     <section className="intent-home" aria-label={isAr ? 'أدوات سريعة' : 'Quick tools'}>
@@ -75,7 +93,7 @@ export function IntentHome({ activeTool, totalToolsCount, onSelectTool, onSwitch
         ))}
       </div>
       <div className="intent-grid">
-        {(COLLECTIONS[collection] ?? INTENT_CARDS).map((card) => {
+        {(collection === 3 ? (myToolsCards.length > 0 ? myToolsCards : INTENT_CARDS.slice(0, 3)) : (COLLECTIONS[collection] ?? INTENT_CARDS)).map((card) => {
           const st = resolveToolCardStatus(activeTool === card.tool, activeIsRunning, activeNeedsInput);
           return (
           <button

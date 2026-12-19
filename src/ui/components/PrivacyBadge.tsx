@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { classifyResourceLogEntries } from '@core/utils/uxPolishBatch3Utils';
 import type { DeviceCapabilities } from '@core/types';
 import { useI18n } from '@i18n/I18nProvider';
 import type { OfflineGuardState } from '@pwa/offlineGuard';
@@ -11,6 +12,15 @@ export interface PrivacyBadgeProps {
 export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
   const { locale, dict } = useI18n();
   const [expanded, setExpanded] = useState(false);
+  const [showLog, setShowLog] = useState(false);
+  const liveResourceLog = useMemo(() => {
+    if (!expanded || !showLog || typeof performance === 'undefined' || typeof window === 'undefined') return null;
+    const raw = performance.getEntriesByType('resource').map((entry) => {
+      const r = entry as PerformanceResourceTiming;
+      return { name: r.name, initiatorType: r.initiatorType, transferSize: r.transferSize };
+    });
+    return classifyResourceLogEntries(raw, window.location.origin);
+  }, [expanded, showLog]);
   const isAr = locale === 'ar';
   const hasExternal = guardState.externalRequestCount > 0;
 
@@ -79,6 +89,38 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
               <dd>{capabilities.maxWorkers} {capabilities.isIOSSafari ? '(iOS Safari)' : ''}</dd>
             </div>
           </dl>
+          <button
+            type="button"
+            className="btn btn--sm"
+            style={{ marginBlockStart: '0.55rem', inlineSize: '100%' }}
+            onClick={() => { setShowLog((v) => !v); }}
+          >
+            📡 {showLog
+              ? (isAr ? 'إخفاء سجل الشبكة المباشر' : 'Hide Live Network Log')
+              : (isAr ? `سجل الشبكة المباشر (${String(guardState.externalRequestCount)} خارجية)` : `Live Network Log (${String(guardState.externalRequestCount)} external)`)}
+          </button>
+          {showLog && liveResourceLog !== null && (
+            <div className="live-net-log" role="log" aria-label={isAr ? 'سجل موارد الشبكة' : 'Live resource network log'}>
+              <small className="text-safe">
+                {isAr
+                  ? `✓ طلبات خارجية: ${String(liveResourceLog.externalEntries.length)} · أصول محلية: ${String(liveResourceLog.localEntries.length)}`
+                  : `✓ External: ${String(liveResourceLog.externalEntries.length)} · Local same-origin: ${String(liveResourceLog.localEntries.length)}`}
+              </small>
+              {liveResourceLog.externalEntries.length === 0 ? (
+                <small className="field-hint" style={{ display: 'block', margin: '0.25rem 0 0' }}>
+                  {isAr ? '0 طلبات خارجية مسجلة في هذه الجلسة.' : '0 external requests recorded in this session.'}
+                </small>
+              ) : (
+                <ul className="doc-list" style={{ maxBlockSize: '110px', overflowY: 'auto', marginBlockStart: '0.25rem' }}>
+                  {liveResourceLog.externalEntries.slice(0, 8).map((item, idx) => (
+                    <li key={`net-${String(idx)}`} style={{ fontSize: '0.72rem', wordBreak: 'break-all' }}>
+                      [{item.initiatorType}] {item.url}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <p className="field-hint" style={{ marginBlockStart: '0.6rem', fontSize: '0.76rem' }}>
             {isAr
               ? 'ملاحظة: عدّاد الأداء يقيس طلبات الصفحة الرئيسية فقط (لا يرصد Web Workers)، بينما تعمل جميع المحركات محلياً دون خادم خارجي.'

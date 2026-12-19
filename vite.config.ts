@@ -109,17 +109,41 @@ export default defineConfig({
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 300,
+    modulePreload: {
+      resolveDependencies(filename: string, deps: string[]): string[] {
+        if (filename.includes('mupdf')) return deps;
+        return deps.filter(
+          (dep) =>
+            !dep.includes('mupdf') &&
+            !dep.includes('engine-pdfjs') &&
+            !dep.includes('engine-ocr'),
+        );
+      },
+    },
     rollupOptions: {
       output: {
+        hoistTransitiveImports: false,
         manualChunks(id: string): string | undefined {
-          if (id.includes('node_modules/react')) return 'vendor-react';
-          if (id.includes('node_modules/pdf-lib') || id.includes('node_modules/@pdf-lib')) {
+          const norm = id.replace(/\\/g, '/');
+          if (
+            norm.includes('__vite-browser-external') ||
+            norm.includes('commonjsHelpers') ||
+            norm.includes('preload-helper') ||
+            norm.includes('modulepreload-polyfill') ||
+            norm.includes('dynamic-import-helper') ||
+            norm.includes('node_modules/react') ||
+            norm.includes('node_modules/scheduler')
+          ) {
+            return 'vendor-react';
+          }
+          if (norm.includes('node_modules/pdf-lib') || norm.includes('node_modules/@pdf-lib')) {
             return 'engine-structural';
           }
-          if (id.includes('node_modules/pdfjs-dist')) return 'engine-pdfjs';
-          if (id.includes('node_modules/fflate')) return 'engine-zip';
-          if (id.includes('node_modules/mupdf')) return 'engine-mupdf-wasm';
-          if (id.includes('node_modules/tesseract.js')) return 'engine-ocr';
+          if (norm.includes('node_modules/pdfjs-dist')) return 'engine-pdfjs';
+          if (norm.includes('node_modules/fflate')) return 'engine-zip';
+          if (norm.includes('node_modules/tesseract.js')) return 'engine-ocr';
+          // Let `mupdf` split naturally from its dynamic import() in wasmLoader.ts
+          // so Rollup never attaches shared helpers or hoists it into index.js.
           return undefined;
         },
       },

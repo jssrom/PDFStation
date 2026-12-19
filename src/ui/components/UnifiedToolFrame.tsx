@@ -3,6 +3,11 @@ import { getPrimaryToolFor, getToolEntry, TOOL_JOB_GROUPS } from '@core/registry
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { HONEST_TOOL_LIMITS } from '@core/utils/toolLimitsAndRecovery';
 import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
+import {
+  applyPlainLanguageText,
+  computeWorkspaceProgressStep,
+  shouldShowOriginalSafeNote,
+} from '@core/utils/uxPolishBatch1Utils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface UnifiedToolFrameProps {
@@ -11,6 +16,10 @@ export interface UnifiedToolFrameProps {
   readonly activeDocName: string | null;
   readonly totalDocsCount: number;
   readonly isDesktopRuntime: boolean;
+  readonly hasRequiredFiles?: boolean;
+  readonly canRun?: boolean;
+  readonly hasResult?: boolean;
+  readonly plainLanguageMode?: boolean;
   readonly children: ReactNode;
 }
 
@@ -20,6 +29,10 @@ export function UnifiedToolFrame({
   activeDocName,
   totalDocsCount,
   isDesktopRuntime,
+  hasRequiredFiles = false,
+  canRun = false,
+  hasResult = false,
+  plainLanguageMode = false,
   children,
 }: UnifiedToolFrameProps) {
   const { locale, dict } = useI18n();
@@ -37,6 +50,13 @@ export function UnifiedToolFrame({
   const primaryEntry = getPrimaryToolFor(activeTool);
   const groupSpec = TOOL_JOB_GROUPS.find((g) => g.id === primaryEntry.group);
   const honestLimit = HONEST_TOOL_LIMITS[activeTool];
+  const progressSteps = computeWorkspaceProgressStep({
+    isGenerator: currentEntry.isGenerator === true,
+    hasRequiredFiles: hasRequiredFiles || totalDocsCount > 0,
+    canRun,
+    hasResult,
+  });
+  const purposeText = applyPlainLanguageText(isAr ? currentEntry.purposeAr : currentEntry.purposeEn, plainLanguageMode, isAr);
 
   const handleToggleReadInstructions = (): void => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -90,12 +110,26 @@ export function UnifiedToolFrame({
           )}
         </div>
 
+        <ol className="progress-step-rail" aria-label={isAr ? 'مراحل المهمة' : 'Workflow steps'}>
+          {progressSteps.steps.map((st) => (
+            <li key={st.num} className={`progress-step-item progress-step-item--${st.state}`} {...(st.state === 'active' ? { 'aria-current': 'step' as const } : {})}>
+              <span className="progress-step-num" aria-hidden="true">{st.state === 'done' ? '✓' : String(st.num)}</span>
+              <span>{isAr ? st.labelAr : st.labelEn}</span>
+            </li>
+          ))}
+        </ol>
+
         <p className="field-hint" style={{ margin: 0 }}>
-          {isAr ? currentEntry.purposeAr : currentEntry.purposeEn}
+          {purposeText}
         </p>
+        {shouldShowOriginalSafeNote(activeTool) && (
+          <p className="field-hint text-safe" style={{ margin: 0 }}>
+            🛡 {isAr ? 'ملفك الأصلي يبقى آمناً دون تعديل — هذه الأداة تنشئ نسخة جديدة.' : 'Your original file is never modified — this creates a new copy.'}
+          </p>
+        )}
         {honestLimit !== undefined && (
           <p className="field-hint" style={{ margin: 0, color: 'var(--status-warn)' }}>
-            ℹ {isAr ? honestLimit.ar : honestLimit.en}
+            ℹ {applyPlainLanguageText(isAr ? honestLimit.ar : honestLimit.en, plainLanguageMode, isAr)}
           </p>
         )}
 
