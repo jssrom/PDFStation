@@ -2,7 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- App Store 2: Native "Open in PDF Station" from Files and Mail -->
+  <!-- Roadmap #57: iPadOS Multi-Window Dual Document Workspace -->
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key>
+    <true/>
+  </dict>
+
+  <!-- Roadmap #59: Protected temporary storage across device lock/unlock -->
+  <key>NSFileProtectionType</key>
+  <string>NSFileProtectionCompleteUntilFirstUserAuthentication</string>
+
+  <!-- App Store: Native "Open in PDF Station" from Apple Files and Mail -->
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
   <key>UIFileSharingEnabled</key>
@@ -21,11 +32,13 @@
     </dict>
   </array>
 
-  <!-- App Store 2: Camera permission for Document & Notebook Scanner -->
+  <!-- Camera & Photo permissions (triggered strictly at point of use) -->
   <key>NSCameraUsageDescription</key>
   <string>PDF Station uses the camera strictly on your device to scan documents, notebooks, and ID cards into PDFs without uploading any photos.</string>
+  <key>NSPhotoLibraryUsageDescription</key>
+  <string>PDF Station reads selected photos locally to convert images, receipts, or signatures into PDFs without uploading them.</string>
 
-  <!-- App Store 4: Honest export compliance for bundled AES-256 PDF encryption -->
+  <!-- Honest export compliance for bundled AES-256 PDF encryption -->
   <key>ITSAppUsesNonExemptEncryption</key>
   <true/>
 </dict>

@@ -346,7 +346,7 @@ export async function executeThesisFormatCheck(
     `- Median line spacing: **${String(audit.medianLineSpacingRatio)}×** (Rule: >= ${String(op.rules.minLineSpacingRatio)}×)`,
     '',
     ...(audit.toleranceNotes.length > 0 ? ['## Tolerance Notes', ...audit.toleranceNotes.map((n) => `- ℹ ${n}`), ''] : []),
-    ...(audit.issues.length > 0 ? ['## Violations', ...audit.issues.map((iss) => `- ⚠ ${iss}`)] : ['- ✓ Document formatting complies with the configured university rules.']),
+    ...(audit.issues.length > 0 ? ['## Violations', ...audit.issues.map((iss) => `- ⚠ ${iss}`)] : audit.status === 'compliant-within-tolerance' ? ['- ℹ Document formatting is **compliant within tolerance** (see Tolerance Notes above; enable Strict Mode for 0-tolerance enforcement).'] : ['- ✓ Document formatting strictly complies with the configured university rules.']),
   ];
   const txt = mdLines.join('\n');
   const reportBytes = new TextEncoder().encode(`\uFEFF${txt}`);

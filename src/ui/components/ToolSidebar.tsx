@@ -7,7 +7,7 @@ import {
   type ToolJobGroupId,
 } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
-import type { SidebarDensity } from '@core/utils/preferencesStore';
+import { isUniversityLabModeActive, type SidebarDensity } from '@core/utils/preferencesStore';
 import { getToolCatalogCounts } from '@core/utils/stage6VisualUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
@@ -39,7 +39,7 @@ function loadCollapsedGroups(): ReadonlySet<ToolJobGroupId> {
 
 function saveCollapsedGroups(groups: ReadonlySet<ToolJobGroupId>): void {
   try {
-    window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(Array.from(groups)));
+    if (!isUniversityLabModeActive()) window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(Array.from(groups)));
   } catch {
     // Ignore restricted storage
   }

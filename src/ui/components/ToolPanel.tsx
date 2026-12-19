@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from 'react';
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
-import type { CompressionPreset, PageOrientation, PageReference, PaperSize, SplitMode } from '@core/types';
+import type { CompressionPreset, DocumentId, PageOrientation, PageReference, PaperSize, SplitMode } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
 import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
@@ -20,7 +20,15 @@ import { classifyPaperSizeBadge } from '@core/utils/stage6VisualUtils';
 import { buildArabicRangeThumbnailPreview } from '@core/utils/uxStage5Utils';
 import { CompressionProofModal } from './CompressionProofModal';
 import { GlossaryTerm } from './GlossaryTerm';
+import {
+  buildExplainedPageLabels,
+  classifySettingOverrideSource,
+  parseSpokenPageRangePhrase,
+  resolvePhysicalPageByPrintedLabel,
+} from '@core/utils/roadmapStage6Utils';
+import { GuidedHelpClip } from './GuidedHelpClip';
 import { NumericUnitField } from './NumericUnitField';
+import { PairedDimensionField } from './PairedDimensionField';
 import { UnifiedToolFrame } from './UnifiedToolFrame';
 import { BayanArabicStudio } from './BayanArabicStudio';
 import { DesignerToolPanels, type DesignerOptionsState } from './DesignerToolPanels';
@@ -75,6 +83,7 @@ export interface ToolPanelProps {
   readonly onSelectDocId: (id: string) => void;
   readonly showDocSelector: boolean;
   readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
+  readonly loadDocBufferById?: (docId: DocumentId) => Promise<ArrayBuffer>;
   readonly activeDocName: string | null;
   readonly isPinned: boolean;
   readonly onTogglePin: () => void;
@@ -157,6 +166,7 @@ export interface ToolPanelProps {
   readonly activeDocEncrypted?: boolean;
   readonly activeDocAttachmentCount?: number;
   readonly activeDocAttachmentNames?: readonly string[];
+  readonly presentationMode?: boolean;
 }
 
 const DESIGNER_TOOLS = new Set<ActiveWorkspaceTool>([
@@ -286,6 +296,11 @@ export function ToolPanel(props: ToolPanelProps) {
   const [showGuide, setShowGuide] = useState(true);
   const [showPasswords, setShowPasswords] = useState(false);
   const [compProofOpen, setCompProofOpen] = useState(false);
+  const [spokenRangeText, setSpokenRangeText] = useState('');
+  const [spokenConfirmPending, setSpokenConfirmPending] = useState<string | null>(null);
+  const [romanIntroCount, setRomanIntroCount] = useState(0);
+  const [printedPageLookup, setPrintedPageLookup] = useState('');
+  const [customDimMm, setCustomDimMm] = useState<{ readonly w: number; readonly h: number }>({ w: 210, h: 297 });
   const guide = TOOL_MICRO_GUIDES[activeTool];
   const isDesktop = isTauriDesktopRuntime();
 
@@ -360,6 +375,7 @@ export function ToolPanel(props: ToolPanelProps) {
           loadedDocsMeta={props.loadedDocsMeta}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
+          {...(props.loadDocBufferById !== undefined ? { loadDocBufferById: props.loadDocBufferById } : {})}
         />
       );
     }
@@ -381,6 +397,7 @@ export function ToolPanel(props: ToolPanelProps) {
           totalDocsCount={props.totalDocsCount}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
+          {...(props.loadDocBufferById !== undefined ? { loadDocBufferById: props.loadDocBufferById } : {})}
           {...(props.onSelectOfficeFile !== undefined ? { onSelectOfficeFile: props.onSelectOfficeFile } : {})}
           {...(props.onSelectPassportPhoto !== undefined ? { onSelectPassportPhoto: props.onSelectPassportPhoto } : {})}
           {...(props.onSelectPhotoForOcr !== undefined ? { onSelectPhotoForOcr: props.onSelectPhotoForOcr } : {})}
@@ -466,6 +483,7 @@ export function ToolPanel(props: ToolPanelProps) {
             {...(props.activePageGeometryMm !== undefined && props.activePageGeometryMm !== null ? { pageSizeBadgeText: isAr ? classifyPaperSizeBadge(props.activePageGeometryMm.widthMm, props.activePageGeometryMm.heightMm).badgeAr : classifyPaperSizeBadge(props.activePageGeometryMm.widthMm, props.activePageGeometryMm.heightMm).badgeEn } : {})}
             {...(props.onExtractSinglePage !== undefined ? { onExtractSinglePage: props.onExtractSinglePage } : {})}
           {...(props.onQuickShareSinglePage !== undefined ? { onQuickShareSinglePage: props.onQuickShareSinglePage } : {})}
+                presentationMode={props.presentationMode === true}
               />
             </div>
           )}
@@ -520,8 +538,77 @@ export function ToolPanel(props: ToolPanelProps) {
                 })()}
               </label>
             )}
-            {options.splitKind === 'every-n' && <NumericUnitField label={isAr ? 'عدد الصفحات في كل جزء' : 'Pages per part'} value={options.splitInterval} min={1} max={Math.max(100, props.activeDocPageCount || 100)} unit={isAr ? 'صفحة' : 'pages'} onCommit={(v) => { onChange('splitInterval', Math.round(v)); }} />}
+            {options.splitKind === 'every-n' && (() => {
+              const srcBadge = classifySettingOverrideSource(options.splitInterval, 1);
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                  <NumericUnitField label={isAr ? 'عدد الصفحات في كل جزء' : 'Pages per part'} value={options.splitInterval} min={1} max={props.activeDocPageCount > 0 ? props.activeDocPageCount : 100} integerOnly unit={isAr ? 'صفحة' : 'pages'} onCommit={(v) => { onChange('splitInterval', Math.round(v)); }} />
+                  <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                    <span className="badge-pill">{isAr ? srcBadge.labelAr : srcBadge.labelEn}</span>
+                    {srcBadge.canResetSingle && (
+                      <button type="button" className="btn btn--sm" onClick={() => { onChange('splitInterval', 1); }}>
+                        ↺ {isAr ? 'إعادة هذا الإعداد فقط' : 'Reset this setting'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
+          {options.splitKind === 'ranges' && props.activeDocPageCount > 0 && (
+            <div className="storage-explain-box" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                <input
+                  type="text"
+                  className="text-input"
+                  style={{ flex: 1, minInlineSize: '180px' }}
+                  value={spokenRangeText}
+                  onChange={(e) => { setSpokenRangeText(e.target.value); setSpokenConfirmPending(null); }}
+                  placeholder={isAr ? 'عبارة طبيعية: أول ثلاث صفحات، آخر صفحتين، الصفحات الفردية...' : 'Spoken phrase: first three pages, last 2 pages, odd pages...'}
+                />
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  disabled={spokenRangeText.trim().length === 0}
+                  onClick={() => {
+                    const res = parseSpokenPageRangePhrase(spokenRangeText, props.activeDocPageCount);
+                    if (res === null) return;
+                    if (res.isDestructiveRemoval) {
+                      setSpokenConfirmPending(res.rangeExpression);
+                    } else {
+                      onChange('splitRangeExpr', res.rangeExpression);
+                    }
+                  }}
+                >
+                  🎙 {isAr ? 'تطبيق العبارة' : 'Apply phrase'}
+                </button>
+              </div>
+              {spokenConfirmPending !== null && (
+                <div className="alert-banner alert-banner--warn" role="alert">
+                  <span>⚠ {isAr ? `تأكيد قبل الحذف/الاستبعاد للصفحات (${spokenConfirmPending})؟` : `Confirm destructive range (${spokenConfirmPending})?`}</span>
+                  <button type="button" className="btn btn--sm btn--primary" onClick={() => { onChange('splitRangeExpr', spokenConfirmPending); setSpokenConfirmPending(null); }}>
+                    ✓ {isAr ? 'تأكيد' : 'Confirm'}
+                  </button>
+                </div>
+              )}
+              <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.82rem' }}>
+                  <span>{isAr ? 'صفحات المقدمة الرومانية (i, ii...):' : 'Roman intro pages (i, ii...):'}</span>
+                  <input type="number" min={0} max={Math.max(0, props.activeDocPageCount - 1)} className="text-input" style={{ maxInlineSize: '70px', padding: '0.2rem 0.4rem' }} value={romanIntroCount} onChange={(e) => { setRomanIntroCount(Math.max(0, Number(e.target.value) || 0)); }} />
+                </label>
+                <input type="text" className="text-input" style={{ maxInlineSize: '150px', padding: '0.25rem 0.5rem' }} value={printedPageLookup} onChange={(e) => { setPrintedPageLookup(e.target.value); }} placeholder={isAr ? 'اختر الصفحة المطبوعة (مثال: 1)' : 'Jump to printed label (e.g. 1)'} />
+                {printedPageLookup.trim().length > 0 && (() => {
+                  const labels = buildExplainedPageLabels(props.activeDocPageCount, romanIntroCount);
+                  const phys = resolvePhysicalPageByPrintedLabel(labels, printedPageLookup);
+                  return phys !== null ? (
+                    <button type="button" className="btn btn--sm btn--primary" onClick={() => { onChange('splitRangeExpr', String(phys)); }}>
+                      {isAr ? `المطبوعة "${printedPageLookup}" = الموضع الفعلي ${String(phys)}` : `Printed "${printedPageLookup}" = Physical p.${String(phys)}`}
+                    </button>
+                  ) : null;
+                })()}
+              </div>
+            </div>
+          )}
           {options.splitKind === 'ranges' && props.pages.length > 0 && (
             <div className="tool-panel" style={{ gap: '0.45rem' }}>
               <div className="actions-row" style={{ marginBlockStart: 0 }}>
@@ -815,6 +902,16 @@ export function ToolPanel(props: ToolPanelProps) {
             ? 'ملاحظة: الصفحات المعالجة بهذه الأداة تتحول إلى صور عالية الدقة، لذا لن يكون النص قابلاً للتحديد أو النسخ في الصفحات المعالجة.'
             : 'Trade-off note: Processed pages are rasterized for visual accuracy/security, so text on those pages will no longer be selectable.'}
         </p>
+      )}
+      <GuidedHelpClip activeTool={activeTool} />
+      {activeTool === 'images-to-pdf' && (
+        <PairedDimensionField
+          label={isAr ? 'معاينة الأبعاد المترابطة للصفحة (مع قفل النسبة)' : 'Paired Page Dimensions (with Ratio Lock)'}
+          width={customDimMm.w}
+          height={customDimMm.h}
+          unit="mm"
+          onApply={(w, h) => { setCustomDimMm({ w, h }); }}
+        />
       )}
       {renderBody()}
     </UnifiedToolFrame>

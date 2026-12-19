@@ -10,6 +10,7 @@ import {
 import type { PageReference } from '@core/types';
 import { makeThumbnailKey, type ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import type { SourceDocBadge } from '@core/utils/docIdentity';
+import { computeFilteredSelectionSummary } from '@core/utils/roadmapStage6Utils';
 import { classifyPaperSizeBadge } from '@core/utils/stage6VisualUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
@@ -30,6 +31,7 @@ export interface VirtualizedThumbnailGridProps {
   readonly onQuickShareSinglePage?: (pageRef: PageReference, pageNumber1Based: number, format: 'pdf' | 'png') => void;
   readonly sourceDocBadges?: Readonly<Record<string, SourceDocBadge>>;
   readonly pageSizeBadgeText?: string;
+  readonly presentationMode?: boolean;
 }
 
 interface ThumbnailTileProps {
@@ -45,6 +47,8 @@ interface ThumbnailTileProps {
   readonly isAr: boolean;
   readonly sourceBadge?: SourceDocBadge;
   readonly paperSizeBadge?: string;
+  readonly presentationMode?: boolean;
+  readonly showRevisionBar?: boolean;
   readonly isDragTarget: boolean;
   readonly draggable: boolean;
   readonly onClickTile?: (e: MouseEvent<HTMLElement>) => void;
@@ -73,6 +77,8 @@ function ThumbnailTile({
   isAr,
   sourceBadge,
   paperSizeBadge,
+  presentationMode = false,
+  showRevisionBar = false,
   isDragTarget,
   draggable,
   onClickTile,
@@ -194,11 +200,20 @@ function ThumbnailTile({
       {paperSizeBadge !== undefined && paperSizeBadge.length > 0 && (
         <span className="thumb-size-badge" aria-label={paperSizeBadge}>{paperSizeBadge}</span>
       )}
+      {showRevisionBar && <span className="thumb-revision-bar" aria-label={isAr ? 'صفحة معدّلة' : 'Edited page'} />}
       {isSelected && <span className="thumb-selected-check" aria-hidden="true">✓</span>}
-      <div className="thumb-canvas-wrap">
-        <canvas ref={canvasRef} style={{ maxWidth: '100%', maxHeight: '100%', display: status === 'ready' ? 'block' : 'none' }} />
-        {status === 'loading' && <div className="thumb-skeleton" aria-busy="true" aria-label="Loading page" />}
-        {status === 'error' && <span role="alert">!</span>}
+      <div className="thumb-canvas-wrap" style={{ aspectRatio: '210 / 297' }}>
+        {presentationMode ? (
+          <div className="presentation-placeholder" aria-label={isAr ? `صفحة مخفية #${String(displayIndex + 1)}` : `Masked page #${String(displayIndex + 1)}`}>
+            <span>🔒 #{String(displayIndex + 1)}</span>
+          </div>
+        ) : (
+          <>
+            <canvas ref={canvasRef} style={{ maxWidth: '100%', maxHeight: '100%', display: status === 'ready' ? 'block' : 'none' }} />
+            {status === 'loading' && <div className="thumb-skeleton" aria-busy="true" aria-label="Loading page" />}
+            {status === 'error' && <span role="alert">!</span>}
+          </>
+        )}
       </div>
       <footer className="thumb-footer">
         <span className="thumb-page-badge">{displayIndex + 1}</span>
@@ -241,7 +256,10 @@ export function VirtualizedThumbnailGrid({
   onQuickShareSinglePage,
   sourceDocBadges,
   pageSizeBadgeText,
+  presentationMode = false,
 }: VirtualizedThumbnailGridProps) {
+  const [pageFilterMode, setPageFilterMode] = useState<'all' | 'selected' | 'rotated'>('all');
+  const [baselineRotations, setBaselineRotations] = useState<Readonly<Record<string, number>>>({});
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [focusedIndex, setFocusedIndex] = useState(0);
@@ -276,9 +294,26 @@ export function VirtualizedThumbnailGrid({
     return () => { observer.disconnect(); };
   }, []);
 
+  const filteredIndexList = useMemo(() => {
+    const out: number[] = [];
+    for (let i = 0; i < pages.length; i += 1) {
+      const p = pages[i];
+      if (p === undefined) continue;
+      if (pageFilterMode === 'selected' && !(selectedIndices?.has(i) ?? false)) continue;
+      if (pageFilterMode === 'rotated' && p.rotation === 0) continue;
+      out.push(i);
+    }
+    return out;
+  }, [pageFilterMode, pages, selectedIndices]);
+
+  const selectionSummary = useMemo(
+    () => computeFilteredSelectionSummary(pages.length, filteredIndexList, selectedIndices ?? new Set<number>()),
+    [filteredIndexList, pages.length, selectedIndices],
+  );
+
   const columns = Math.max(1, Math.floor((viewportWidth + gap) / (itemWidth + gap)));
   const rowHeight = itemHeight + gap;
-  const totalRows = Math.ceil(pages.length / columns);
+  const totalRows = Math.ceil(filteredIndexList.length / columns);
   const totalHeight = Math.max(0, totalRows * rowHeight - gap);
 
   useEffect(() => {
@@ -293,23 +328,58 @@ export function VirtualizedThumbnailGrid({
   const startRow = Math.max(0, Math.floor(scrollTop / rowHeight) - overscanRows);
   const endRow = Math.min(totalRows - 1, Math.ceil((scrollTop + viewportHeight) / rowHeight) + overscanRows);
 
-  const visibleIndices = useMemo(() => {
-    const indices: number[] = [];
-    if (pages.length === 0) return indices;
+  const visibleSlots = useMemo(() => {
+    const slots: { readonly pos: number; readonly pageIndex: number }[] = [];
+    if (filteredIndexList.length === 0) return slots;
     const startIdx = startRow * columns;
-    const endIdx = Math.min(pages.length - 1, (endRow + 1) * columns - 1);
-    for (let i = startIdx; i <= endIdx; i += 1) indices.push(i);
-    return indices;
-  }, [columns, endRow, pages.length, startRow]);
+    const endIdx = Math.min(filteredIndexList.length - 1, (endRow + 1) * columns - 1);
+    for (let pos = startIdx; pos <= endIdx; pos += 1) {
+      const pageIndex = filteredIndexList[pos];
+      if (pageIndex !== undefined) slots.push({ pos, pageIndex });
+    }
+    return slots;
+  }, [columns, endRow, filteredIndexList, startRow]);
 
   return (
-    <div ref={containerRef} role="grid" aria-rowcount={totalRows} aria-colcount={columns} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} className="virtual-grid-viewport">
+    <div className="virtual-grid-shell">
+      {pages.length > 0 && (
+        <div className="selection-anchor-bar" role="toolbar" aria-label={isAr ? 'شريط عداد الصفحات المحددة' : 'Persistent selection count toolbar'}>
+          <span className="meta-chip" aria-live="polite">
+            {isAr ? selectionSummary.labelAr : selectionSummary.labelEn}
+          </span>
+          <div className="actions-row" style={{ marginBlockStart: 0 }}>
+            <button type="button" className={pageFilterMode === 'all' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setPageFilterMode('all'); }}>
+              {isAr ? `الكل (${String(pages.length)})` : `All (${String(pages.length)})`}
+            </button>
+            <button type="button" className={pageFilterMode === 'selected' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setPageFilterMode('selected'); }}>
+              {isAr ? `المحددة (${String(selectedIndices?.size ?? 0)})` : `Selected (${String(selectedIndices?.size ?? 0)})`}
+            </button>
+            <button type="button" className={pageFilterMode === 'rotated' ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { setPageFilterMode('rotated'); }}>
+              {isAr ? 'المدوّرة' : 'Rotated'}
+            </button>
+            {pages.some((p) => p.rotation !== (baselineRotations[`${p.documentId}:${String(p.sourcePageIndex)}`] ?? 0)) && (
+              <button
+                type="button"
+                className="btn btn--sm"
+                onClick={() => {
+                  const snap: Record<string, number> = {};
+                  for (const p of pages) snap[`${p.documentId}:${String(p.sourcePageIndex)}`] = p.rotation;
+                  setBaselineRotations(snap);
+                }}
+              >
+                <span className="revision-legend-dot" aria-hidden="true" /> {isAr ? 'اعتماد خط الأساس (مسح شريط التعديل)' : 'Accept baseline (clear edit bar)'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <div ref={containerRef} role="grid" aria-rowcount={totalRows} aria-colcount={columns} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} className="virtual-grid-viewport">
       <div role="rowgroup" style={{ position: 'relative', height: `${String(totalHeight)}px`, width: '100%' }}>
-        {visibleIndices.map((index) => {
+        {visibleSlots.map(({ pos, pageIndex: index }) => {
           const page = pages[index];
           if (page === undefined) return null;
-          const row = Math.floor(index / columns);
-          const col = index % columns;
+          const row = Math.floor(pos / columns);
+          const col = pos % columns;
           return (
             <div
               key={`${page.documentId}-${String(page.sourcePageIndex)}-${String(index)}`}
@@ -334,6 +404,8 @@ export function VirtualizedThumbnailGrid({
                 }}
                 {...(sourceDocBadges?.[page.documentId] !== undefined ? { sourceBadge: sourceDocBadges[page.documentId] } : {})}
                 paperSizeBadge={pageSizeBadgeText ?? (isAr ? classifyPaperSizeBadge(210, 297).badgeAr : classifyPaperSizeBadge(210, 297).badgeEn)}
+                presentationMode={presentationMode}
+                showRevisionBar={page.rotation !== (baselineRotations[`${page.documentId}:${String(page.sourcePageIndex)}`] ?? 0)}
                 {...(onToggleSelect !== undefined ? { onKeyboardSelect: (shift: boolean) => { onToggleSelect(index, shift); } } : {})}
                 draggable={onReorderPages !== undefined}
                 isDragTarget={dragOverIndex === index && dragFromIndex !== index}
@@ -429,6 +501,7 @@ export function VirtualizedThumbnailGrid({
         </div>
       )}
       <span className="sr-only" aria-live="polite" role="status">{moveAnnouncement}</span>
+      </div>
     </div>
   );
 }

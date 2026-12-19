@@ -1,47 +1,114 @@
 {
   "schema": "apple-app-intents-v1",
   "appBundleId": "org.pdfstation.app",
-  "version": "5.2.0",
+  "version": "5.4.0",
+  "ipadMultiWindow": {
+    "supportsTwoDocumentWindows": true,
+    "dragPagesBetweenWindows": true,
+    "isolatedFocusAndUndoPerWindow": true
+  },
   "guideline42NativeValue": {
     "shareSheetTwoFileMerge": true,
-    "workflowSummaryEn": "Select 2 PDFs in Apple Files -> Share -> PDF Station -> Merge locally -> Return merged copy directly to Files.",
-    "workflowSummaryAr": "اختر ملفَي PDF في تطبيق الملفات -> مشاركة -> محطة PDF -> دمج محلياً -> إعادة النسخة المدمجة مباشرة إلى الملفات.",
+    "filesRotateActionWithPreview": true,
+    "workflowSummaryEn": "Select PDFs in Apple Files -> Share -> PDF Station -> Merge or Rotate selected pages with live preview -> Save a Copy back to Files.",
+    "workflowSummaryAr": "اختر ملفات PDF في تطبيق الملفات -> مشاركة -> محطة PDF -> دمج أو تدوير صفحات محددة مع معاينة -> حفظ نسخة في الملفات.",
     "worksFullyOffline": true
   },
   "filesAppExtension": {
-    "displayNameEn": "Quick PDF Station Action",
-    "displayNameAr": "إجراء سريع عبر محطة PDF",
-    "supportedUTIs": ["com.adobe.pdf", "public.jpeg", "public.png"],
+    "displayNameEn": "PDF Station — Rotate & Merge",
+    "displayNameAr": "محطة PDF — تدوير ودمج سريع",
+    "supportedUTIs": [
+      "com.adobe.pdf",
+      "public.jpeg",
+      "public.png"
+    ],
     "supportsMultipleSelection": true,
-    "returnsCopyToSourceFolder": true
+    "explicitSaveACopyDestination": true,
+    "actions": [
+      {
+        "identifier": "RotatePagesFilesAction",
+        "titleEn": "Rotate Selected Pages (Save a Copy)",
+        "titleAr": "تدوير صفحات محددة (حفظ نسخة)",
+        "showsLivePagePreview": true,
+        "preservesOriginalFile": true
+      },
+      {
+        "identifier": "MergeSelectedFilesAction",
+        "titleEn": "Merge Selected PDFs Locally",
+        "titleAr": "دمج الملفات المحددة محلياً",
+        "showsLivePagePreview": true,
+        "preservesOriginalFile": true
+      }
+    ]
   },
   "shortcutsActions": [
     {
       "identifier": "MergePdfsIntent",
       "titleEn": "Merge PDFs Locally",
       "titleAr": "دمج ملفات PDF محلياً",
-      "inputs": ["files: [PDFDocument]"],
-      "outputs": ["mergedPdf: PDFDocument"],
+      "inputs": [
+        "files: [PDFDocument]"
+      ],
+      "outputs": [
+        "mergedPdf: PDFDocument"
+      ],
       "chainsToNextShortcutStep": true,
-      "structuredErrors": ["EMPTY_INPUT", "ENCRYPTED_FILE"]
+      "structuredErrors": [
+        "EMPTY_INPUT",
+        "ENCRYPTED_FILE"
+      ]
+    },
+    {
+      "identifier": "RotateSelectedPagesIntent",
+      "titleEn": "Rotate Selected PDF Pages",
+      "titleAr": "تدوير صفحات PDF محددة",
+      "inputs": [
+        "file: PDFDocument",
+        "pageRange: String",
+        "angleDegrees: 90 | 180 | 270"
+      ],
+      "outputs": [
+        "rotatedCopyPdf: PDFDocument"
+      ],
+      "chainsToNextShortcutStep": true,
+      "structuredErrors": [
+        "INVALID_RANGE",
+        "ENCRYPTED_FILE"
+      ]
     },
     {
       "identifier": "CompressToTargetSizeIntent",
       "titleEn": "Compress PDF Under Target MB",
       "titleAr": "ضغط PDF تحت حجم محدد (MB)",
-      "inputs": ["file: PDFDocument", "maxSizeMb: Number (default 2)"],
-      "outputs": ["compressedPdf: PDFDocument"],
+      "inputs": [
+        "file: PDFDocument",
+        "maxSizeMb: Number (default 2)"
+      ],
+      "outputs": [
+        "compressedPdf: PDFDocument"
+      ],
       "chainsToNextShortcutStep": true,
-      "structuredErrors": ["TARGET_UNREACHABLE", "ENCRYPTED_FILE"]
+      "structuredErrors": [
+        "TARGET_UNREACHABLE",
+        "ENCRYPTED_FILE"
+      ]
     },
     {
       "identifier": "MakeHandoutIntent",
       "titleEn": "Create Slides-per-Page Handout",
       "titleAr": "تجهيز ملخص عدة شرائح في صفحة",
-      "inputs": ["file: PDFDocument", "slidesPerPage: 2 | 4 | 6", "noteLines: Boolean"],
-      "outputs": ["handoutPdf: PDFDocument"],
+      "inputs": [
+        "file: PDFDocument",
+        "slidesPerPage: 2 | 4 | 6",
+        "noteLines: Boolean"
+      ],
+      "outputs": [
+        "handoutPdf: PDFDocument"
+      ],
       "chainsToNextShortcutStep": true,
-      "structuredErrors": ["EMPTY_INPUT"]
+      "structuredErrors": [
+        "EMPTY_INPUT"
+      ]
     }
   ]
 }

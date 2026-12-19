@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { normalizeForSearch } from '@core/utils/i18nHelpers';
+import { remapKeyboardLayoutQuery } from '@core/utils/roadmapStage6Utils';
 import { matchEverydayQuestions } from '@core/utils/uxIntelligence';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
@@ -122,6 +123,22 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
               {isAr
                 ? `يشمل البحث ${String(primaryCount)} أداة رئيسية + ${String(subModesCount)} وضعاً فرعياً (موسومة باسم الأداة الأم).`
                 : `Searching ${String(primaryCount)} primary tools + ${String(subModesCount)} sub-modes (tagged with parent tool).`}
+            </div>
+          );
+        })()}
+        {filtered.length === 0 && query.trim().length >= 2 && (() => {
+          const remap = remapKeyboardLayoutQuery(query);
+          if (remap.direction === 'none' || remap.remapped.length === 0) return null;
+          return (
+            <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.5rem' }} role="status">
+              <span>
+                ⌨ {isAr
+                  ? `لم نجد نتائج لـ «${query.trim()}» — هل كتبت بلوحة مفاتيح مختلفة؟`
+                  : `No results for "${query.trim()}" — possible keyboard layout mismatch?`}
+              </span>
+              <button type="button" className="btn btn--sm btn--primary" onClick={() => { setQuery(remap.remapped); }}>
+                {isAr ? `جرّب: ${remap.remapped}` : `Try: ${remap.remapped}`}
+              </button>
             </div>
           );
         })()}

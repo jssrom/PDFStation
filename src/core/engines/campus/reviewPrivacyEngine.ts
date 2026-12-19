@@ -162,11 +162,22 @@ async function extractDraftPageTexts(bytes: Uint8Array, pageCount: number): Prom
 
 const REFERENCES_HEADING_RX =
   /(?:^|\n)\s*(?:\d+\.?\s*)?(?:references|bibliography|works\s+cited|قائمة\s+المراجع|المصادر\s+والمراجع|المراجع|المصادر)(?=$|\s|[:—–\-.)])/im;
+const ARABIC_REF_VISUAL_END_RX =
+  /(?:قائمة\s+المراجع|المصادر\s+والمراجع|المراجع|المصادر)\s*$/i;
 
-/**
- * Suggestion 07 (Draft vs. Final Submission): Detects whether a References / المراجع
- * section existed in the previous draft and disappeared from the final submission.
- */
+function pageHasReferencesHeading(rawPageText: string): boolean {
+  const normalized = rawPageText.normalize('NFKC').replace(/\u3000/g, ' ');
+  if (REFERENCES_HEADING_RX.test(normalized)) return true;
+  const lines = normalized.replace(/\r\n/g, '\n').split('\n');
+  for (const rawLine of lines) {
+    const clean = rawLine.replace(/\s+/g, ' ').trim();
+    if (clean.length > 0 && clean.length <= 64 && ARABIC_REF_VISUAL_END_RX.test(clean)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function detectMissingReferencesSection(
   draftAPageTexts: readonly string[],
   draftBPageTexts: readonly string[],
@@ -179,10 +190,10 @@ export function detectMissingReferencesSection(
   const draftARefPages: number[] = [];
   const draftBRefPages: number[] = [];
   draftAPageTexts.forEach((txt, idx) => {
-    if (REFERENCES_HEADING_RX.test(txt)) draftARefPages.push(idx + 1);
+    if (pageHasReferencesHeading(txt)) draftARefPages.push(idx + 1);
   });
   draftBPageTexts.forEach((txt, idx) => {
-    if (REFERENCES_HEADING_RX.test(txt)) draftBRefPages.push(idx + 1);
+    if (pageHasReferencesHeading(txt)) draftBRefPages.push(idx + 1);
   });
   const referencesMissingAlert = draftARefPages.length > 0 && draftBRefPages.length === 0;
   return {

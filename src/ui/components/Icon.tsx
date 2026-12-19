@@ -1,4 +1,6 @@
 export type IconName =
+  | 'layout-grid'
+  | 'photo'
   | 'merge'
   | 'add-page'
   | 'split'
@@ -54,6 +56,10 @@ export function Icon({ name, size = 20, className }: IconProps) {
   };
 
   switch (name) {
+    case 'layout-grid':
+      return <svg {...common}><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg>;
+    case 'photo':
+      return <svg {...common}><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 17 6-6 5 5 3-3 4 4"/><circle cx="15.5" cy="8.5" r="1"/></svg>;
     case 'merge':
       return (
         <svg {...common}>

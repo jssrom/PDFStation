@@ -78,6 +78,11 @@ export function StyleGuideView({ theme, onToggleTheme, onExit }: StyleGuideViewP
             <div className="alert-banner alert-banner--warn"><Icon name="alert" size={16} /> <span>Warning status banner text</span></div>
             <div className="alert-banner alert-banner--danger"><Icon name="shield" size={16} /> <span>Danger status banner text</span></div>
           </div>
+          <div className="actions-row" style={{ marginBlockStart: '0.75rem' }}>
+            <span className="sheet-badge sheet-badge--intentional-blank">{isAr ? 'ورقة فارغة مقصودة (متقطع)' : 'Intentional Blank (Dashed)'}</span>
+            <span className="sheet-badge sheet-badge--no-text">{isAr ? 'صفحة بدون نص مكتشف (مصمت)' : 'No Detected Text (Solid)'}</span>
+            <span className="badge-pill tabular-num">12.40 MB · 148 p</span>
+          </div>
         </section>
 
         <section className="card">

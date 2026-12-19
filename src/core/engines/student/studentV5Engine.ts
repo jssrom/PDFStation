@@ -390,7 +390,7 @@ export function analyzeThesisConsistency(
 
   pageTexts.forEach((rawText, idx0) => {
     const pageNumber = idx0 + 1;
-    const lines = rawText.replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
+    const lines = rawText.normalize('NFKC').replace(/\u3000/g, ' ').replace(/\r\n/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l.length > 0);
     const isTocPage = lines.some((l) => /^(?:table of contents|contents|فهرس المحتويات|المحتويات)$/i.test(l));
 
     for (const line of lines) {

@@ -341,7 +341,7 @@ export function auditFiguresAndTablesCrossRefs(pageTexts: readonly string[]): Fi
 
   for (let pIdx = 0; pIdx < pageTexts.length; pIdx += 1) {
     const rawPage = pageTexts[pIdx] ?? '';
-    const normPage = normalizeLocalizedDigits(rawPage);
+    const normPage = normalizeLocalizedDigits(rawPage.normalize('NFKC').replace(/\u3000/g, ' '));
     const pageNum1 = pIdx + 1;
     const isListPage = LIST_PAGE_HEADER_RX.test(normPage);
     const lines = normPage.split(/\r?\n/);

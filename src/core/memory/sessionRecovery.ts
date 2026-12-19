@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from '../utils/preferencesStore';
 import { asDocumentId, type DocumentId } from '../types';
 import { documentStore } from './opfsStorage';
 
@@ -51,7 +52,7 @@ function saveMetaList(metas: readonly RecoverableDocMeta[]): void {
     if (metas.length === 0) {
       window.localStorage.removeItem(RECOVERY_META_KEY);
     } else {
-      window.localStorage.setItem(RECOVERY_META_KEY, JSON.stringify(metas.slice(-20)));
+      if (!isUniversityLabModeActive()) window.localStorage.setItem(RECOVERY_META_KEY, JSON.stringify(metas.slice(-20)));
     }
   } catch {
     // Ignore private mode restrictions
@@ -137,7 +138,7 @@ const LEGACY_MIGRATION_FLAG = 'pdftoolbox.recovery.optin.migrated.v2';
 export async function migrateLegacySessionBackupOnce(optInEnabled: boolean): Promise<void> {
   try {
     if (window.localStorage.getItem(LEGACY_MIGRATION_FLAG) === '1') return;
-    window.localStorage.setItem(LEGACY_MIGRATION_FLAG, '1');
+    if (!isUniversityLabModeActive()) window.localStorage.setItem(LEGACY_MIGRATION_FLAG, '1');
     if (!optInEnabled) {
       const stale = loadRecoverableSession();
       if (stale.length > 0) await deleteRecoverableSessionFiles(stale);

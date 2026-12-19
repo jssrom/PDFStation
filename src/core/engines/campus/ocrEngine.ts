@@ -58,6 +58,40 @@ function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
  * wrapped in `/Span << /ActualText <UTF-16BE> >> BDC ... EMC` so both Poppler (`pdftotext`)
  * and PDF.js / Acrobat search & copy Arabic phrases like "التربية" in exact logical order.
  */
+/**
+ * Splits a logical OCR line into BiDi-safe emission tokens so invisible glyph streams
+ * read in exact logical order across PyMuPDF, Poppler, PDF.js, and Acrobat:
+ * - Arabic words are emitted as individual grapheme clusters left-to-right so fontkit
+ *   does not reverse the Tj glyph sequence in the ToUnicode stream.
+ * - Latin words, digits, and punctuation stay intact as LTR tokens.
+ */
+export function splitLogicalOcrEmissionTokens(logicalText: string): readonly string[] {
+  const clean = prepareArabicPdfText(logicalText).trim();
+  if (clean.length === 0) return [];
+  const tokens: string[] = [];
+  const combiningRx = /^[\u064B-\u065F\u0670\u06D6-\u06ED]$/;
+  const parts = clean.split(/(\s+)/);
+
+  for (const part of parts) {
+    if (part.length === 0) continue;
+    if (/^\s+$/.test(part) || !containsArabicScript(part)) {
+      tokens.push(part);
+      continue;
+    }
+    const clusters: string[] = [];
+    for (const ch of Array.from(part)) {
+      if (combiningRx.test(ch) && clusters.length > 0) {
+        const lastIdx = clusters.length - 1;
+        clusters[lastIdx] = `${clusters[lastIdx] ?? ''}${ch}`;
+      } else {
+        clusters.push(ch);
+      }
+    }
+    tokens.push(...clusters);
+  }
+  return tokens;
+}
+
 export function drawLogicalInvisibleOcrLine(
   page: PDFPage,
   logicalText: string,
@@ -80,14 +114,34 @@ export function drawLogicalInvisibleOcrLine(
   propertiesDict.set(propKey, page.doc.context.register(propsDict));
 
   page.pushOperators(PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [PDFName.of('Span'), propKey]));
-  page.drawText(clean, {
-    x,
-    y,
-    size,
-    font,
-    color: rgb(0, 0, 0),
-    opacity: 0.001,
-  });
+  const tokens = splitLogicalOcrEmissionTokens(clean);
+  if (containsArabicScript(clean) && tokens.length > 1) {
+    let cursorX = x;
+    for (const tok of tokens) {
+      page.drawText(tok, {
+        x: cursorX,
+        y,
+        size,
+        font,
+        color: rgb(0, 0, 0),
+        opacity: 0.001,
+      });
+      try {
+        cursorX += Math.max(size * 0.25, font.widthOfTextAtSize(tok, size));
+      } catch {
+        cursorX += size * 0.45;
+      }
+    }
+  } else {
+    page.drawText(clean, {
+      x,
+      y,
+      size,
+      font,
+      color: rgb(0, 0, 0),
+      opacity: 0.001,
+    });
+  }
   page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent, []));
 }
 

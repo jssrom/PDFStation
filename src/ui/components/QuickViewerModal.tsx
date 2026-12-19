@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { openLocalPdfJsDocument, type PdfJsDocument } from '@core/rendering/pdfjsLoader';
 import { loadSavedReadingPage, saveReadingPage } from '@core/utils/readingPositionStore';
+import {
+  filterInstalledOfflineVoices,
+  loadDocumentViewingDirection,
+  saveDocumentViewingDirection,
+  type DocumentViewingDirection,
+} from '@core/utils/roadmapStage6Utils';
 import { clampCanvasDimensions, containsArabicScript } from '@core/utils/securityUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
@@ -8,10 +14,11 @@ import { useModalA11y } from '@ui/hooks/useModalA11y';
 export interface QuickViewerModalProps {
   readonly fileName: string;
   readonly buffer: ArrayBuffer | null;
+  readonly initialPage?: number;
   readonly onClose: () => void;
 }
 
-export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModalProps) {
+export function QuickViewerModal({ fileName, buffer, initialPage, onClose }: QuickViewerModalProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const modalCardRef = useRef<HTMLDivElement | null>(null);
@@ -29,6 +36,12 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
   const [speaking, setSpeaking] = useState(false);
   const [readingTheme, setReadingTheme] = useState<'normal' | 'sepia' | 'night'>('normal');
   const [invertDocColors, setInvertDocColors] = useState(false);
+  const [recipientViewMode, setRecipientViewMode] = useState<'standard' | 'clean' | 'phone'>('standard');
+  const [readingRulerOn, setReadingRulerOn] = useState(false);
+  const [readingRulerYPercent, setReadingRulerYPercent] = useState(38);
+  const [viewingDir, setViewingDir] = useState<DocumentViewingDirection>(() => loadDocumentViewingDirection(fileName, isAr ? 'rtl' : 'ltr'));
+  const [dirCueMsg, setDirCueMsg] = useState<string | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (buffer === null) {
@@ -43,6 +56,9 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
     setMatchedPages([]);
     setSearchQuery('');
     setViewerError(null);
+    setDirCueMsg(null);
+    setVoiceNotice(null);
+    setViewingDir(loadDocumentViewingDirection(fileName, isAr ? 'rtl' : 'ltr'));
     setLoading(true);
     setLoadedDoc(null);
 
@@ -53,8 +69,8 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
           return;
         }
         currentDoc = doc;
-        const savedPage = loadSavedReadingPage(fileName);
-        setPageNum(Math.min(doc.numPages, Math.max(1, savedPage)));
+        const startPage = initialPage !== undefined && initialPage >= 1 ? initialPage : loadSavedReadingPage(fileName);
+        setPageNum(Math.min(doc.numPages, Math.max(1, startPage)));
         setLoadedDoc(doc);
         setLoading(false);
       })
@@ -74,7 +90,7 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
       setSpeaking(false);
       if (currentDoc !== null) void currentDoc.destroy();
     };
-  }, [buffer, fileName, isAr]);
+  }, [buffer, fileName, initialPage, isAr]);
 
   // ArrowLeft / ArrowRight page navigation when not typing in search input
   useEffect(() => {
@@ -82,17 +98,18 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
     const total = loadedDoc.numPages;
     const onKey = (e: KeyboardEvent): void => {
       if (e.target instanceof HTMLInputElement) return;
+      const isRtlNav = viewingDir === 'rtl';
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        setPageNum((p) => (isAr ? Math.max(1, p - 1) : Math.min(total, p + 1)));
+        setPageNum((p) => (isRtlNav ? Math.max(1, p - 1) : Math.min(total, p + 1)));
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        setPageNum((p) => (isAr ? Math.min(total, p + 1) : Math.max(1, p - 1)));
+        setPageNum((p) => (isRtlNav ? Math.min(total, p + 1) : Math.max(1, p - 1)));
       }
     };
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); };
-  }, [isAr, loadedDoc]);
+  }, [loadedDoc, viewingDir]);
 
   // UI 9: Render at devicePixelRatio (up to 2x) for crisp Retina / iPhone text!
   useEffect(() => {
@@ -184,9 +201,23 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
     }
     if (pageText.length === 0) return;
 
+    const targetPrefix: 'ar' | 'en' = containsArabicScript(pageText) ? 'ar' : 'en';
+    const rawVoices = window.speechSynthesis.getVoices();
+    const offlineCheck = filterInstalledOfflineVoices(
+      rawVoices.map((v) => ({ name: v.name, lang: v.lang, localService: v.localService })),
+      targetPrefix,
+    );
+    setVoiceNotice(isAr ? offlineCheck.noticeAr : offlineCheck.noticeEn);
+    if (!offlineCheck.available) {
+      setSpeaking(false);
+      return;
+    }
+
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(pageText.slice(0, 4000));
-    utter.lang = containsArabicScript(pageText) ? 'ar-SA' : 'en-US';
+    const chosenVoice = rawVoices.find((v) => v.localService && v.lang.toLowerCase().startsWith(targetPrefix));
+    if (chosenVoice !== undefined) utter.voice = chosenVoice;
+    utter.lang = chosenVoice?.lang ?? (targetPrefix === 'ar' ? 'ar-SA' : 'en-US');
     utter.onend = () => { setSpeaking(false); };
     utter.onerror = () => { setSpeaking(false); };
     setSpeaking(true);
@@ -251,7 +282,35 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
             disabled={loadedDoc === null}
             onClick={() => { void handleToggleReadAloud(); }}
           >
-            {speaking ? (isAr ? '⏹ إيقاف القراءة' : '⏹ Stop Reading') : (isAr ? '🔊 اقرأ الصفحة' : '🔊 Read Aloud')}
+            {speaking ? (isAr ? '⏹ إيقاف القراءة' : '⏹ Stop Reading') : (isAr ? '🔊 اقرأ بصوت محلي' : '🔊 Read Aloud (Local)')}
+          </button>
+          <button
+            type="button"
+            className={readingRulerOn ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+            onClick={() => { setReadingRulerOn((v) => !v); }}
+          >
+            📏 {isAr ? 'مسطرة القراءة' : 'Reading Ruler'}
+          </button>
+          <button
+            type="button"
+            className={recipientViewMode !== 'standard' ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+            onClick={() => {
+              setRecipientViewMode((m) => (m === 'standard' ? 'clean' : m === 'clean' ? 'phone' : 'standard'));
+            }}
+          >
+            {recipientViewMode === 'phone' ? (isAr ? '📱 عرض الهاتف (390px)' : '📱 Phone Fit-Width') : recipientViewMode === 'clean' ? (isAr ? '👁 عرض المستلم النظيف' : '👁 Clean Recipient View') : (isAr ? '📱 معاينة المستلم' : '📱 Recipient View')}
+          </button>
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={() => {
+              const nextDir: DocumentViewingDirection = viewingDir === 'rtl' ? 'ltr' : 'rtl';
+              setViewingDir(nextDir);
+              saveDocumentViewingDirection(fileName, nextDir);
+              setDirCueMsg(nextDir === 'rtl' ? (isAr ? 'اتجاه التصفح: من اليمين لليسار (التالي ←)' : 'Viewing direction: RTL (Next ←)') : (isAr ? 'اتجاه التصفح: من اليسار لليمين (التالي →)' : 'Viewing direction: LTR (Next →)'));
+            }}
+          >
+            ↔ {viewingDir.toUpperCase()}
           </button>
 
           <input
@@ -279,19 +338,42 @@ export function QuickViewerModal({ fileName, buffer, onClose }: QuickViewerModal
           </div>
         )}
 
+        {dirCueMsg !== null && <p className="field-hint text-safe" style={{ margin: '0 0 0.4rem' }} role="status">✓ {dirCueMsg}</p>}
+        {voiceNotice !== null && <p className="field-hint" style={{ margin: '0 0 0.4rem' }} role="status">🔊 {voiceNotice}</p>}
+        {readingRulerOn && (
+          <label className="field" style={{ marginBlockEnd: '0.45rem' }}>
+            <span>{isAr ? `موضع مسطرة القراءة (${String(readingRulerYPercent)}%) — لا يغيّر الملف المحفوظ` : `Reading ruler position (${String(readingRulerYPercent)}%) — display overlay only`}</span>
+            <input type="range" min={5} max={92} value={readingRulerYPercent} onChange={(e) => { setReadingRulerYPercent(Number(e.target.value)); }} />
+          </label>
+        )}
         {viewerError !== null && <div className="alert-banner alert-banner--danger" role="alert">{viewerError}</div>}
 
-        <div className={readingTheme === 'sepia' ? 'lightbox-body lightbox-body--sepia' : 'lightbox-body'} data-invert-doc={invertDocColors ? 'true' : 'false'}>
-          {loading && <div className="thumb-skeleton" style={{ blockSize: '360px', inlineSize: '260px' }} aria-busy="true" />}
-          <canvas
-            ref={canvasRef}
-            dir="ltr"
-            className="lightbox-canvas"
-            style={{
-              backgroundColor: '#ffffff',
-              filter: invertDocColors ? 'invert(0.92) hue-rotate(180deg)' : undefined,
-            }}
-          />
+        <div
+          className={readingTheme === 'sepia' ? 'lightbox-body lightbox-body--sepia' : 'lightbox-body'}
+          data-invert-doc={invertDocColors ? 'true' : 'false'}
+          data-recipient-mode={recipientViewMode}
+          style={{ position: 'relative' }}
+        >
+          {loading && <div className="thumb-skeleton" style={{ blockSize: '360px', inlineSize: '260px', aspectRatio: '210 / 297' }} aria-busy="true" />}
+          <div className={recipientViewMode === 'phone' ? 'phone-recipient-frame' : ''} style={{ position: 'relative', display: 'inline-block' }}>
+            <canvas
+              ref={canvasRef}
+              dir="ltr"
+              className="lightbox-canvas"
+              style={{
+                backgroundColor: '#ffffff',
+                filter: invertDocColors ? 'invert(0.92) hue-rotate(180deg)' : undefined,
+                maxInlineSize: recipientViewMode === 'phone' ? '360px' : '100%',
+              }}
+            />
+            {readingRulerOn && (
+              <div
+                className="reading-ruler-band"
+                aria-hidden="true"
+                style={{ top: `${String(readingRulerYPercent)}%` }}
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>

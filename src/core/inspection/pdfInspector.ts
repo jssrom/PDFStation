@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
 import { extractRootOutlines } from '../engines/structural/outlineBuilder';
 import { getVisualPageGeometry } from '../utils/pageGeometry';
 import type {
@@ -234,11 +234,35 @@ export async function inspectPdfBuffer(
       }
     };
     collectNameTreeNames(efTree);
-    let anyPageHasFonts = false;
-    for (const pg of parsedPages) {
-      const resDict = pg.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
-      const fontDict = resDict?.lookupMaybe(PDFName.of('Font'), PDFDict);
-      if (fontDict !== undefined && fontDict.entries().length > 0) anyPageHasFonts = true;
+    let pagesWithTextEvidence = 0;
+    const sampleLimit = Math.min(parsedPages.length, 15);
+    for (let pIdx = 0; pIdx < parsedPages.length; pIdx += 1) {
+      const pg = parsedPages[pIdx];
+      if (pg === undefined) continue;
+      if (pIdx < sampleLimit) {
+        const resDict = pg.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
+        const fontDict = resDict?.lookupMaybe(PDFName.of('Font'), PDFDict);
+        let hasFont = fontDict !== undefined && fontDict.entries().length > 0;
+        if (!hasFont) {
+          const xObjDict = resDict?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+          if (xObjDict !== undefined) {
+            for (const [, xRef] of xObjDict.entries()) {
+              const xObj = pdfDoc.context.lookup(xRef);
+              if (xObj instanceof PDFRawStream && xObj.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) {
+                const subRes = xObj.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
+                const subFonts = subRes?.lookupMaybe(PDFName.of('Font'), PDFDict);
+                if (subFonts !== undefined && subFonts.entries().length > 0) {
+                  hasFont = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        if (hasFont) {
+          pagesWithTextEvidence += 1;
+        }
+      }
       const annots = pg.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
       if (annots === undefined) continue;
       for (let ai = 0; ai < annots.size(); ai += 1) {
@@ -251,7 +275,7 @@ export async function inspectPdfBuffer(
       }
     }
 
-    if (parsedPages.length > 0) estimatedHasTextLayer = anyPageHasFonts;
+    if (parsedPages.length > 0) estimatedHasTextLayer = pagesWithTextEvidence > 0;
 
     try {
       hasFormFields = pdfDoc.getForm().getFields().length > 0;

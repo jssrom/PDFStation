@@ -103,6 +103,7 @@ export type CampusToolOperation =
       readonly rtlOrder?: boolean;
       readonly includeSlideNumbers?: boolean;
       readonly trimHeaderPercent?: number;
+      readonly deduplicateRevealSlides?: boolean;
       readonly outputFileName: string;
     }
   | {
@@ -147,6 +148,7 @@ export type CampusToolOperation =
       readonly targetMaxBytes: number;
       readonly stripMetadata: boolean;
       readonly includeArchiveCopy?: boolean;
+      readonly autoSplitOnCapMiss?: boolean;
       readonly outputFileName: string;
     }
   | {

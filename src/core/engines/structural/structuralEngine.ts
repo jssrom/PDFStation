@@ -329,25 +329,32 @@ async function executeSplit(
 }
 
 export function purgeAllMetadataObjectsFromDoc(doc: PDFDocument): void {
-  const refsToDelete: PDFRef[] = [];
+  const refsToDelete = new Set<PDFRef>();
   const metaRef = doc.catalog.get(PDFName.of('Metadata'));
-  if (metaRef instanceof PDFRef) refsToDelete.push(metaRef);
+  if (metaRef instanceof PDFRef) refsToDelete.add(metaRef);
   doc.catalog.delete(PDFName.of('Metadata'));
 
+  const catalogPiece = doc.catalog.get(PDFName.of('PieceInfo'));
+  if (catalogPiece instanceof PDFRef) refsToDelete.add(catalogPiece);
+  doc.catalog.delete(PDFName.of('PieceInfo'));
+
   const infoRef = doc.context.trailerInfo.Info;
-  if (infoRef instanceof PDFRef) refsToDelete.push(infoRef);
+  if (infoRef instanceof PDFRef) refsToDelete.add(infoRef);
   delete doc.context.trailerInfo.Info;
 
   for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
     if (obj instanceof PDFDict) {
       const mRef = obj.get(PDFName.of('Metadata'));
-      if (mRef instanceof PDFRef) refsToDelete.push(mRef);
+      if (mRef instanceof PDFRef) refsToDelete.add(mRef);
       obj.delete(PDFName.of('Metadata'));
+
+      const pRef = obj.get(PDFName.of('PieceInfo'));
+      if (pRef instanceof PDFRef) refsToDelete.add(pRef);
+      obj.delete(PDFName.of('PieceInfo'));
     } else if (obj instanceof PDFRawStream) {
       const typeObj = obj.dict.get(PDFName.of('Type'));
-      const subObj = obj.dict.get(PDFName.of('Subtype'));
-      if (typeObj === PDFName.of('Metadata') || subObj === PDFName.of('XML')) {
-        refsToDelete.push(ref);
+      if (typeObj === PDFName.of('Metadata')) {
+        refsToDelete.add(ref);
       }
     }
   }

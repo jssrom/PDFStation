@@ -1,6 +1,6 @@
 import fontkit from '@pdf-lib/fontkit';
 import {
-  PDFArray, PDFDict, PDFDocument, PDFName, PageSizes, StandardFonts, rgb,
+  PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PageSizes, StandardFonts, rgb,
   type PDFFont, type PDFImage,
 } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
@@ -12,7 +12,7 @@ import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
 import { clampCanvasDimensions, containsArabicScript, getLocalIsoDate, prepareArabicPdfText, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
-import { escapeCsvCell } from '../campus/extractionEngine';
+import { computeReceiptExpenseVatSummary, exportReceiptsVatSummaryCsv, formatMoneyByCurrency } from '../../utils/top10UpgradesUtils';
 import { computeCurrencyTotals, formatCurrencyTotal } from '../student/studentAndBatchEngine';
 import { remapOutlinePageRef } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
@@ -333,6 +333,15 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
         y -= 18;
         const taxLine = taxEntries.map(([cur, sum]) => `${formatCurrencyTotal(sum, cur)} ${cur}`).join('   |   ');
         cover.drawText(`Tax Totals by Currency: ${taxLine}`, { x: 48, y, size: 10.5, font, color: rgb(0.24, 0.32, 0.44) });
+      } else if ((op.vatRatePercent ?? 0) > 0) {
+        const vatSummary = computeReceiptExpenseVatSummary(op.receipts, op.vatRatePercent ?? 5, op.vatMode ?? 'inclusive');
+        if (vatSummary.rows.length > 0) {
+          y -= 18;
+          const vatLine = vatSummary.rows
+            .map((row) => `Subtotal ${formatMoneyByCurrency(row.subtotal, row.currency)} + VAT(${String(vatSummary.vatRatePercent)}%) ${formatMoneyByCurrency(row.vatAmount, row.currency)} = ${formatMoneyByCurrency(row.grandTotal, row.currency)} ${row.currency}`)
+            .join(' | ');
+          cover.drawText(sanitizeForWinAnsi(vatLine).slice(0, 105), { x: 48, y, size: 9.5, font, color: rgb(0.24, 0.32, 0.44) });
+        }
       }
       if (duplicates.length > 0) {
         y -= 18;
@@ -370,17 +379,10 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
   ];
 
   if (op.exportSummaryCsv === true) {
-    const csvRows = ['#,Store,Date,Amount'];
-    op.receipts.forEach((r, idx) => {
-      csvRows.push(
-        [String(idx + 1), escapeCsvCell(r.storeName || r.fileName), escapeCsvCell(r.purchaseDate || ''), escapeCsvCell(r.amountText || '')].join(','),
-      );
-    });
-    const totals = computeCurrencyTotals(op.receipts.map((r) => r.amountText));
-    for (const [cur, sum] of Object.entries(totals)) {
-      csvRows.push(`,Total (${cur}),,${formatCurrencyTotal(sum, cur, false)}`);
-    }
-    const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
+    const vatRate = op.vatRatePercent ?? 5;
+    const vatMode = op.vatMode ?? 'inclusive';
+    const vatCsv = exportReceiptsVatSummaryCsv(op.receipts, vatRate, vatMode);
+    const csvBytes = new TextEncoder().encode(`\uFEFF${vatCsv}`);
     artifacts.push({
       fileName: sanitizeFileName(op.outputFileName.replace(/\.pdf$/i, '-summary'), '.csv'),
       mimeType: 'text/csv',
@@ -501,10 +503,11 @@ export async function executeGrayscalePdf(op: Extract<EverydayToolOperation, { r
   const session = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentId));
   const outDoc = await PDFDocument.create();
   const baseScale = op.dpi / 72;
+  const trueKBlackOnly = op.trueKBlackOnly !== false;
 
   try {
     for (let i = 0; i < session.numPages; i += 1) {
-      const rendered = session.renderPageEncoded(i, baseScale, 'image/jpeg', 0.84, true);
+      const rendered = session.renderPageEncoded(i, baseScale, 'image/jpeg', trueKBlackOnly ? 0.9 : 0.84, true);
       const emb = await outDoc.embedJpg(rendered.bytes);
       const outPage = outDoc.addPage([rendered.pageWidthPt, rendered.pageHeightPt]);
       outPage.drawImage(emb, { x: 0, y: 0, width: rendered.pageWidthPt, height: rendered.pageHeightPt });
@@ -512,6 +515,14 @@ export async function executeGrayscalePdf(op: Extract<EverydayToolOperation, { r
     }
   } finally {
     session.destroy();
+  }
+
+  if (trueKBlackOnly) {
+    for (const [, obj] of outDoc.context.enumerateIndirectObjects()) {
+      if (obj instanceof PDFRawStream && obj.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) {
+        obj.dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceGray'));
+      }
+    }
   }
 
   const saved = await outDoc.save({ useObjectStreams: true });

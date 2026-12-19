@@ -1,5 +1,24 @@
 # Changelog
 
+## [5.4.0] — 2026-12-19 (Clip + Draft Edition — Full 7-Stage Release)
+
+### Brand & UI Identity (Stage 1)
+- Adopted the **Clip + Draft** visual system (`#6835DF` Violet, `#FF641C` Orange, `#274ADF` Cobalt, `#10132B` Ink), self-hosted `DM Sans` + `Alexandria` `.woff2` fonts cached offline, new studio hero, and 3-tab home (`Quick` / `Study` / `Teach`).
+
+### Deep Audit, Security & Review Bug Fixes (v5.3.0 + Stage 2)
+- Fixed all 13 deep audit & security findings: Chromium/Skia Arabic `NFKC` + visual-RTL heading order + `U+3000` + reversed Arabic-Indic years (`٦٢٠٢` → `٢٠٢٦`), wired all orphaned engines (`Family Packets ZIP`, `Weekly Reading Packet PDF`, Press Spec / Font License / Arabic Glyph UI), fixed Form B balance comparison & parent roster peer-leak guard, added `initialPage` jumps in `QuickViewerModal`, nested Form XObject text detection, TOFU `X-PDFStation-SHA256` OCR cache verification, 3-path scoped `cdn.jsdelivr.net` CSP, closed the final 6 University Lab Mode `localStorage` leaks, PII scrubbing in diagnostics, and safe `/PieceInfo` metadata purge.
+- Fixed all 9 Clip + Draft live review findings: logical-order Arabic OCR token emission (`splitLogicalOcrEmissionTokens`), `.notdef` glyph ID `0` check in `officeToPdfEngine.ts`, Arabic/Persian numeral normalization + strict integer validation + localized `aria-label`s in `NumericUnitField.tsx`, Photo-to-Text low-res warning, Designer simulator label + Press Spec JSON error banner, qualified thesis tolerance closing verdict, and 15 s Vitest timeout budget.
+
+### Top 10 Upgrades + Complete 79-Item Roadmap (Stages 3–7)
+- **Top 10 High-Impact Upgrades:** Collapsible upload strip, preflight one-click fix bridges, auto-split under MB cap, incremental PowerPoint slide reveal collapse, multi-receipt VAT totals & CSV, OMR remedial worksheet auto-generator, true K-only `DeviceGray` grayscale, multi-file order strip, folded sub-tool breadcrumbs, and GSM book spine calculator.
+- **Stage 3 (#01–#10):** Safe Form Renewal, Phone Wallet Copy, Ambiguous Receipt Date Sorter, Signed Copy Draft Finder, Step-by-Step Solution Replay, Formula Index with Equation Crops, Lecture Note Refresh, Returned Script Reconciliation, Misleading Distractor Review, and Marking Change Preview + Dated Correction Sheet.
+- **Stage 4 (#11–#16):** Repeatable Seeded Blind Moderation Sampler, Lab Report Audit (Units/Uncertainty/Calibration), Dual Viva Brief (Private Examiner + Clean Candidate PDFs), Revised Submission Tracker, Cohort Assessment Load Cluster Check, and Course Reader Permission Expiry Trace.
+- **Stage 5 (#17–#31):** Missing Glyph Map (`/ToUnicode` vs printed), White Overprint Inspector, Dieline Closedness/Duplicate Auditor, Finishing Clearance & Tightest Point, Barcode Geometry at Scale, Transparency Backdrops, Wide-Display Tile Seam Shifter, Paper Tint Swatch Approximation, Book Jacket Spread + Dimensioned Overlay PDF, Repeated Artwork Contact Sheet, Variable Data Reconciliation, Braille Fold/Trim Check, Alternate-Language Anchor Sync, Numbered Press Correction Pins PDF, and Separate Physical Sign-Off Job Folder ZIP.
+- **Stage 6 (#32–#56):** Anchored Filtered Selection Count, Override Source Badges, Paired Ratio-Lock Dimension Field, Provenance Tags, Aspect-Ratio Preview Reservation, Portal Constraint Helper, Raster Capability-Loss Predictor, In-Memory Experiment Branches, Recipient/Phone Fit-Width View, Settings-Only Job Tickets, Spoken Arabic/English Ranges, Explained Roman Page Labels, Keyboard Layout Mismatch Detector, Reading Ruler, Motion Controls, Stepper Dwell Protection, Per-Doc Viewing Direction, Local Offline Voices Filter, Bad Scan & Missing Reverse Audit, Per-Page Auto-Crop Restore, Presentation Mode Privacy Mask, Reopen & Verify Saved Copy, and Bundled Captioned Guided Help Clips.
+- **Stage 7 (#57–#79):** Apple `PrivacyInfo.xcprivacy`, iPad multi-window (`UIApplicationSupportsMultipleScenes`), Files Rotate Action (`Save a Copy`), protected storage (`NSFileProtectionCompleteUntilFirstUserAuthentication`), VoiceOver/Dynamic Type/Voice Control listing checklist, Android shared batches, process-death dedup recovery, foldable hinge-aware CSS, signed two-stage offline OCR verification, proportional thumbnails, revision bars, proof strip, blank-vs-no-text sheet distinction, single-layer warning overlays, tabular numerals, grouped export variants, and printable task receipts omitting private filenames by default.
+
+---
+
 ## [5.2.0] — 2026-12-19
 
 ### Stage 1 — Audit Bug Fixes & Security Hardening (Bugs 01–17)

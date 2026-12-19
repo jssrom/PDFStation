@@ -34,6 +34,7 @@ export interface CampusOptionsState {
   readonly nupRtlOrder: boolean;
   readonly nupIncludeSlideNumbers: boolean;
   readonly nupTrimHeaderPercent: number;
+  readonly nupDeduplicateReveals: boolean;
   readonly invertOnlyDark: boolean;
   readonly invertDpi: 110 | 150 | 200;
   readonly cropPaddingPt: number;
@@ -48,6 +49,7 @@ export interface CampusOptionsState {
   readonly targetSizeMb: number;
   readonly targetStripMetadata: boolean;
   readonly targetIncludeArchiveCopy: boolean;
+  readonly targetAutoSplitIfOver: boolean;
   readonly coverDirection: 'rtl' | 'ltr';
   readonly coverUniversity: string;
   readonly coverDepartment: string;
@@ -218,6 +220,10 @@ export function CampusToolPanels({
         <label className="checkbox-label">
           <input type="checkbox" checked={campus.nupIncludeSlideNumbers} onChange={(e) => { onChange('nupIncludeSlideNumbers', e.target.checked); }} />
           <span>{isAr ? 'طباعة رقم الشريحة أسفل كل شريحة' : 'Print slide number under each slide'}</span>
+        </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.nupDeduplicateReveals} onChange={(e) => { onChange('nupDeduplicateReveals', e.target.checked); }} />
+          <span>{isAr ? 'دمج شرائح الحركات المتكررة (الإبقاء على الشريحة المكتملة فقط لتوفير الورق)' : 'Collapse incremental PowerPoint reveal builds (keep only final complete slide)'}</span>
         </label>
         <label className="field" style={{ maxInlineSize: '260px' }}>
           <span>{isAr ? 'قص شريط العنوان المتكرر أعلى الشريحة' : 'Trim Repeated Top Title Bar'} ({campus.nupTrimHeaderPercent}%)</span>
@@ -409,6 +415,10 @@ export function CampusToolPanels({
         <label className="checkbox-label">
           <input type="checkbox" checked={campus.targetIncludeArchiveCopy} onChange={(e) => { onChange('targetIncludeArchiveCopy', e.target.checked); }} />
           <span>{isAr ? 'نسخة للإرسال + نسخة للأرشيف: تصدير ملفين (مضغوط تحت الحد + أصلي عالي الدقة)' : 'Dual export: output both the portal-cap send copy and a high-res archive copy'}</span>
+        </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.targetAutoSplitIfOver} onChange={(e) => { onChange('targetAutoSplitIfOver', e.target.checked); }} />
+          <span>{isAr ? 'تقسيم تلقائي لأجزاء مرقّمة تحت الحد (لواتساب والبوابات) إذا بقي الحجم أكبر من المطلوب' : 'Auto-split into numbered parts under target MB (WhatsApp/portal fallback) if still over cap'}</span>
         </label>
       </div>
     );

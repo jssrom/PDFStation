@@ -1,3 +1,4 @@
+import { asDocumentId, type DocumentId } from '@core/types';
 import { useState, type ChangeEvent } from 'react';
 import type { BookmarkNodeInput, FrontMatterStyle, RedactionBox } from '@core/types.campus';
 import type { BrowserBatchAction, GlossaryTermEntry, OcclusionMaskBox, ThesisFormatRules } from '@core/types.student';
@@ -6,6 +7,15 @@ import { buildMistakeReviewSchedule, loadMistakeScheduleLocally, saveMistakeSche
 import { getLocalIsoDate } from '@core/utils/securityUtils';
 import type { FiguresTablesAuditReport } from '@core/utils/universityAcademicUtils';
 import { parseUploadRuleText } from '@core/utils/uxIntelligence';
+import { auditCourseReaderPermissions } from '@core/utils/roadmapStage4Utils';
+import {
+  buildSolutionReplaySteps,
+  markFirstMissedSolutionStep,
+  matchAnnotatedSlidesToRevisedDeck,
+  moveSolutionDivider,
+  type SlideNoteTransferResult,
+  type SolutionReplayState,
+} from '@core/utils/roadmapStage3Utils';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SegmentedControl } from './SegmentedControl';
@@ -88,6 +98,7 @@ export interface StudentToolPanelsProps {
   readonly loadedDocsMeta: readonly { readonly id: string; readonly fileName: string }[];
   readonly activeDocKey?: string | null;
   readonly loadActivePdfBuffer?: () => Promise<ArrayBuffer | null>;
+  readonly loadDocBufferById?: (docId: DocumentId) => Promise<ArrayBuffer>;
 }
 
 export function StudentToolPanels({
@@ -100,6 +111,7 @@ export function StudentToolPanels({
   loadedDocsMeta,
   activeDocKey = null,
   loadActivePdfBuffer,
+  loadDocBufferById,
 }: StudentToolPanelsProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -113,6 +125,27 @@ export function StudentToolPanels({
   const [weeklyLecturer, setWeeklyLecturer] = useState('');
   const [weeklyMetaByDoc, setWeeklyMetaByDoc] = useState<Readonly<Record<string, { readonly week: number; readonly citation: string; readonly origPages: string; readonly permission: string }>>>({});
   const [weeklyExportMsg, setWeeklyExportMsg] = useState<string | null>(null);
+  const [weeklyExportBusy, setWeeklyExportBusy] = useState(false);
+  // Stage 3 Roadmap (#05, #06, #07) local panel state
+  const [solutionDraftText, setSolutionDraftText] = useState('1. Write known values: m = 2 kg, v = 5 m/s\n2. Apply kinetic energy formula: KE = 0.5 * m * v^2\n3. Substitute: KE = 0.5 * 2 * 25\n4. Final answer: KE = 25 J');
+  const [solutionReplay, setSolutionReplay] = useState<SolutionReplayState>(() => buildSolutionReplaySteps('1. Write known values: m = 2 kg, v = 5 m/s\n2. Apply kinetic energy formula: KE = 0.5 * m * v^2\n3. Substitute: KE = 0.5 * 2 * 25\n4. Final answer: KE = 25 J'));
+  const [formulaMetaByIdx, setFormulaMetaByIdx] = useState<Readonly<Record<number, { readonly title: string; readonly vars: string; readonly exPage: string }>>>({});
+  const [formulaIndexMsg, setFormulaIndexMsg] = useState<string | null>(null);
+  const [refreshOldNotes, setRefreshOldNotes] = useState('1: Focus on boundary conditions\n2: Memorize Carnot proof');
+  const [refreshResult, setRefreshResult] = useState<SlideNoteTransferResult | null>(null);
+  // Stage 4 Roadmap (#13 Viva Brief & #16 Course Reader Permission Expiry Trace)
+  const [vivaThesisTitle, setVivaThesisTitle] = useState('');
+  const [vivaCandidateLabel, setVivaCandidateLabel] = useState('');
+  const [vivaItems, setVivaItems] = useState<readonly { readonly pageNumber1: number; readonly passageExcerpt: string; readonly question: string; readonly privateExaminerNote: string }[]>([
+    { pageNumber1: 12, passageExcerpt: 'The linear approximation assumes steady-state thermal equilibrium.', question: 'Under what boundary conditions does this assumption break down?', privateExaminerNote: 'Check if candidate mentions transient Biot number > 0.1.' },
+  ]);
+  const [vivaNewPage, setVivaNewPage] = useState(1);
+  const [vivaNewPassage, setVivaNewPassage] = useState('');
+  const [vivaNewQuestion, setVivaNewQuestion] = useState('');
+  const [vivaNewNote, setVivaNewNote] = useState('');
+  const [vivaExportMsg, setVivaExportMsg] = useState<string | null>(null);
+  const [readerTermStartIso, setReaderTermStartIso] = useState('2026-09-01');
+  const [weeklyExpiryByDoc, setWeeklyExpiryByDoc] = useState<Readonly<Record<string, string>>>({});
   const [verifyResultMsg, setVerifyResultMsg] = useState<{ readonly ok: boolean; readonly text: string } | null>(null);
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
@@ -197,6 +230,83 @@ export function StudentToolPanels({
             ? 'يستخرج الملاحظات والتظليلات في الملف ويصدّر لك ملفي Markdown للمذاكرة وCSV متوافق مباشرة مع بطاقات Anki.'
             : 'Extracts highlights and annotations into both a Markdown study sheet and an Anki-importable CSV flashcard deck.'}
         </p>
+        <details className="result-more-menu">
+          <summary>{isAr ? '🔄 تحديث ملاحظات المحاضرة مع نسخة شرائح معدّلة (نقل للمطابق فقط + قائمة مراجعة للمتغيّر)' : '🔄 Refresh Lecture Notes Against a Revised Deck (Exact Transfers + Changed Review Queue)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <label className="field">
+              <span>{isAr ? 'ملاحظاتك القديمة (رقم الشريحة: الملاحظة — سطر لكل شريحة)' : 'Existing slide notes (slideNumber: note — one per line)'}</span>
+              <textarea className="text-input" rows={3} value={refreshOldNotes} onChange={(e) => { setRefreshOldNotes(e.target.value); }} />
+            </label>
+            <label className="btn btn--sm btn--primary">
+              <span>⬆ {isAr ? 'اختيار نسخة الشرائح المعدّلة ومطابقة الملاحظات' : 'Select Revised Slide Deck PDF & Match Notes'}</span>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const revFile = e.target.files?.[0];
+                  if (revFile !== undefined && loadActivePdfBuffer !== undefined) {
+                    void Promise.all([loadActivePdfBuffer(), revFile.arrayBuffer()])
+                      .then(async ([oldBuf, newBuf]) => {
+                        if (oldBuf === null) return;
+                        const { openLocalPdfJsDocument } = await import('@core/rendering/pdfjsLoader');
+                        const readPages = async (b: ArrayBuffer): Promise<readonly string[]> => {
+                          const d = await openLocalPdfJsDocument(new Uint8Array(b));
+                          const out: string[] = [];
+                          try {
+                            for (let p = 1; p <= d.numPages; p += 1) {
+                              const pg = await d.getPage(p);
+                              try {
+                                const tc = await pg.getTextContent();
+                                out.push(tc.items.map((it) => it.str ?? '').join(' '));
+                              } finally {
+                                pg.cleanup();
+                              }
+                            }
+                          } finally {
+                            await d.destroy();
+                          }
+                          return out;
+                        };
+                        const [oldPages, newPages] = await Promise.all([readPages(oldBuf), readPages(newBuf)]);
+                        const parsedNotes = refreshOldNotes
+                          .split('\n')
+                          .map((ln) => ln.trim())
+                          .filter((ln) => ln.includes(':'))
+                          .map((ln) => {
+                            const idx = ln.indexOf(':');
+                            const pg1 = Number.parseInt(ln.slice(0, idx).trim(), 10);
+                            return { oldSlideNumber1: Number.isFinite(pg1) && pg1 >= 1 ? pg1 : 1, noteText: ln.slice(idx + 1).trim() };
+                          })
+                          .filter((item) => item.noteText.length > 0);
+                        setRefreshResult(matchAnnotatedSlidesToRevisedDeck(oldPages, parsedNotes, newPages));
+                      })
+                      .catch(() => { setRefreshResult(null); });
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {refreshResult !== null && (
+              <div className="tool-panel" style={{ gap: '0.4rem' }}>
+                <p className="field-hint text-safe" style={{ margin: 0 }}>
+                  {isAr
+                    ? `✓ نُقلت تلقائياً (تطابق تام): ${String(refreshResult.transferred.length)} · بانتظار مراجعتك (شرائح معدّلة): ${String(refreshResult.reviewQueue.length)}`
+                    : `✓ Auto-transferred (exact match): ${String(refreshResult.transferred.length)} · Queued for review (changed slides): ${String(refreshResult.reviewQueue.length)}`}
+                </p>
+                {refreshResult.reviewQueue.length > 0 && (
+                  <ul className="doc-list">
+                    {refreshResult.reviewQueue.map((q, qi) => (
+                      <li key={`rq-${String(qi)}`} className="doc-item">
+                        <span><strong>S{String(q.oldSlideNumber1)}</strong>: {q.noteText} — {isAr ? q.reasonAr : q.reasonEn}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        </details>
       </div>
     );
   }
@@ -361,6 +471,71 @@ export function StudentToolPanels({
             ? 'يصدّر كل تظليل مع رقم الصفحة المطبوع (/PageLabels) ورقم PDF واسم الفصل واقتباس محيط، ويميّز الصفحات غير المؤكدة.'
             : 'Exports each highlight with printed page label, PDF index, chapter title, and surrounding quotation, flagging uncertain page labels.'}
         </p>
+        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+          <summary>{isAr ? '🎓 إعداد ملف المناقشة الشفهية Viva Brief (نسخة ممتحن خاصة + نسخة طالب نظيفة)' : '🎓 Build a Viva Brief (Private Examiner Copy + Clean Candidate Copy)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'عنوان الرسالة' : 'Thesis title'}</span><input type="text" className="text-input" value={vivaThesisTitle} onChange={(e) => { setVivaThesisTitle(e.target.value); }} placeholder="MSc Thesis — Thermal Modeling" /></label>
+              <label className="field"><span>{isAr ? 'اسم/رمز الطالب' : 'Candidate label'}</span><input type="text" className="text-input" value={vivaCandidateLabel} onChange={(e) => { setVivaCandidateLabel(e.target.value); }} placeholder="Candidate #2026-04" /></label>
+            </div>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'الصفحة' : 'Page #'}</span><input type="number" min={1} className="text-input" value={vivaNewPage} onChange={(e) => { setVivaNewPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'المقطع المقتبس' : 'Selected passage'}</span><input type="text" className="text-input" value={vivaNewPassage} onChange={(e) => { setVivaNewPassage(e.target.value); }} /></label>
+              <label className="field"><span>{isAr ? 'سؤال المناقشة' : 'Viva question'}</span><input type="text" className="text-input" value={vivaNewQuestion} onChange={(e) => { setVivaNewQuestion(e.target.value); }} /></label>
+              <label className="field"><span>{isAr ? 'ملاحظة الممتحن الخاصة (تُحذف من نسخة الطالب)' : 'Private examiner note (excluded from candidate copy)'}</span><input type="text" className="text-input" value={vivaNewNote} onChange={(e) => { setVivaNewNote(e.target.value); }} /></label>
+            </div>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={vivaNewPassage.trim().length === 0 || vivaNewQuestion.trim().length === 0}
+                onClick={() => {
+                  setVivaItems([...vivaItems, { pageNumber1: vivaNewPage, passageExcerpt: vivaNewPassage.trim(), question: vivaNewQuestion.trim(), privateExaminerNote: vivaNewNote.trim() }]);
+                  setVivaNewPassage('');
+                  setVivaNewQuestion('');
+                  setVivaNewNote('');
+                }}
+              >
+                + {isAr ? 'إضافة مقطع وسؤال' : 'Add Passage & Question'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={vivaItems.length === 0}
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const { generateVivaBriefPair } = await import('@core/engines/roadmap/roadmapStage4Engine');
+                      const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                      const pair = await generateVivaBriefPair({
+                        thesisTitle: vivaThesisTitle || 'Thesis Viva Brief',
+                        candidateLabel: vivaCandidateLabel || 'Candidate',
+                        items: vivaItems,
+                        direction: isAr ? 'rtl' : 'ltr',
+                      });
+                      triggerArtifactDownload(pair.examinerArtifact);
+                      triggerArtifactDownload(pair.candidateArtifact);
+                      setVivaExportMsg(isAr ? '✓ تم تنزيل نسختين منفصلتين: نسخة الممتحن الخاصة ونسخة الطالب النظيفة.' : '✓ Downloaded 2 PDFs: Private Examiner Copy + Clean Candidate Copy.');
+                    } catch (err) {
+                      setVivaExportMsg(err instanceof Error ? err.message : (isAr ? 'تعذر إنشاء ملف المناقشة.' : 'Failed to build viva brief.'));
+                    }
+                  })();
+                }}
+              >
+                ⬇ {isAr ? 'تصدير نسختَي الممتحن والطالب (2 PDF)' : 'Export Examiner + Candidate Copies (2 PDFs)'}
+              </button>
+            </div>
+            <ul className="doc-list">
+              {vivaItems.map((vi, idx) => (
+                <li key={`vi-${String(idx)}`} className="doc-item">
+                  <span><span className="badge-pill">p.{String(vi.pageNumber1)}</span> <strong>{vi.question}</strong></span>
+                  <button type="button" className="icon-btn" onClick={() => { setVivaItems(vivaItems.filter((_, i) => i !== idx)); }}>×</button>
+                </li>
+              ))}
+            </ul>
+            {vivaExportMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{vivaExportMsg}</p>}
+          </div>
+        </details>
       </div>
     );
   }
@@ -680,10 +855,65 @@ export function StudentToolPanels({
           />
         )}
         {stage5.cheatSheetBoxes.length > 0 && (
-          <div className="actions-row" style={{ marginBlockStart: 0 }}>
-            <span className="meta-chip">{isAr ? `المقتطفات المحددة: ${String(stage5.cheatSheetBoxes.length)}` : `Selected snippets: ${String(stage5.cheatSheetBoxes.length)}`}</span>
-            <button type="button" className="btn btn--sm" onClick={() => { onChange('cheatSheetBoxes', []); }}>{isAr ? 'مسح الكل' : 'Clear snippets'}</button>
-          </div>
+          <>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <span className="meta-chip">{isAr ? `المقتطفات المحددة: ${String(stage5.cheatSheetBoxes.length)}` : `Selected snippets: ${String(stage5.cheatSheetBoxes.length)}`}</span>
+              <button type="button" className="btn btn--sm" onClick={() => { onChange('cheatSheetBoxes', []); }}>{isAr ? 'مسح الكل' : 'Clear snippets'}</button>
+            </div>
+            <details className="result-more-menu">
+              <summary>{isAr ? '📐 بناء فهرس القوانين (إضافة المتغيرات والوحدات وربط المثال المحلول مع حفظ قص المعادلة)' : '📐 Build a Formula Index (Add Variables, Units & Worked Example Link with Equation Crop)'}</summary>
+              <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+                <ul className="doc-list">
+                  {stage5.cheatSheetBoxes.map((box, idx) => {
+                    const m = formulaMetaByIdx[idx] ?? { title: `Formula ${String(idx + 1)}`, vars: '', exPage: String(box.pageIndex + 1) };
+                    const patch = (p: Partial<typeof m>): void => { setFormulaMetaByIdx({ ...formulaMetaByIdx, [idx]: { ...m, ...p } }); };
+                    return (
+                      <li key={`fi-${String(idx)}`} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
+                        <span className="badge-pill">p.{String(box.pageIndex + 1)}</span>
+                        <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={m.title} onChange={(e) => { patch({ title: e.target.value }); }} placeholder={isAr ? 'اسم القانون' : 'Formula name'} />
+                        <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '140px' }} value={m.vars} onChange={(e) => { patch({ vars: e.target.value }); }} placeholder={isAr ? 'المتغيرات والوحدات (F: N, m: kg)' : 'Variables & units (F: N, m: kg)'} />
+                        <input type="number" min={1} className="text-input" style={{ maxInlineSize: '90px' }} value={m.exPage} onChange={(e) => { patch({ exPage: e.target.value }); }} title={isAr ? 'صفحة المثال المحلول' : 'Worked example page'} />
+                      </li>
+                    );
+                  })}
+                </ul>
+                <button
+                  type="button"
+                  className="btn btn--sm btn--primary"
+                  disabled={loadActivePdfBuffer === undefined}
+                  onClick={() => {
+                    if (loadActivePdfBuffer === undefined) return;
+                    void loadActivePdfBuffer()
+                      .then(async (buf) => {
+                        if (buf === null) return;
+                        const { executeFormulaIndexPdf } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                        const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                        const entries = stage5.cheatSheetBoxes.map((box, idx) => {
+                          const m = formulaMetaByIdx[idx] ?? { title: `Formula ${String(idx + 1)}`, vars: '', exPage: '' };
+                          const exPg = Number.parseInt(m.exPage, 10);
+                          return {
+                            id: `eq-${String(idx)}`,
+                            box,
+                            title: m.title,
+                            variablesAndUnits: m.vars,
+                            workedExamplePage1: Number.isFinite(exPg) && exPg >= 1 ? exPg : null,
+                          };
+                        });
+                        const res = await executeFormulaIndexPdf(buf, entries, stage5.cheatSheetTitle || 'Formula Index', 'formula-index.pdf');
+                        triggerArtifactDownload(res.artifact);
+                        setFormulaIndexMsg(isAr ? `✓ تم تصدير فهرس القوانين (${String(res.entryCount)} معادلات مقصوصة من الأصل).` : `✓ Exported Formula Index PDF (${String(res.entryCount)} cropped equation(s)).`);
+                      })
+                      .catch((err: unknown) => {
+                        setFormulaIndexMsg(err instanceof Error ? err.message : (isAr ? 'تعذر تصدير فهرس القوانين.' : 'Failed to export formula index.'));
+                      });
+                  }}
+                >
+                  ⬇ {isAr ? 'تصدير فهرس القوانين (PDF)' : 'Export Formula Index (PDF)'}
+                </button>
+                {formulaIndexMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{formulaIndexMsg}</p>}
+              </div>
+            </details>
+          </>
         )}
       </div>
     );
@@ -723,36 +953,131 @@ export function StudentToolPanels({
                       <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={cur.citation} onChange={(e) => { setField({ citation: e.target.value }); }} placeholder={isAr ? 'المصدر' : 'Source citation'} />
                       <input type="text" className="text-input" style={{ maxInlineSize: '105px' }} value={cur.origPages} onChange={(e) => { setField({ origPages: e.target.value }); }} placeholder="pp. 12–24" />
                       <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '130px' }} value={cur.permission} onChange={(e) => { setField({ permission: e.target.value }); }} placeholder={isAr ? 'إذن الاستخدام' : 'Usage permission'} />
+                      <input type="date" dir="ltr" className="text-input" style={{ maxInlineSize: '140px' }} value={weeklyExpiryByDoc[d.id] ?? ''} onChange={(e) => { setWeeklyExpiryByDoc({ ...weeklyExpiryByDoc, [d.id]: e.target.value }); }} title={isAr ? 'تاريخ انتهاء الإذن' : 'Permission expiry date'} />
                     </li>
                   );
                 })}
               </ul>
             )}
+            {loadedDocsMeta.length > 0 && (() => {
+              const permAudit = auditCourseReaderPermissions(
+                loadedDocsMeta.map((d, idx) => {
+                  const m = weeklyMetaByDoc[d.id] ?? { week: idx + 1, citation: d.fileName, origPages: 'pp. 1–10', permission: isAr ? 'استخدام تعليمي لطلبة المقرر فقط' : 'Course Enrolled Students Only' };
+                  return {
+                    id: d.id,
+                    title: d.fileName,
+                    sourceCitation: m.citation,
+                    reusePermission: m.permission,
+                    expiryDateIso: weeklyExpiryByDoc[d.id] ?? '',
+                  };
+                }),
+                readerTermStartIso,
+              );
+              return (
+                <div className={permAudit.readyToAssemble ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <span>
+                      {permAudit.readyToAssemble
+                        ? (isAr ? `✓ جميع أذونات إعادة الاستخدام سارية للفصل (${readerTermStartIso})` : `✓ All ${String(permAudit.validCount)} excerpt permissions valid for term (${readerTermStartIso})`)
+                        : (isAr ? `⚠ تتبع أذونات القراءة قبل التجميع: ${String(permAudit.expiredCount)} منتهي · ${String(permAudit.missingCount)} مفقود · ${String(permAudit.expiringSoonCount)} ينتهي قريباً` : `⚠ Reader Permission Trace: ${String(permAudit.expiredCount)} expired · ${String(permAudit.missingCount)} missing · ${String(permAudit.expiringSoonCount)} expiring soon`)}
+                    </span>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem' }}>
+                      <span>{isAr ? 'بداية الفصل:' : 'Term start:'}</span>
+                      <input type="date" dir="ltr" className="text-input" style={{ maxInlineSize: '140px', padding: '0.2rem 0.4rem' }} value={readerTermStartIso} onChange={(e) => { setReaderTermStartIso(e.target.value); }} />
+                    </label>
+                  </div>
+                </div>
+              );
+            })()}
             <p className="field-hint" style={{ margin: 0 }}>
               {weeklyExportMsg ?? (isAr ? 'اضبط أرقام الأسابيع والمصادر والترقيم الأصلي وإذن الاستخدام؛ تُرتَّب الفهارس حسب الأسبوع بدلاً من ترتيب الملفات.' : 'Assign week numbers, citations, original pages, and permissions; TOC and bookmarks sort by Week.')}
             </p>
             {loadedDocsMeta.length > 0 && (
-              <button
-                type="button"
-                className="btn btn--sm"
-                onClick={() => {
-                  const grouped = new Map<number, string[]>();
-                  loadedDocsMeta.forEach((d, idx) => {
-                    const m = weeklyMetaByDoc[d.id] ?? { week: idx + 1, citation: d.fileName, origPages: 'pp. 1–10', permission: 'Course Use' };
-                    const arr = grouped.get(m.week) ?? [];
-                    arr.push(`${m.citation} (${m.origPages}) [${m.permission}]`);
-                    grouped.set(m.week, arr);
-                  });
-                  const weeks = Array.from(grouped.keys()).sort((a, b) => a - b);
-                  setWeeklyExportMsg(
-                    isAr
-                      ? `✓ فهرس أسبوعي جاهز (${String(weeks.length)} أسابيع): ${weeks.map((w) => `أسبوع ${String(w)} (${String(grouped.get(w)?.length ?? 0)})`).join(' · ')}`
-                      : `✓ Weekly index ready (${String(weeks.length)} week(s)): ${weeks.map((w) => `Week ${String(w)} (${String(grouped.get(w)?.length ?? 0)})`).join(' · ')}`,
-                  );
-                }}
-              >
-                ✓ {isAr ? 'معاينة ترتيب الفهرس الأسبوعي' : 'Preview Weekly Index Order'}
-              </button>
+              <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => {
+                    const grouped = new Map<number, string[]>();
+                    loadedDocsMeta.forEach((d, idx) => {
+                      const m = weeklyMetaByDoc[d.id] ?? { week: idx + 1, citation: d.fileName, origPages: 'pp. 1–10', permission: 'Course Use' };
+                      const arr = grouped.get(m.week) ?? [];
+                      arr.push(`${m.citation} (${m.origPages}) [${m.permission}]`);
+                      grouped.set(m.week, arr);
+                    });
+                    const weeks = Array.from(grouped.keys()).sort((a, b) => a - b);
+                    setWeeklyExportMsg(
+                      isAr
+                        ? `✓ فهرس أسبوعي جاهز (${String(weeks.length)} أسابيع): ${weeks.map((w) => `أسبوع ${String(w)} (${String(grouped.get(w)?.length ?? 0)})`).join(' · ')}`
+                        : `✓ Weekly index ready (${String(weeks.length)} week(s)): ${weeks.map((w) => `Week ${String(w)} (${String(grouped.get(w)?.length ?? 0)})`).join(' · ')}`,
+                    );
+                  }}
+                >
+                  ✓ {isAr ? 'معاينة ترتيب الفهرس الأسبوعي' : 'Preview Weekly Index Order'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--sm btn--primary"
+                  disabled={loadDocBufferById === undefined || weeklyExportBusy}
+                  onClick={() => {
+                    if (loadDocBufferById === undefined) return;
+                    setWeeklyExportBusy(true);
+                    void (async () => {
+                      try {
+                        const buffers = {} as Record<DocumentId, ArrayBuffer>;
+                        for (const d of loadedDocsMeta) {
+                          const docId = asDocumentId(d.id);
+                          buffers[docId] = await loadDocBufferById(docId);
+                        }
+                        const { executeWeeklyReadingPacket } = await import('@core/engines/student/universityStage3Engine');
+                        const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                        const res = await executeWeeklyReadingPacket(
+                          {
+                            courseTitle: stage5.coursePackTitle || 'Weekly Reading Packet',
+                            term: stage5.coursePackSemester || '2026',
+                            lecturerName: weeklyLecturer || 'Lecturer',
+                            excerpts: loadedDocsMeta.map((d, idx) => {
+                              const meta = weeklyMetaByDoc[d.id] ?? {
+                                week: idx + 1,
+                                citation: d.fileName.replace(/\.pdf$/i, ''),
+                                origPages: 'pp. 1–10',
+                                permission: isAr ? 'استخدام تعليمي لطلبة المقرر فقط' : 'Course Enrolled Students Only',
+                              };
+                              return {
+                                id: `wk-ex-${d.id}`,
+                                weekNumber: meta.week,
+                                readingTitle: d.fileName.replace(/\.pdf$/i, ''),
+                                documentId: asDocumentId(d.id),
+                                sourceCitation: meta.citation,
+                                originalPageRange: meta.origPages,
+                                usagePermission: meta.permission,
+                              };
+                            }),
+                            outputFileName: `${(stage5.coursePackTitle || 'weekly-reading-packet').replace(/\s+/g, '-').toLowerCase()}.pdf`,
+                          },
+                          buffers,
+                          () => {},
+                        );
+                        const pdfArt = res.artifacts[0];
+                        if (pdfArt !== undefined) {
+                          triggerArtifactDownload(pdfArt);
+                          setWeeklyExportMsg(
+                            isAr
+                              ? `✓ تم تصدير حزمة القراءة الأسبوعية (${String(res.weekCount)} أسابيع · ${String(res.totalPages)} صفحة بفهرس أسبوعي).`
+                              : `✓ Exported Weekly Reading Packet (${String(res.weekCount)} week(s) · ${String(res.totalPages)} page(s) indexed by week).`,
+                          );
+                        }
+                      } catch (err) {
+                        setWeeklyExportMsg(err instanceof Error ? err.message : (isAr ? 'تعذر تصدير حزمة القراءة الأسبوعية.' : 'Failed to export weekly reading packet.'));
+                      } finally {
+                        setWeeklyExportBusy(false);
+                      }
+                    })();
+                  }}
+                >
+                  ⬇ {weeklyExportBusy ? (isAr ? 'جارٍ التصدير...' : 'Exporting...') : (isAr ? 'تصدير حزمة القراءة الأسبوعية (PDF)' : 'Export Weekly Reading Packet (PDF)')}
+                </button>
+              </div>
             )}
           </div>
         </details>
@@ -815,6 +1140,54 @@ export function StudentToolPanels({
           <input type="checkbox" checked={stage5.pastPaperBundleKeyZip} onChange={(e) => { onChange('pastPaperBundleKeyZip', e.target.checked); }} />
           <span>{isAr ? 'حفظ نسخة التدريب + الورقة الأصلية المحلولة كمفتاح إجابة في ملف ZIP' : 'Bundle practice copy + original solved paper as Answer Key in a ZIP'}</span>
         </label>
+        <details className="result-more-menu">
+          <summary>{isAr ? '🪜 إعادة عرض خطوات الحل سطراً بسطر (فاصل متحرك + تحديد أول خطوة أخطأت فيها)' : '🪜 Replay a Solution Step-by-Step (Movable Divider + Mark First Missed Step)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <label className="field">
+              <span>{isAr ? 'خطوات الحل المحلول (سطر لكل خطوة)' : 'Worked solution steps (one step per line)'}</span>
+              <textarea
+                className="text-input"
+                rows={4}
+                value={solutionDraftText}
+                onChange={(e) => {
+                  setSolutionDraftText(e.target.value);
+                  setSolutionReplay(buildSolutionReplaySteps(e.target.value));
+                }}
+              />
+            </label>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <label className="field" style={{ flex: 1 }}>
+                <span>{isAr ? `الفاصل المتحرك: عرض ${String(solutionReplay.revealedCount)} من ${String(solutionReplay.steps.length)} خطوة` : `Movable divider: revealing ${String(solutionReplay.revealedCount)} / ${String(solutionReplay.steps.length)} step(s)`}</span>
+                <input type="range" min={0} max={Math.max(1, solutionReplay.steps.length)} value={solutionReplay.revealedCount} onChange={(e) => { setSolutionReplay(moveSolutionDivider(solutionReplay, Number(e.target.value))); }} />
+              </label>
+              <button type="button" className="btn btn--sm btn--primary" disabled={solutionReplay.revealedCount >= solutionReplay.steps.length} onClick={() => { setSolutionReplay(moveSolutionDivider(solutionReplay, solutionReplay.revealedCount + 1)); }}>
+                + {isAr ? 'كشف الخطوة التالية' : 'Reveal next line'}
+              </button>
+            </div>
+            <ul className="doc-list">
+              {solutionReplay.steps.slice(0, solutionReplay.revealedCount).map((stepTxt, sIdx) => {
+                const isMissed = solutionReplay.firstMissedStepIndex0 === sIdx;
+                return (
+                  <li key={`sol-step-${String(sIdx)}`} className="doc-item">
+                    <span>{stepTxt}</span>
+                    <button
+                      type="button"
+                      className={isMissed ? 'chip-pill chip-pill--active' : 'btn btn--sm'}
+                      onClick={() => { setSolutionReplay(markFirstMissedSolutionStep(solutionReplay, sIdx)); }}
+                    >
+                      {isMissed ? (isAr ? '⚠ أول خطوة مفقودة' : '⚠ First missed step') : (isAr ? 'تحديد كأول خطأ' : 'Mark first missed')}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {solutionReplay.revealedCount < solutionReplay.steps.length && (
+              <p className="field-hint" style={{ margin: 0 }}>
+                {isAr ? `🔒 ${String(solutionReplay.steps.length - solutionReplay.revealedCount)} خطوة مخفية أسفل الفاصل.` : `🔒 ${String(solutionReplay.steps.length - solutionReplay.revealedCount)} step(s) hidden below the divider.`}
+              </p>
+            )}
+          </div>
+        </details>
         {stage5.pastPaperBoxes.length > 0 && (
           <details className="result-more-menu">
             <summary>{isAr ? '🔁 مراجعة الأخطاء فقط (جدول غداً + بعد أسبوع)' : '🔁 Mistake-Only Spaced Review (Tomorrow + 1 Week)'}</summary>

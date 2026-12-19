@@ -9,6 +9,7 @@ import { containsArabicScript, getLocalIsoDate, prepareArabicPdfText, sanitizeFo
 import { attachPageLabels, attachRootOutlines, type PageLabelRangeSpec } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { buildCompressionReport } from '../wasm/compressionProfiles';
+import { executeSplitBySize } from '../everyday/normalUserToolsEngine';
 import { downsampleEmbeddedImages } from '../wasm/imageDownsampler';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
 
@@ -198,7 +199,21 @@ export async function executeTargetSizeCompress(
   const finalArtifacts: OutputArtifact[] = [
     { fileName: honestFileName, mimeType: 'application/pdf', byteLength: finalBytes.byteLength, buffer: toIndependentBuffer(finalBytes) },
   ];
-  // Suggestion 01: Optionally ship a high-resolution archival copy alongside the portal-ready send copy
+  if (!targetMet && op.autoSplitOnCapMiss === true) {
+    onProgress(92, 'auto-splitting-under-cap');
+    const splitId = op.documentId;
+    const splitOut = await executeSplitBySize(
+      {
+        tool: 'split-by-size',
+        documentId: splitId,
+        maxPartSizeMb: Number((userCapBytes / 1_000_000).toFixed(2)),
+        outputBaseName: honestFileName.replace(/\.pdf$/i, ''),
+      },
+      { [splitId]: toIndependentBuffer(finalBytes) },
+      () => {},
+    );
+    finalArtifacts.push(...splitOut.artifacts);
+  }
   if (op.includeArchiveCopy === true) {
     const archiveName = `archive-hq-${op.outputFileName.replace(/^(?:under-[^-]+mb-|compressed-)/i, '')}`;
     finalArtifacts.push({

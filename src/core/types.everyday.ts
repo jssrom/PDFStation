@@ -116,6 +116,8 @@ export type EverydayToolOperation =
       readonly receipts: readonly ReceiptEntryInput[];
       readonly includeSummaryCover: boolean;
       readonly exportSummaryCsv?: boolean;
+      readonly vatRatePercent?: number;
+      readonly vatMode?: 'exclusive' | 'inclusive';
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     }
@@ -150,6 +152,7 @@ export type EverydayToolOperation =
       readonly tool: 'grayscale-pdf';
       readonly documentId: DocumentId;
       readonly dpi: 110 | 150 | 200;
+      readonly trueKBlackOnly?: boolean;
       readonly outputFileName: string;
     }
   // 15. Booklet Maker (Saddle-Stitch Imposition)

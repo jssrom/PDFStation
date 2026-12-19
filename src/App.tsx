@@ -61,6 +61,20 @@ import { buildCleanOutputName, containsArabicScript, getLocalIsoDate, sanitizeFi
 import { CONFIRM_BEFORE_RUN_TOOLS, getFailureRecoveryActions } from '@core/utils/toolLimitsAndRecovery';
 import { computeFeedbackApprovalKey, parseFeedbackMappingCsv } from '@core/utils/feedbackMapping';
 import { resolveToolFromQueryString } from '@core/utils/toolDeepLink';
+import {
+  auditScannedBatchHealth,
+  createExperimentBranch,
+  maskFilenameForPresentationMode,
+  parseSettingsOnlyJobTicket,
+  predictLostCapabilitiesBeforeRasterizing,
+  proposeWorkflowFromConstraint,
+  serializeSettingsOnlyJobTicket,
+  togglePerPageCropRestore,
+  verifyJobTicketAgainstLoadedDocs,
+  type ExperimentBranchSnapshot,
+  type PortalRejectionConstraint,
+  type SettingsOnlyJobTicket,
+} from '@core/utils/roadmapStage6Utils';
 import { getDestructiveCostPreview } from '@core/utils/uxIntelligence';
 import {
   computeBatchSummary,
@@ -135,7 +149,7 @@ interface LoadedDocument {
   readonly memoryBuffer?: ArrayBuffer;
 }
 
-const APP_VERSION = '5.2.0';
+const APP_VERSION = '5.4.0';
 const GENERATOR_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isGenerator === true).map((t) => t.id));
 const READ_ONLY_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isReadOnly === true).map((t) => t.id));
 const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isMultiDoc === true).map((t) => t.id));
@@ -181,6 +195,7 @@ export function App() {
     const onPopState = (): void => {
       const next = resolveToolFromQueryString(window.location.search, 'merge');
       setActiveTool(next);
+      setOpeningStudio(!new URLSearchParams(window.location.search).has('tool'));
     };
     window.addEventListener('popstate', onPopState);
     return () => { window.removeEventListener('popstate', onPopState); };
@@ -204,6 +219,7 @@ export function App() {
   const [confirmedFileKey, setConfirmedFileKey] = useState<string | null>(null);
   const [shelfTab, setShelfTab] = useState<'pinned' | 'recent'>('recent');
   const [shelfExpanded, setShelfExpanded] = useState(false);
+  const [openingStudio, setOpeningStudio] = useState(() => typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('tool'));
   const [homeGridOpen, setHomeGridOpen] = useState(false);
   const [progressStageKey, setProgressStageKey] = useState<string>('');
   const [sampleOutcomeNote, setSampleOutcomeNote] = useState<string | null>(null);
@@ -259,7 +275,15 @@ export function App() {
   }, [hasUndownloadedOutput]);
   const [loadingSample, setLoadingSample] = useState(false);
 
-  const [viewerTarget, setViewerTarget] = useState<{ readonly fileName: string; readonly buffer: ArrayBuffer } | null>(null);
+  const [viewerTarget, setViewerTarget] = useState<{ readonly fileName: string; readonly buffer: ArrayBuffer; readonly initialPage?: number } | null>(null);
+  const [dropzoneExpanded, setDropzoneExpanded] = useState(false);
+  const [presentationMode, setPresentationMode] = useState(false);
+  const [stopProgressMotion, setStopProgressMotion] = useState(false);
+  const [portalConstraint, setPortalConstraint] = useState<PortalRejectionConstraint>('file-size-limit');
+  const [experimentBranches, setExperimentBranches] = useState<readonly ExperimentBranchSnapshot[]>([]);
+  const [importedTicket, setImportedTicket] = useState<SettingsOnlyJobTicket | null>(null);
+  const [restoredCropPages1, setRestoredCropPages1] = useState<readonly number[]>([]);
+  const [workflowDrawerOpen, setWorkflowDrawerOpen] = useState(false);
   const [beforeAfterBuffers, setBeforeAfterBuffers] = useState<{ readonly before: ArrayBuffer; readonly after: ArrayBuffer } | null>(null);
 
   const [images, setImages] = useState<readonly ImageInputItem[]>([]);
@@ -483,6 +507,8 @@ export function App() {
   }, []);
 
   const selectTool = useCallback((tool: ActiveWorkspaceTool) => {
+    setOpeningStudio(false);
+    setHomeGridOpen(false);
     setActiveTool(tool);
     setResult(null);
     setHasUndownloadedOutput(false);
@@ -845,7 +871,10 @@ export function App() {
     setRecoverableSession([]);
     setLastRemovedDoc(null);
     setFailedRecovery(null);
+    setDropzoneExpanded(false);
     setDocs([]);
+    setHomeGridOpen(false);
+    setOpeningStudio(true);
     setSelectedDocId(null);
     pagesHistory.reset([]);
     setSelectedPages(new Set());
@@ -1044,7 +1073,7 @@ export function App() {
           break;
         case 'receipts-binder':
           if (receipts.length === 0) return;
-          operation = { tool: 'receipts-binder', receipts: receipts.map((r) => ({ ...r, buffer: cloneBufferForTransfer(r.buffer) })), includeSummaryCover: everyday.receiptsSummaryCover, exportSummaryCsv: everyday.receiptsExportCsv, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: 'receipts-binder.pdf' };
+          operation = { tool: 'receipts-binder', receipts: receipts.map((r) => ({ ...r, buffer: cloneBufferForTransfer(r.buffer) })), includeSummaryCover: everyday.receiptsSummaryCover, exportSummaryCsv: everyday.receiptsExportCsv, vatRatePercent: everyday.receiptsVatPercent, vatMode: everyday.receiptsVatMode, ...(arabicFontBuffer !== null ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) } : {}), outputFileName: 'receipts-binder.pdf' };
           break;
         case 'qr-stamper':
           if (primaryDoc === null) return;
@@ -1064,7 +1093,7 @@ export function App() {
         case 'grayscale-pdf':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
-          operation = { tool: 'grayscale-pdf', documentId: primaryDoc.id, dpi: everyday.grayscaleDpi, outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'grayscale') };
+          operation = { tool: 'grayscale-pdf', documentId: primaryDoc.id, dpi: everyday.grayscaleDpi, trueKBlackOnly: everyday.grayscaleTrueKOnly, outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'grayscale') };
           break;
         case 'booklet-maker':
           if (primaryDoc === null) return;
@@ -1349,7 +1378,7 @@ export function App() {
         case 'nup-handout':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
-          operation = { tool: 'nup-handout', documentId: primaryDoc.id, slidesPerPage: campus.nupSlidesPerPage, includeNotesLines: campus.nupIncludeNotes, orientation: campus.nupOrientation, rtlOrder: campus.nupRtlOrder, includeSlideNumbers: campus.nupIncludeSlideNumbers, trimHeaderPercent: campus.nupTrimHeaderPercent, outputFileName: `handout-${String(campus.nupSlidesPerPage)}up-${primaryDoc.report.fileName}` };
+          operation = { tool: 'nup-handout', documentId: primaryDoc.id, slidesPerPage: campus.nupSlidesPerPage, includeNotesLines: campus.nupIncludeNotes, orientation: campus.nupOrientation, rtlOrder: campus.nupRtlOrder, includeSlideNumbers: campus.nupIncludeSlideNumbers, trimHeaderPercent: campus.nupTrimHeaderPercent, deduplicateRevealSlides: campus.nupDeduplicateReveals, outputFileName: `handout-${String(campus.nupSlidesPerPage)}up-${primaryDoc.report.fileName}` };
           break;
         case 'invert-dark-slides':
           if (primaryDoc === null) return;
@@ -1379,7 +1408,7 @@ export function App() {
         case 'compress-target-size':
           if (primaryDoc === null) return;
           await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
-          operation = { tool: 'compress-target-size', documentId: primaryDoc.id, targetMaxBytes: Math.round(campus.targetSizeMb * 1_000_000), stripMetadata: campus.targetStripMetadata, includeArchiveCopy: campus.targetIncludeArchiveCopy, outputFileName: `under-${String(campus.targetSizeMb)}mb-${primaryDoc.report.fileName}` };
+          operation = { tool: 'compress-target-size', documentId: primaryDoc.id, targetMaxBytes: Math.round(campus.targetSizeMb * 1_000_000), stripMetadata: campus.targetStripMetadata, includeArchiveCopy: campus.targetIncludeArchiveCopy, autoSplitOnCapMiss: campus.targetAutoSplitIfOver, outputFileName: `under-${String(campus.targetSizeMb)}mb-${primaryDoc.report.fileName}` };
           break;
         case 'edit-bookmarks':
           if (primaryDoc === null) return;
@@ -2267,6 +2296,8 @@ export function App() {
     return items;
   }, [handleLoadSamplePdf, isAr, isDesktop, selectTool]);
 
+  const studioHome = prefs.uiMode === 'simple' && docs.length === 0 && activeTool === 'merge' &&
+    openingStudio && errorMsg === null && result === null && activeJobId === null;
   const hideDropzone = getToolEntry(activeTool).hideDropzone === true;
 
   const activeConfirmKey = targetDoc !== null ? `${activeTool}:${targetDoc.id}` : null;
@@ -2356,9 +2387,11 @@ export function App() {
     if (activeJobId !== null) return isAr ? 'جارٍ التنفيذ...' : 'Processing...';
     const baseName = toolLabelById.get(activeTool) ?? dict.actions.process;
     if (activeTool === 'merge' && docs.length > 0) {
+      const pages = workspacePages.length;
+      const files = docs.length;
       return isAr
-        ? `دمج ${String(workspacePages.length)} صفحة من ${String(docs.length)} ملفات`
-        : `Merge ${String(workspacePages.length)} page(s) from ${String(docs.length)} file(s)`;
+        ? `دمج ملفات PDF · الصفحات ${String(pages)} · الملفات ${String(files)}`
+        : `Merge PDFs · ${String(pages)} ${pages === 1 ? 'page' : 'pages'} · ${String(files)} ${files === 1 ? 'file' : 'files'}`;
     }
     if (activeTool === 'browser-batch' && docs.length > 0) {
       return isAr ? `معالجة ${String(docs.length)} ملفات (ZIP)` : `Process ${String(docs.length)} PDFs (ZIP)`;
@@ -2447,12 +2480,21 @@ export function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-home={studioHome} data-mode={prefs.uiMode}>
       <header className="app-header">
         <div className="brand-lockup">
-          <BrandLogo size={38} />
+          <button type="button" className="studio-mark" aria-label={isAr ? 'أدوات سريعة' : 'Quick tools'} onClick={() => {
+            setPrefs((p) => ({ ...p, uiMode: 'simple' }));
+            if (docs.length === 0 && activeJobId === null && !result && !errorMsg && activeTool === 'merge') {
+              setOpeningStudio(true);
+              setHomeGridOpen(false);
+            } else {
+              setHomeGridOpen(true);
+            }
+            window.scrollTo({ top: 0 });
+          }}><BrandLogo size={42} /></button>
           <div>
-            <h1 className="brand-title">{dict.app.title}</h1>
+            <h1 className="brand-title" dir="ltr">PDF<span> Station</span></h1>
             <p className="brand-subtitle">{dict.app.subtitle}</p>
           </div>
         </div>
@@ -2468,7 +2510,7 @@ export function App() {
           )}
           <button
             type="button"
-            className="btn header-desktop-only"
+            className={prefs.uiMode === 'advanced' ? 'btn studio-simple' : 'btn header-desktop-only'}
             onClick={() => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); }}
           >
             <Icon name={prefs.uiMode === 'simple' ? 'sliders' : 'sparkles'} size={16} />
@@ -2581,6 +2623,22 @@ export function App() {
                     }}
                   />
                   <span>{isAr ? 'وضع ضعف البصر (أداة واحدة بالصف وتكبير حتى 200%)' : 'Low-vision mode (1 tool per row, up to 200% scale)'}</span>
+                </label>
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={presentationMode}
+                    onChange={(e) => { setPresentationMode(e.target.checked); }}
+                  />
+                  <span>{isAr ? 'وضع العرض التقديمي (إخفاء أسماء الملفات والمعاينات بأرقام مؤقتة)' : 'Presentation mode (mask filenames & thumbnails as numbered placeholders)'}</span>
+                </label>
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={stopProgressMotion}
+                    onChange={(e) => { setStopProgressMotion(e.target.checked); }}
+                  />
+                  <span>{isAr ? 'إيقاف حركات شريط التقدم (مع إبقاء النسبة وزر الإلغاء)' : 'Disable animated progress decoration (keep % & cancel)'}</span>
                 </label>
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem' }}>
                   <input
@@ -2705,31 +2763,38 @@ export function App() {
         </div>
       )}
 
-      {!hideDropzone && docs.length === 0 && (
-        <div className="quick-file-hero" role="region" aria-label={isAr ? 'بدء سريع باختيار ملف' : 'Quick file start'}>
-          <div className="quick-file-hero-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn--primary" onClick={() => { fileInputRef.current?.click(); }}>
-              <Icon name="file" size={18} />
-              <span>{isAr ? 'افتح ملفاً' : 'Open a file'}</span>
-            </button>
-            <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
-              <span>{loadingSample ? '...' : isAr ? 'جرّب ملفاً تجريبياً' : 'Try sample'}</span>
-            </button>
+      {studioHome && (
+        <section
+          className="studio-hero"
+          aria-label={isAr ? 'فتح ملف' : 'Open a document'}
+          data-drag={isDraggingFiles}
+          onDragOver={(e) => { e.preventDefault(); setIsDraggingFiles(true); }}
+          onDragLeave={() => { setIsDraggingFiles(false); }}
+          onDrop={handleDrop}
+        >
+          <div className="draft-art" aria-hidden="true">
+            <svg viewBox="0 0 470 360" fill="none" stroke="currentColor">
+              <path strokeDasharray="5 5" d="M50 69V280M420 69V280M24 90H447M24 262H447"/>
+              <path d="M30 100V252M24 106l12-12M24 258l12-12M67 75l108-52m-108 47v10m108-62v10M295 334l108-54m-108 49v10m108-64v10"/>
+              <g fill="currentColor"><circle cx="50" cy="90" r="3"/><circle cx="420" cy="90" r="3"/><circle cx="50" cy="262" r="3"/><circle cx="420" cy="262" r="3"/></g>
+              <path strokeWidth="2" d="M69 210H86m-8.5-8.5v17M390 63h17m-8.5-8.5v17M343 306h17m-8.5-8.5v17"/>
+            </svg>
+            <img alt="" draggable={false} src={import.meta.env.BASE_URL + 'clip-draft.png'} />
           </div>
-          <span className="field-hint text-safe" style={{ margin: 0, fontWeight: 600 }}>
-            {isAr ? 'تتم المعالجة على جهازك 100% — بدون رفع أي ملف' : 'Processed 100% on your device — zero uploads'}
-          </span>
-        </div>
-      )}
-
-      {prefs.onboardedRole === '' && (
-        <WelcomeRoleCard
-          onChooseRole={(role) => {
-            setAudienceFilter(role);
-            setPrefs((p) => ({ ...p, onboardedRole: role, uiMode: role === 'everyday' ? 'simple' : 'advanced' }));
-          }}
-          onSkip={() => { setPrefs((p) => ({ ...p, onboardedRole: 'everyday' })); }}
-        />
+          <div className="studio-content">
+            <div className="studio-trust"><Icon name="lock" size={15} />{isAr ? 'ملفاتك تبقى على جهازك' : 'Your files stay on your device'}</div>
+            <h2>{isAr ? <>كل أدوات <bdi>PDF</bdi><br/><em>في مكان واحد</em></> : <>One place for<br/><em>every PDF.</em></>}</h2>
+            <div className="studio-actions">
+              <button type="button" className="btn btn--primary" onClick={() => { fileInputRef.current?.click(); }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" /></svg>
+                {isAr ? 'فتح ملف' : 'Open a file'}
+              </button>
+              <button type="button" className="btn studio-browse" onClick={() => { setPaletteOpen(true); }}>
+                <Icon name="layout-grid" size={20} />{isAr ? 'تصفّح الأدوات' : 'Browse tools'}
+              </button>
+            </div>
+          </div>
+        </section>
       )}
 
       {recoverableSession.length > 0 && docs.length === 0 && (
@@ -2783,16 +2848,32 @@ export function App() {
         );
       })()}
 
-      {prefs.uiMode === 'simple' && (docs.length === 0 || homeGridOpen) && (
-        <IntentHome activeTool={activeTool} totalToolsCount={visibleToolsCount} onSelectTool={(t) => { selectTool(t); setHomeGridOpen(false); }} onSwitchToAdvanced={() => { setPrefs((p) => ({ ...p, uiMode: 'advanced' })); }} />
+      {prefs.uiMode === 'simple' && (studioHome || homeGridOpen) && (
+        <IntentHome activeIsRunning={activeJobId !== null} activeNeedsInput={!studioHome && !canRunPrimaryAction} activeTool={activeTool} totalToolsCount={visibleToolsCount} onSelectTool={(t) => { selectTool(t); setHomeGridOpen(false); }} onSwitchToAdvanced={() => {
+          setPrefs((p) => ({ ...p, uiMode: 'advanced' }));
+          requestAnimationFrame(() => { document.querySelector('.tool-sidebar')?.scrollIntoView({ block: 'nearest' }); });
+        }} />
       )}
-      {prefs.uiMode === 'simple' && docs.length > 0 && !homeGridOpen && (
+      {studioHome && prefs.onboardedRole === '' && (
+        <details className="studio-personal">
+          <summary><Icon name="sliders" size={18} />{isAr ? 'تخصيص الأدوات حسب استخدامك' : 'Personalize your tools'}</summary>
+          <WelcomeRoleCard
+            onChooseRole={(role) => {
+              setAudienceFilter(role);
+              setPrefs((p) => ({ ...p, onboardedRole: role, uiMode: role === 'everyday' ? 'simple' : 'advanced' }));
+            }}
+            onSkip={() => { setPrefs((p) => ({ ...p, onboardedRole: 'everyday' })); }}
+          />
+        </details>
+      )}
+
+      {prefs.uiMode === 'simple' && !studioHome && !homeGridOpen && (
         <nav className="active-job-breadcrumb" aria-label={isAr ? 'مسار الأداة الحالية' : 'Active tool breadcrumb'}>
           <span>
             {isAr ? 'المهمة الحالية' : 'Active job'} › <strong>{toolLabelById.get(activeTool) ?? activeTool}</strong>
           </span>
           <div className="actions-row" style={{ marginBlockStart: 0 }}>
-            <button type="button" className="btn btn--sm" onClick={() => { setHomeGridOpen(true); }}>
+            <button type="button" className="btn btn--sm" onClick={() => { if (docs.length === 0 && activeTool === 'merge') setOpeningStudio(true); else setHomeGridOpen(true); }}>
               {isAr ? 'تغيير الأداة' : 'Change tool'}
             </button>
             <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, uiMode: 'advanced' })); }}>
@@ -2802,7 +2883,7 @@ export function App() {
         </nav>
       )}
 
-      <div className={prefs.uiMode === 'simple' ? 'workspace-layout workspace-layout--simple' : 'workspace-layout'}>
+      <div hidden={studioHome} className={prefs.uiMode === 'simple' ? 'workspace-layout workspace-layout--simple' : 'workspace-layout'}>
         {prefs.uiMode === 'advanced' && (
           <ToolSidebar
             activeTool={activeTool}
@@ -2818,41 +2899,89 @@ export function App() {
         )}
 
         <main>
+          {(() => {
+            const activeEntry = getToolEntry(activeTool);
+            if (activeEntry.foldedInto === undefined) return null;
+            const parentEntry = getPrimaryToolFor(activeTool);
+            return (
+              <nav className="subtool-breadcrumb-bar" aria-label={isAr ? 'مسار الأداة الفرعية' : 'Sub-tool breadcrumb'}>
+                <span>
+                  {isAr ? parentEntry.nameAr : parentEntry.nameEn} › <strong>{isAr ? activeEntry.nameAr : activeEntry.nameEn}</strong>
+                </span>
+                <button type="button" className="btn btn--sm" onClick={() => { selectTool(parentEntry.id); }}>
+                  {isAr ? `← العودة إلى ${parentEntry.nameAr}` : `← Back to ${parentEntry.nameEn}`}
+                </button>
+              </nav>
+            );
+          })()}
           <section className="card">
-            {!hideDropzone && (
-              <div className="dropzone-wrap">
-                <div
-                  className={isDraggingFiles ? 'dropzone dropzone--active' : 'dropzone'}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => { fileInputRef.current?.click(); }}
-                  onDragOver={(e) => { e.preventDefault(); setIsDraggingFiles(true); }}
-                  onDragLeave={() => { setIsDraggingFiles(false); }}
-                  onDrop={handleDrop}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
-                >
+            {!hideDropzone && (() => {
+              const hasUploadedItems = activeTool === 'images-to-pdf' ? images.length > 0 : docs.length > 0;
+              const isCompactStrip = hasUploadedItems && !dropzoneExpanded;
+              const uploadedCount = activeTool === 'images-to-pdf' ? images.length : docs.length;
+              return (
+                <div className="dropzone-wrap">
                   <input ref={fileInputRef} type="file" multiple accept={activeTool === 'images-to-pdf' ? 'image/jpeg,image/png,image/webp' : 'application/pdf,.pdf'} onChange={handleFileInputChange} style={{ display: 'none' }} />
-                  <EmptyStateIllustration activeTool={activeTool} />
-                  <p style={{ margin: 0, fontWeight: 600 }}>{dict.app.dropHint}</p>
-                  <span className="badge-pill" style={{ fontSize: '0.76rem' }}>
-                    {activeTool === 'images-to-pdf'
-                      ? isAr ? 'الصيغ المقبولة: JPG · PNG · WebP' : 'Accepted: JPG · PNG · WebP'
-                      : isAr ? 'الصيغ المقبولة: PDF (.pdf)' : 'Accepted: PDF (.pdf)'}
-                  </span>
+                  {isCompactStrip ? (
+                    <div
+                      className={isDraggingFiles ? 'compact-upload-strip dropzone--active' : 'compact-upload-strip'}
+                      onDragOver={(e) => { e.preventDefault(); setIsDraggingFiles(true); }}
+                      onDragLeave={() => { setIsDraggingFiles(false); }}
+                      onDrop={handleDrop}
+                    >
+                      <span className="meta-chip">
+                        📄 {isAr ? `${String(uploadedCount)} ملف محمّل` : `${String(uploadedCount)} file(s) loaded`}
+                      </span>
+                      <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                        <button type="button" className="btn btn--sm btn--primary" onClick={() => { fileInputRef.current?.click(); }}>
+                          + {isAr ? 'إضافة ملفات أخرى' : 'Add more files'}
+                        </button>
+                        <button type="button" className="btn btn--sm" onClick={() => { setDropzoneExpanded(true); }}>
+                          {isAr ? 'توسيع منطقة السحب' : 'Expand dropzone'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        className={isDraggingFiles ? 'dropzone dropzone--active' : 'dropzone'}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => { fileInputRef.current?.click(); }}
+                        onDragOver={(e) => { e.preventDefault(); setIsDraggingFiles(true); }}
+                        onDragLeave={() => { setIsDraggingFiles(false); }}
+                        onDrop={handleDrop}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
+                      >
+                        <EmptyStateIllustration activeTool={activeTool} />
+                        <p style={{ margin: 0, fontWeight: 600 }}>{dict.app.dropHint}</p>
+                        <span className="badge-pill" style={{ fontSize: '0.76rem' }}>
+                          {activeTool === 'images-to-pdf'
+                            ? isAr ? 'الصيغ المقبولة: JPG · PNG · WebP' : 'Accepted: JPG · PNG · WebP'
+                            : isAr ? 'الصيغ المقبولة: PDF (.pdf)' : 'Accepted: PDF (.pdf)'}
+                        </span>
+                      </div>
+                      <div className="dropzone-sample-row">
+                        <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
+                          <Icon name="file" size={15} />
+                          <span>{loadingSample ? (isAr ? 'جارٍ توليد الملف...' : 'Generating Sample...') : (isAr ? 'جرّب ملفاً تجريبياً مناسباً لهذه الأداة' : 'Try Tool-Matched Sample PDF')}</span>
+                        </button>
+                        {hasUploadedItems && (
+                          <button type="button" className="btn btn--sm" onClick={() => { setDropzoneExpanded(false); }}>
+                            {isAr ? 'طي منطقة السحب' : 'Collapse strip'}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                  {sampleOutcomeNote !== null && (
+                    <p className="field-hint text-safe" style={{ margin: '0.35rem 0 0', textAlign: 'center' }}>
+                      ✓ {sampleOutcomeNote}
+                    </p>
+                  )}
                 </div>
-                <div className="dropzone-sample-row">
-                  <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
-                    <Icon name="file" size={15} />
-                    <span>{loadingSample ? (isAr ? 'جارٍ توليد الملف...' : 'Generating Sample...') : (isAr ? 'جرّب ملفاً تجريبياً مناسباً لهذه الأداة' : 'Try Tool-Matched Sample PDF')}</span>
-                  </button>
-                </div>
-                {sampleOutcomeNote !== null && (
-                  <p className="field-hint text-safe" style={{ margin: '0.35rem 0 0', textAlign: 'center' }}>
-                    ✓ {sampleOutcomeNote}
-                  </p>
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             {isHeavyForDevice && (
               <div className="alert-banner alert-banner--warn" style={{ marginBlockStart: '0.75rem' }} role="alert">
@@ -2915,7 +3044,8 @@ export function App() {
                 {docs.map((d, dIdx) => {
                   const badge = sourceDocBadges[d.id];
                   const distinct = distinctNames[dIdx];
-                  const displayName = distinct !== undefined && distinct.hasHiddenPrefix ? distinct.shortLabel : truncateFilenamePreserveExt(d.report.fileName);
+                  const rawDisplay = distinct !== undefined && distinct.hasHiddenPrefix ? distinct.shortLabel : truncateFilenamePreserveExt(d.report.fileName);
+                  const displayName = maskFilenameForPresentationMode(rawDisplay, dIdx, presentationMode, isAr);
                   return (
                     <li key={d.id} className="doc-item doc-item--aligned">
                       {badge !== undefined && (
@@ -2924,7 +3054,7 @@ export function App() {
                         </span>
                       )}
                       <strong
-                        title={d.report.fileName}
+                        title={presentationMode ? displayName : d.report.fileName}
                         style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'help' }}
                         onContextMenu={(e) => { e.preventDefault(); setUndoToastMsg(d.report.fileName); }}
                       >
@@ -3027,6 +3157,8 @@ export function App() {
               onSelectDocId={(id) => { setSelectedDocId(asDocumentId(id)); }}
               showDocSelector={showDocSelector}
               loadActivePdfBuffer={loadActivePdfBuffer}
+              loadDocBufferById={loadDocumentBuffer}
+              presentationMode={presentationMode}
               activeDocName={targetDoc?.report.fileName ?? null}
               isPinned={prefs.pinnedTools.includes(activeTool)}
               onTogglePin={() => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, activeTool) })); }}
@@ -3201,6 +3333,150 @@ export function App() {
             </div>
 
             {targetDoc !== null && (() => {
+              const loss = predictLostCapabilitiesBeforeRasterizing(activeTool, {
+                pageCount: targetDoc.report.pageCount,
+                ...(targetDoc.report.estimatedHasTextLayer !== undefined ? { estimatedHasTextLayer: targetDoc.report.estimatedHasTextLayer } : {}),
+                hasFormFields: targetDoc.report.hasFormFields,
+              });
+              if (loss === null) return null;
+              return (
+                <div className="alert-banner alert-banner--warn" role="note" style={{ flexDirection: 'column', alignItems: 'stretch', marginBlockEnd: '0.5rem' }}>
+                  <strong>⚠ {isAr ? 'تنبؤ بالقدرات التي ستتغير بعد التحويل لصورة:' : 'Capabilities that will change after rasterizing:'}</strong>
+                  <ul style={{ margin: '0.25rem 0 0', paddingInlineStart: '1.1rem', fontSize: '0.82rem' }}>
+                    {(isAr ? loss.bulletsAr : loss.bulletsEn).map((b, bi) => <li key={`loss-${String(bi)}`}>{b}</li>)}
+                  </ul>
+                </div>
+              );
+            })()}
+            {activeTool === 'auto-crop' && targetDoc !== null && targetDoc.report.pageCount > 0 && (
+              <details className="result-more-menu" style={{ marginBlockEnd: '0.5rem' }}>
+                <summary>{isAr ? `↩ استعادة القص التلقائي لصفحات محددة دون إعادة العمل (${String(restoredCropPages1.length)} مستعادة)` : `↩ Per-Page Auto-Crop Restore Without Re-Running (${String(restoredCropPages1.length)} restored)`}</summary>
+                <div className="chips-scroll-row" style={{ marginBlockStart: '0.4rem' }}>
+                  {Array.from({ length: Math.min(20, targetDoc.report.pageCount) }, (_, i) => i + 1).map((pg1) => {
+                    const restored = restoredCropPages1.includes(pg1);
+                    return (
+                      <button
+                        key={`crop-rst-${String(pg1)}`}
+                        type="button"
+                        className={restored ? 'chip-pill chip-pill--active' : 'chip-pill'}
+                        onClick={() => { setRestoredCropPages1(togglePerPageCropRestore(restoredCropPages1, pg1)); }}
+                      >
+                        {restored ? (isAr ? `✓ ص ${String(pg1)} أصلية` : `✓ p.${String(pg1)} restored`) : (isAr ? `استعادة ص ${String(pg1)}` : `Restore p.${String(pg1)}`)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
+            {activeTool === 'collate-duplex' && targetDoc !== null && targetDoc.report.pageCount > 1 && (() => {
+              const scanHealth = auditScannedBatchHealth(
+                Array.from({ length: targetDoc.report.pageCount }, (_, idx) => ({ pageNumber1: idx + 1, inkCoveragePercent: 12 })),
+                true,
+              );
+              if (!scanHealth.possibleMissingReverse) return null;
+              return (
+                <div className="alert-banner alert-banner--warn" role="status" style={{ marginBlockEnd: '0.5rem' }}>
+                  <span>⚠ {isAr ? scanHealth.guidanceAr : scanHealth.guidanceEn}</span>
+                </div>
+              );
+            })()}
+            <details
+              className="result-more-menu"
+              style={{ marginBlockEnd: '0.5rem' }}
+              onToggle={(e) => { setWorkflowDrawerOpen(e.currentTarget.open); }}
+            >
+              <summary>{isAr ? '🧭 مساعد القيود، الفروع المؤقتة وتذكرة النقل بين الأجهزة (بدون ملفات)' : '🧭 Portal Constraint Helper, In-Memory Branches & Settings-Only Job Ticket'}</summary>
+              <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+                <div className="form-grid">
+                  <label className="field">
+                    <span>{isAr ? 'ما سبب رفض البوابة لملفك؟' : 'What did the portal reject?'}</span>
+                    <select className="select-input" value={portalConstraint} onChange={(e) => { setPortalConstraint(e.target.value as PortalRejectionConstraint); }}>
+                      <option value="file-size-limit">{isAr ? 'حجم الملف أكبر من الحد المسموح' : 'File size over limit'}</option>
+                      <option value="page-dimensions-a4">{isAr ? 'مقاسات الصفحات غير موحدة (A4)' : 'Page dimensions not A4'}</option>
+                      <option value="password-or-signed">{isAr ? 'الملف محمي بكلمة مرور أو توقيع' : 'Password-protected or locked'}</option>
+                      <option value="missing-text-layer">{isAr ? 'الملف مصوّر ولا يقبل البحث النصي' : 'Image-only / missing text layer'}</option>
+                      <option value="too-many-files">{isAr ? 'يجب رفع ملف واحد مدمج فقط' : 'Multiple files — portal wants one PDF'}</option>
+                    </select>
+                  </label>
+                  <div className="actions-row" style={{ alignSelf: 'end', marginBlockStart: 0 }}>
+                    {proposeWorkflowFromConstraint(portalConstraint, campus.targetSizeMb).steps.map((st, si) => (
+                      <button key={`cst-${String(si)}`} type="button" className="btn btn--sm" onClick={() => { selectTool(st.tool); }}>
+                        {isAr ? st.stepAr : st.stepEn}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() => {
+                      const snap = createExperimentBranch(
+                        `Branch ${String(experimentBranches.length + 1)}`,
+                        activeTool,
+                        `${activeTool} (${String(docs.length)} file(s))`,
+                        experimentBranches.length,
+                      );
+                      setExperimentBranches([...experimentBranches, snap]);
+                    }}
+                  >
+                    🌿 {isAr ? `إنشاء فرع تجريبي بالذاكرة (${String(experimentBranches.length)})` : `Fork In-Memory Branch (${String(experimentBranches.length)})`}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    onClick={() => {
+                      const jsonText = serializeSettingsOnlyJobTicket(
+                        activeTool,
+                        docs.map((d) => d.report.pageCount),
+                        { splitInterval: options.splitInterval, targetSizeMb: campus.targetSizeMb, bleedMm: designer.bleedMm },
+                      );
+                      const blob = new Blob([jsonText], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `job-ticket-${activeTool}.json`;
+                      a.click();
+                      window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                    }}
+                  >
+                    🎟 {isAr ? 'حفظ تذكرة الإعدادات فقط (JSON)' : 'Save Settings-Only Job Ticket'}
+                  </button>
+                  {workflowDrawerOpen && (
+                    <label className="btn btn--sm">
+                      <span>⬆ {isAr ? 'استئناف تذكرة عمل' : 'Resume Job Ticket'}</span>
+                      <input
+                        type="file"
+                        accept="application/json,.json"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f !== undefined) {
+                            void f.text().then((txt) => {
+                              const parsed = parseSettingsOnlyJobTicket(txt);
+                              setImportedTicket(parsed);
+                              if (parsed !== null) selectTool(parsed.tool);
+                            });
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                {importedTicket !== null && (() => {
+                  const check = verifyJobTicketAgainstLoadedDocs(importedTicket, docs.map((d) => d.report.pageCount));
+                  return (
+                    <p className={check.matches ? 'field-hint text-safe' : 'field-hint text-warn'} style={{ margin: 0 }}>
+                      {check.matches
+                        ? (isAr ? `✓ التذكرة مطابقة للملفات المحمّلة (${String(importedTicket.expectedFileCount)} ملف).` : `✓ Job ticket matches loaded source files (${String(importedTicket.expectedFileCount)} file(s)).`)
+                        : (isAr ? `⚠ ${check.mismatchesAr.join(' · ')}` : `⚠ ${check.mismatchesEn.join(' · ')}`)}
+                    </p>
+                  );
+                })()}
+              </div>
+            </details>
+            {targetDoc !== null && (() => {
               const cost = getDestructiveCostPreview(activeTool);
               if (cost === null) return null;
               return (
@@ -3223,6 +3499,52 @@ export function App() {
                 confirmed={confirmedFileKey === activeConfirmKey}
                 onConfirmChange={(checked) => { setConfirmedFileKey(checked ? activeConfirmKey : null); }}
               />
+            )}
+
+            {(activeTool === 'merge' || activeTool === 'application-packet' || MULTI_DOC_TOOLS.has(activeTool)) && docs.length >= 2 && (
+              <div className="multi-file-order-strip" role="region" aria-label={isAr ? 'ترتيب الملفات قبل التنفيذ' : 'File sequence before running'}>
+                <span className="field-hint" style={{ margin: 0, fontWeight: 700 }}>{isAr ? 'ترتيب التنفيذ:' : 'Order:'}</span>
+                {docs.map((d, dIdx) => {
+                  const badge = sourceDocBadges[d.id];
+                  const swapDocs = (otherIdx: number): void => {
+                    setDocs((prev) => {
+                      const next = [...prev];
+                      const a = next[dIdx];
+                      const b = next[otherIdx];
+                      if (a === undefined || b === undefined) return prev;
+                      next[dIdx] = b;
+                      next[otherIdx] = a;
+                      if (activeTool === 'merge') {
+                        const reorderedPages: PageReference[] = [];
+                        for (const item of next) {
+                          reorderedPages.push(...pagesHistory.value.filter((p) => p.documentId === item.id));
+                        }
+                        if (reorderedPages.length === pagesHistory.value.length) {
+                          pagesHistory.set(reorderedPages);
+                        }
+                      }
+                      return next;
+                    });
+                  };
+                  return (
+                    <span key={`ord-${d.id}`} className="order-strip-pill">
+                      {dIdx > 0 && (
+                        <button type="button" className="icon-btn" aria-label={isAr ? 'تقديم الملف' : 'Move file earlier'} onClick={() => { swapDocs(dIdx - 1); }}>
+                          {isAr ? '→' : '←'}
+                        </button>
+                      )}
+                      <span className="source-doc-tab" style={{ background: badge?.colorHex ?? '#0369a1' }}>{badge?.letter ?? String(dIdx + 1)}</span>
+                      <span>({String(d.report.pageCount)}p)</span>
+                      {dIdx < docs.length - 1 && (
+                        <button type="button" className="icon-btn" aria-label={isAr ? 'تأخير الملف' : 'Move file later'} onClick={() => { swapDocs(dIdx + 1); }}>
+                          {isAr ? '←' : '→'}
+                        </button>
+                      )}
+                      {dIdx < docs.length - 1 && <span aria-hidden="true" style={{ opacity: 0.55 }}>→</span>}
+                    </span>
+                  );
+                })}
+              </div>
             )}
 
             {activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
@@ -3287,8 +3609,8 @@ export function App() {
                 const phaseInfo = mapWorkerStageToPhase(progressStageKey, progress);
                 return (
                   <div>
-                    <div className="progress-bar-track" role="progressbar" aria-label={isAr ? 'تقدم المعالجة المحلية' : 'Local processing progress'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-                      <div className="progress-bar-fill" style={{ inlineSize: `${String(progress)}%` }} />
+                    <div className={stopProgressMotion ? 'progress-bar-track progress-bar-track--static' : 'progress-bar-track'} role="progressbar" aria-label={isAr ? 'تقدم المعالجة المحلية' : 'Local processing progress'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+                      <div className="progress-bar-fill" style={{ inlineSize: `${String(progress)}%`, transition: stopProgressMotion ? 'none' : undefined }} />
                     </div>
                     <p className="field-hint">
                       <strong>{isAr ? phaseInfo.labelAr : phaseInfo.labelEn}</strong> · {progress}%
@@ -3374,7 +3696,13 @@ export function App() {
                 if (lastComparedDocId === null) return;
                 void loadDocumentBuffer(lastComparedDocId).then((beforeBuf) => { setBeforeAfterBuffers({ before: beforeBuf, after: afterBuf }); });
               }}
-              onOpenQuickViewer={(fileName, buf) => { setViewerTarget({ fileName, buffer: buf }); }}
+              onOpenQuickViewer={(fileName, buf, initialPage) => { setViewerTarget({ fileName, buffer: buf, ...(initialPage !== undefined ? { initialPage } : {}) }); }}
+              onJumpToFixTool={(targetTool) => {
+                if (targetTool === 'split-by-size') {
+                  updateEveryday('splitMaxSizeMb', campus.targetSizeMb);
+                }
+                selectTool(targetTool);
+              }}
               onContinueWithArtifact={(fileName, buf, mode) => { void handleContinueWithArtifact(fileName, buf, mode); }}
               onArtifactDownloaded={() => { setHasUndownloadedOutput(false); }}
               onRepeatOnAnotherFile={() => { void handleRepeatOnAnotherFile(); }}
@@ -3466,7 +3794,7 @@ export function App() {
 
       <CommandPalette open={paletteOpen} items={commandItems} onSelectToolById={selectTool} onClose={() => { setPaletteOpen(false); }} />
       <LightboxModal page={zoomPageObj} pageNumber={(zoomIndex ?? 0) + 1} renderHighRes={renderHighRes} onClose={() => { setZoomIndex(null); }} />
-      <QuickViewerModal fileName={viewerTarget?.fileName ?? ''} buffer={viewerTarget?.buffer ?? null} onClose={() => { setViewerTarget(null); }} />
+      <QuickViewerModal fileName={viewerTarget?.fileName ?? ''} buffer={viewerTarget?.buffer ?? null} {...(viewerTarget?.initialPage !== undefined ? { initialPage: viewerTarget.initialPage } : {})} onClose={() => { setViewerTarget(null); }} />
       {beforeAfterBuffers !== null && (
         <BeforeAfterSlider beforeBuffer={beforeAfterBuffers.before} afterBuffer={beforeAfterBuffers.after} onClose={() => { setBeforeAfterBuffers(null); }} />
       )}

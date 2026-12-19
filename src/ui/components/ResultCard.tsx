@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { OperationResult, OutputArtifact } from '@core/types';
+import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { recordLocalFeedback } from '@core/utils/feedbackStore';
 import { sanitizeFileName } from '@core/utils/securityUtils';
 import { buildQualityIssueMap } from '@core/utils/stage6VisualUtils';
+import { compareReopenedExportCopy, tagNumericProvenance, type ExportVerificationResult } from '@core/utils/roadmapStage6Utils';
+import {
+  buildPrintableTaskReceipt,
+  buildProofStripPanels,
+  classifyExportVariantRole,
+} from '@core/utils/roadmapStage7Utils';
+import { getPreflightFixBridge } from '@core/utils/top10UpgradesUtils';
 import { getPostSaveLocationHint } from '@core/utils/uxStage5Utils';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
@@ -53,14 +61,15 @@ export interface ResultCardProps {
   readonly result: OperationResult;
   readonly canCompareBeforeAfter: boolean;
   readonly onOpenBeforeAfter: (afterBuffer: ArrayBuffer) => void;
-  readonly onOpenQuickViewer: (fileName: string, buffer: ArrayBuffer) => void;
+  readonly onOpenQuickViewer: (fileName: string, buffer: ArrayBuffer, initialPage?: number) => void;
+  readonly onJumpToFixTool?: (tool: ActiveWorkspaceTool) => void;
   readonly onContinueWithArtifact: (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both') => void;
   readonly onArtifactDownloaded?: (fileName: string) => void;
   readonly onRepeatOnAnotherFile?: () => void;
   readonly onStartOver: () => void;
 }
 
-export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver }: ResultCardProps) {
+export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onJumpToFixTool, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver }: ResultCardProps) {
   const [downloadedItem, setDownloadedItem] = useState<{ readonly index: number; readonly fileName: string } | null>(null);
   const [feedbackGiven, setFeedbackGiven] = useState<'yes' | 'no' | null>(null);
   const { locale, dict } = useI18n();
@@ -69,10 +78,15 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
   const [customNames, setCustomNames] = useState<Readonly<Record<number, string>>>({});
   const [testOpenPw, setTestOpenPw] = useState('');
   const [testOpenStatus, setTestOpenStatus] = useState<'idle' | 'ok' | 'fail'>('idle');
+  const [reopenVerify, setReopenVerify] = useState<ExportVerificationResult | null>(null);
+  const [receiptIncludeNames, setReceiptIncludeNames] = useState(false);
 
   useEffect(() => {
     setDownloadedItem(null);
     setFeedbackGiven(null);
+    setReopenVerify(null);
+    setTestOpenPw('');
+    setTestOpenStatus('idle');
     const init: Record<number, string> = {};
     result.artifacts.forEach((a, idx) => { init[idx] = a.fileName; });
     setCustomNames(init);
@@ -131,11 +145,18 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
       {report !== undefined && (
         <div className="compression-summary">
           {report.targetMet === false && report.targetBytes !== undefined && (
-            <p className="alert-body text-warn">
-              ⚠ {isAr
-                ? `لم يتمكن الضغط من الوصول للحد المطلوب (${formatBytes(report.targetBytes)}): يتجاوز الناتج الحد بـ ${String(Math.max(0, report.compressedBytes - report.targetBytes))} بايت؛ تم حفظ أصغر نسخة ممكنة.`
-                : `Could not reach your ${formatBytes(report.targetBytes)} limit (${String(Math.max(0, report.compressedBytes - report.targetBytes))} bytes over cap); saved the smallest achievable copy.`}
-            </p>
+            <div className="alert-banner alert-banner--warn" role="status" style={{ marginBlockEnd: '0.5rem' }}>
+              <span>
+                ⚠ {isAr
+                  ? `لم يتمكن الضغط من الوصول للحد المطلوب (${formatBytes(report.targetBytes)}): يتجاوز الناتج الحد بـ ${String(Math.max(0, report.compressedBytes - report.targetBytes))} بايت؛ تم حفظ أصغر نسخة ممكنة.`
+                  : `Could not reach your ${formatBytes(report.targetBytes)} limit (${String(Math.max(0, report.compressedBytes - report.targetBytes))} bytes over cap); saved the smallest achievable copy.`}
+              </span>
+              {onJumpToFixTool !== undefined && (
+                <button type="button" className="btn btn--sm btn--primary" onClick={() => { onJumpToFixTool('split-by-size'); }}>
+                  ✂ {isAr ? 'تقسيم تلقائي لأجزاء تحت الحد' : 'Auto-split into parts under cap'}
+                </button>
+              )}
+            </div>
           )}
           {report.keptOriginal ? (
             <>
@@ -274,7 +295,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                     className={`quality-map-dot quality-map-dot--${mk.severity}`}
                     title={mk.summary}
                     onClick={() => {
-                      if (firstPdf !== undefined) onOpenQuickViewer(firstPdf.fileName, firstPdf.buffer);
+                      if (firstPdf !== undefined) onOpenQuickViewer(firstPdf.fileName, firstPdf.buffer, mk.pageNumber1);
                     }}
                   >
                     {String(mk.pageNumber1)}
@@ -284,11 +305,23 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             );
           })()}
           <ul className="doc-list">
-            {preflight.issues.map((issue) => (
-              <li key={issue.code} className="doc-item">
-                <span>{issue.severity === 'pass' ? '✅' : issue.severity === 'warn' ? '⚠️' : '❌'} {issue.message}</span>
-              </li>
-            ))}
+            {preflight.issues.map((issue) => {
+              const bridge = issue.severity !== 'pass' ? getPreflightFixBridge(issue.code) : null;
+              return (
+                <li key={issue.code} className="doc-item">
+                  <span>{issue.severity === 'pass' ? '✅' : issue.severity === 'warn' ? '⚠️' : '❌'} {issue.message}</span>
+                  {bridge !== null && onJumpToFixTool !== undefined && (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => { onJumpToFixTool(bridge.targetTool); }}
+                    >
+                      🔧 {isAr ? bridge.labelAr : bridge.labelEn}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -319,7 +352,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                   style={{ borderColor: tone }}
                   onClick={() => {
                     if (diffArtifact !== undefined && diffArtifact.mimeType === 'application/pdf') {
-                      onOpenQuickViewer(diffArtifact.fileName, diffArtifact.buffer);
+                      onOpenQuickViewer(diffArtifact.fileName, diffArtifact.buffer, p.pageNumber);
                     }
                   }}
                 >
@@ -345,10 +378,22 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         </div>
       )}
 
+      {diff !== undefined && (
+        <div className="proof-strip-grid" role="region" aria-label={isAr ? 'شريط البروفة المتطابق القياس' : 'Identical-scale proof strip'}>
+          {buildProofStripPanels(210, 297, 1).map((panel) => (
+            <div key={panel.role} className="proof-strip-cell">
+              <strong>{isAr ? panel.labelAr : panel.labelEn}</strong>
+              <span className="tabular-num">{String(panel.widthMm)} × {String(panel.heightMm)} mm · {String(Math.round(panel.scaleRatio * 100))}%</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {result.artifacts.map((artifact, idx) => {
         const safeFinalName = sanitizeFileName(customNames[idx] ?? artifact.fileName, extensionForMime(artifact.mimeType));
         const isPdf = artifact.mimeType === 'application/pdf';
         const badges = getSendReadyBadges(artifact.byteLength, isAr);
+        const variant = classifyExportVariantRole(safeFinalName, artifact.mimeType);
 
         return (
           <div key={`${artifact.fileName}-${String(idx)}`} className="artifact-row">
@@ -357,7 +402,10 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                 <span className="result-hero-thumb" aria-hidden="true">{isPdf ? '📄' : '📦'}</span>
                 <div style={{ minInlineSize: 0 }}>
                   <strong className="result-hero-name" title={safeFinalName}><bdi>{safeFinalName}</bdi></strong>
-                  <div className="field-hint" style={{ margin: 0 }}>{formatBytes(artifact.byteLength)} · {artifact.mimeType.split('/')[1]?.toUpperCase() ?? 'FILE'}</div>
+                  <div className="field-hint tabular-num" style={{ margin: 0 }}>
+                    <span className="badge-pill">{isAr ? variant.roleLabelAr : variant.roleLabelEn}</span>{' '}
+                    {formatBytes(artifact.byteLength)} · {artifact.mimeType.split('/')[1]?.toUpperCase() ?? 'FILE'}
+                  </div>
                 </div>
               </div>
               <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedItem({ index: idx, fileName: safeFinalName }); onArtifactDownloaded?.(safeFinalName); }}>
@@ -430,11 +478,19 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
               </div>
             </details>
 
-            <div className="job-receipt-bar" aria-label={isAr ? 'إيصال المعالجة المحلية' : 'Local job receipt'}>
-              <span>🔒 {isAr ? 'نُفّذ محلياً 100% على جهازك' : 'Processed 100% on your device'}</span>
-              <span>📄 <bdi>{safeFinalName}</bdi></span>
-              <span>⏱ {String(result.durationMs)} ms</span>
-            </div>
+            {(() => {
+              const sizeMetric = tagNumericProvenance('Measured', formatBytes(artifact.byteLength), 'Exact saved byte length from output ArrayBuffer', 'حجم البايت الفعلي المقاس من ملف النتيجة');
+              return (
+                <div className="job-receipt-bar" aria-label={isAr ? 'إيصال المعالجة المحلية' : 'Local job receipt'}>
+                  <span>🔒 {isAr ? 'نُفّذ محلياً 100% على جهازك' : 'Processed 100% on your device'}</span>
+                  <span>📄 <bdi>{safeFinalName}</bdi></span>
+                  <span title={isAr ? sizeMetric.sourceDetailAr : sizeMetric.sourceDetailEn}>
+                    <span className="badge-pill">{isAr ? sizeMetric.labelAr : sizeMetric.labelEn}</span> {sizeMetric.valueText}
+                  </span>
+                  <span>⏱ {String(result.durationMs)} ms</span>
+                </div>
+              );
+            })()}
           </div>
         );
       })}
@@ -470,14 +526,92 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
               downloadedItem.fileName,
               typeof navigator !== 'undefined' ? navigator.userAgent : '',
             );
+            const expectedArt = result.artifacts[downloadedItem.index];
             return (
-              <small className="field-hint" style={{ margin: '0.25rem 0 0' }}>
-                {isAr ? locHint.hintAr : locHint.hintEn}
-              </small>
+              <div style={{ marginBlockStart: '0.35rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                <small className="field-hint" style={{ margin: 0 }}>
+                  📁 {isAr ? locHint.hintAr : locHint.hintEn} — {isAr ? 'ملاحظة: إغلاق هذه الصفحة سيحذف النسخة المؤقتة من الذاكرة.' : 'Note: closing this tab discards the in-memory copy until saved.'}
+                </small>
+                {expectedArt !== undefined && expectedArt.mimeType === 'application/pdf' && (
+                  <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                    <label className="btn btn--sm">
+                      <span>🔍 {isAr ? 'إعادة فتح النسخة المحفوظة للتحقق قبل حذف الأصل' : 'Reopen Saved Copy to Verify Before Deleting Originals'}</span>
+                      <input
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f !== undefined) {
+                            void f.arrayBuffer().then(async (buf) => {
+                              const { PDFDocument } = await import('pdf-lib');
+                              const [expDoc, actDoc] = await Promise.all([
+                                PDFDocument.load(new Uint8Array(expectedArt.buffer), { updateMetadata: false, ignoreEncryption: true }),
+                                PDFDocument.load(new Uint8Array(buf), { updateMetadata: false, ignoreEncryption: true }),
+                              ]);
+                              setReopenVerify(
+                                compareReopenedExportCopy(
+                                  expectedArt.byteLength,
+                                  buf.byteLength,
+                                  expDoc.getPageCount(),
+                                  actDoc.getPageCount(),
+                                ),
+                              );
+                            }).catch(() => { setReopenVerify(null); });
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
+                {reopenVerify !== null && (
+                  <small className={reopenVerify.verifiedSafeToCleanOriginals ? 'text-safe' : 'text-warn'} role="status">
+                    {reopenVerify.verifiedSafeToCleanOriginals ? '✓ ' : '⚠ '}{isAr ? reopenVerify.summaryAr : reopenVerify.summaryEn}
+                  </small>
+                )}
+              </div>
             );
           })()}
         </div>
       )}
+
+      <details className="result-more-menu" style={{ marginBlockStart: '0.65rem' }}>
+        <summary>🧾 {isAr ? 'إيصال المهمة القابل للطباعة (يُخفي أسماء الملفات الخاصة افتراضياً)' : 'Printable Task Receipt (Omits Private Filenames by Default)'}</summary>
+        <div className="tool-panel" style={{ marginBlockStart: '0.45rem' }}>
+          <label className="checkbox-label" style={{ margin: 0 }}>
+            <input type="checkbox" checked={receiptIncludeNames} onChange={(e) => { setReceiptIncludeNames(e.target.checked); }} />
+            <span>{isAr ? 'تضمين أسماء الملفات الخاصة في الإيصال (اختياري)' : 'Opt-in: include private filenames in receipt'}</span>
+          </label>
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={() => {
+              const outstanding = preflight !== undefined
+                ? preflight.issues.filter((iss) => iss.severity !== 'pass').map((iss) => iss.message)
+                : [];
+              const receiptMd = buildPrintableTaskReceipt({
+                toolName: result.tool,
+                inputFileCount: 1,
+                outputCount: result.artifacts.length,
+                durationMs: result.durationMs,
+                outstandingChecks: outstanding,
+                includePrivateFilenames: receiptIncludeNames,
+                privateFileNames: result.artifacts.map((a) => a.fileName),
+              });
+              const blob = new Blob([`\uFEFF${receiptMd}`], { type: 'text/markdown;charset=utf-8' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `task-receipt-${result.tool}.md`;
+              a.click();
+              window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+            }}
+          >
+            ⬇ {isAr ? 'تنزيل إيصال المهمة القابل للطباعة (.md)' : 'Download Printable Task Receipt (.md)'}
+          </button>
+        </div>
+      </details>
 
       {downloadedItem !== null && (
         <div className="feedback-row" aria-label={isAr ? 'تقييم النتيجة محلياً' : 'Local result feedback'}>

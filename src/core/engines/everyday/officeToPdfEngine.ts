@@ -124,7 +124,34 @@ export function validateOfficeZipLimits(
   return { entryCount: scanned, totalUncompressedBytes: totalUncompressed };
 }
 
-function fontCanEncodeChar(font: PDFFont, ch: string): boolean {
+interface FontkitFontLike {
+  readonly hasGlyphForCodePoint?: (cp: number) => boolean;
+  readonly glyphForCodePoint?: (cp: number) => { readonly id?: number } | undefined;
+}
+
+interface PdfFontWithEmbedder {
+  readonly embedder?: { readonly font?: FontkitFontLike };
+}
+
+/**
+ * Checks real glyph coverage (rejecting .notdef glyph ID 0) in addition to encodeText,
+ * so Arabic-only fonts like Noto Sans Arabic Regular fall back cleanly to Helvetica for Latin.
+ */
+export function fontCanEncodeChar(font: PDFFont, ch: string): boolean {
+  const cp = ch.codePointAt(0);
+  if (cp === undefined) return false;
+  const fkFont = (font as unknown as PdfFontWithEmbedder).embedder?.font;
+  if (fkFont !== undefined) {
+    if (typeof fkFont.hasGlyphForCodePoint === 'function' && !fkFont.hasGlyphForCodePoint(cp)) {
+      return false;
+    }
+    if (typeof fkFont.glyphForCodePoint === 'function') {
+      const glyph = fkFont.glyphForCodePoint(cp);
+      if (glyph !== undefined && glyph.id === 0) {
+        return false;
+      }
+    }
+  }
   try {
     font.encodeText(ch);
     return true;

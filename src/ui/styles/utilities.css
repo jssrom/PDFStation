@@ -1314,4 +1314,241 @@
       transition: none !important;
     }
   }
+
+  /* === Top 10 UX Upgrades CSS (Suggestions #1, #8, #9 — Zero Brand Token Changes) === */
+  .subtool-breadcrumb-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    margin-block-end: 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.84rem;
+  }
+
+  .compact-upload-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-block-size: 44px;
+    padding: 6px 12px;
+    border-radius: var(--radius-md);
+    border: 1px dashed var(--border-strong);
+    background: var(--surface-elevated);
+  }
+
+  .multi-file-order-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.82rem;
+  }
+
+  .order-strip-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--surface-card);
+    border: 1px solid var(--border-subtle);
+  }
+
+  /* === Stage 6 Roadmap UI/UX & Ease-of-Use CSS (#32, #36, #40, #45, #46, #53) === */
+  .virtual-grid-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .selection-anchor-bar {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 6;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .presentation-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 6px;
+    background: var(--surface-elevated);
+    color: var(--text-secondary);
+    font-weight: 700;
+    font-size: 0.9rem;
+    border: 1px dashed var(--border-strong);
+  }
+
+  .reading-ruler-band {
+    position: absolute;
+    inset-inline: 0;
+    block-size: 34px;
+    transform: translateY(-50%);
+    background: rgba(255, 100, 28, 0.16);
+    border-block: 2px solid rgba(255, 100, 28, 0.72);
+    pointer-events: none;
+  }
+
+  .phone-recipient-frame {
+    padding: 12px 10px;
+    border-radius: 24px;
+    border: 4px solid var(--border-strong);
+    background: #10132b;
+    box-shadow: 0 12px 28px rgba(16, 19, 43, 0.28);
+  }
+
+  .progress-bar-track--static,
+  .progress-bar-track--static .progress-bar-fill {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  /* === Stage 7 Visual Design, Organization & Foldable CSS (#63, #65–#79) === */
+  :root {
+    --space-inner: 8px;
+    --space-group: 16px;
+    --space-task: 28px;
+  }
+
+  /* #69 Unified 3-tier panel spacing & #77 Stable tabular numbers */
+  .tabular-num,
+  .doc-meta-col,
+  .batch-summary-chip,
+  .meta-chip {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* #72 Optical Arabic baseline centering beside numeric chips */
+  [dir="rtl"] .field > span,
+  [dir="rtl"] .doc-item,
+  [dir="rtl"] .chip-pill {
+    line-height: 1.65;
+    letter-spacing: 0;
+  }
+
+  /* #70 Paired spread center seam & outer page shadows */
+  .spread-preview-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    box-shadow: 0 8px 24px rgba(16, 19, 43, 0.14);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .spread-preview-pair > :first-child {
+    border-inline-end: 1px solid rgba(16, 19, 43, 0.16);
+  }
+
+  /* #71 Calibrated dark mode: pure #ffffff page paper against neutral dark mat */
+  [data-theme="dark"] .lightbox-body,
+  [data-theme="dark"] .thumb-canvas-wrap {
+    background: #191f47;
+  }
+
+  [data-theme="dark"] .lightbox-canvas {
+    background: #ffffff;
+  }
+
+  /* #73 Slim revision change bar beside edited thumbnails */
+  .thumb-revision-bar {
+    position: absolute;
+    inset-block: 6px;
+    inset-inline-start: 0;
+    inline-size: 4px;
+    border-radius: 2px;
+    background: #ff641c;
+    z-index: 4;
+  }
+
+  .revision-legend-dot {
+    display: inline-block;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 999px;
+    background: #ff641c;
+    margin-inline-end: 4px;
+  }
+
+  /* #74 Identical-scale proof strip */
+  .proof-strip-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-inner);
+    margin-block-end: var(--space-group);
+  }
+
+  .proof-strip-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.8rem;
+  }
+
+  /* #75 Intentional blank (dashed) vs real page with no text (solid white) */
+  .sheet-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+
+  .sheet-badge--intentional-blank {
+    border: 1.5px dashed var(--border-strong);
+    background: transparent;
+    color: var(--text-secondary);
+  }
+
+  .sheet-badge--no-text {
+    border: 1.5px solid var(--border-strong);
+    background: #ffffff;
+    color: #191b39;
+  }
+
+  /* #76 Hatched overlay pattern for overlapping warning layers */
+  .warning-overlap-hatch {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      rgba(255, 100, 28, 0.14),
+      rgba(255, 100, 28, 0.14) 6px,
+      transparent 6px,
+      transparent 12px
+    );
+  }
+
+  /* #63 Foldable dual-pane posture: keep hinge clear of interactive actions */
+  @media (horizontal-viewport-segments: 2) {
+    .workspace-layout {
+      display: grid;
+      grid-template-columns: env(viewport-segment-width 0 0) env(viewport-segment-width 1 0);
+      column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+    }
+  }
 }

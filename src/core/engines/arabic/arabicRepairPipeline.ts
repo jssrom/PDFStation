@@ -92,9 +92,17 @@ const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨
  */
 export function stripInvisibleControlChars(text: string): string {
   return text
+    .replace(/\u3000/g, ' ')
     .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '');
+}
+
+export function repairReversedArabicYears(text: string): string {
+  return text.replace(/(?<![٠-٩0-9])([٠-٩])([٠-٣])(٠٢|٩١)(?![٠-٩0-9])/g, (_, d1: string, d2: string, revCent: string) => {
+    const cent = revCent === '٠٢' ? '٢٠' : '١٩';
+    return `${cent}${d2}${d1}`;
+  });
 }
 
 /**
@@ -320,7 +328,7 @@ export function runArabicRepairPipeline(
     // Count & normalize Unicode Presentation Forms (U+FB50-U+FEFF) -> standard Arabic
     const pfMatches = working.match(PRESENTATION_FORM_REGEX);
     if (pfMatches !== null) presentationFormsNormalized += pfMatches.length;
-    working = working.normalize('NFKC');
+    working = repairReversedArabicYears(working.normalize('NFKC'));
 
     // Stage 5: Typographic cleanup
     if (options.stripTatweel) {

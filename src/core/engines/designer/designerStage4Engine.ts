@@ -1,3 +1,4 @@
+import fontkit from '@pdf-lib/fontkit';
 import {
   PDFArray,
   PDFDict,
@@ -15,8 +16,10 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { OutputArtifact } from '../../types';
 import {
+  auditArabicFontGlyphSafety,
   computeBookBindingGutterShifts,
   computeBookletFoldPlan,
+  type ArabicGlyphSafetyReport,
 } from '../../utils/designerStage4Utils';
 import { sanitizeFileName } from '../../utils/securityUtils';
 
@@ -416,4 +419,24 @@ export async function executeProductionLayerSplit(
       buffer: toIndependentBuffer(pressBytes),
     },
   };
+}
+
+/**
+ * Embeds a candidate TTF/OTF font in a temporary PDFDocument via fontkit and runs
+ * the Arabic substitution glyph safety audit (Lam-Alef, tashkeel, digits, Latin).
+ */
+export async function auditCandidateFontBufferForArabicSafety(
+  fontBuffer: ArrayBuffer,
+): Promise<ArabicGlyphSafetyReport> {
+  const tmpDoc = await PDFDocument.create();
+  tmpDoc.registerFontkit(fontkit);
+  const embedded = await tmpDoc.embedFont(new Uint8Array(fontBuffer), { subset: false });
+  return auditArabicFontGlyphSafety((ch) => {
+    try {
+      embedded.encodeText(ch);
+      return true;
+    } catch {
+      return false;
+    }
+  });
 }

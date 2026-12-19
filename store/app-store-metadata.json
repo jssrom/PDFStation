@@ -1,5 +1,6 @@
 {
-  "version": "5.2.0",
+  "version": "5.4.0",
+  "designIdentity": "Clip + Draft",
   "bundleId": "org.pdfstation.app",
   "primaryCategory": "Productivity",
   "secondaryCategory": "Education",
@@ -7,14 +8,44 @@
   "privacyAudit": {
     "documentProcessingNetworkRequests": 0,
     "ocrModelDownloadSeparateFromDocs": true,
-    "ocrDownloadOrigin": "https://cdn.jsdelivr.net",
+    "ocrDownloadPaths": [
+      "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/",
+      "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/",
+      "https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0/"
+    ],
     "ocrOptInRequired": true,
+    "privacyManifestIncluded": "src-tauri/PrivacyInfo.xcprivacy",
     "dataSafetyReconciliationDate": "2026-12-19"
+  },
+  "appleAccessibilityListing": {
+    "voiceOverVerifiedTasks": [
+      "Merge two Arabic PDFs from Apple Files",
+      "Split by page range with Arabic numerals",
+      "Rotate selected pages and Save a Copy",
+      "Review privacy status and clear session"
+    ],
+    "dynamicTypeTestedUpTo200Percent": true,
+    "voiceControlLabelsVerified": true,
+    "retestRequiredBeforeEverySubmission": true
+  },
+  "googlePlayReadiness": {
+    "targetSdkVersion": 36,
+    "elf16KbPageAlignmentRequired": true,
+    "acceptsAndroidShareBatches": true,
+    "processDeathRecoveryDedup": true,
+    "foldablePostureAware": true,
+    "signedOfflineOcrTwoStageTest": [
+      "1. Install signed build with zero OCR pack -> confirm core PDF tools pass offline",
+      "2. Opt-in download Arabic OCR pack once -> switch airplane mode -> confirm offline OCR passes"
+    ]
   },
   "screenshots": {
     "iphone69": {
       "resolution": "1320x2868",
-      "locales": ["ar-SA", "en-US"],
+      "locales": [
+        "ar-SA",
+        "en-US"
+      ],
       "firstSlideMessageEn": "Zero Uploads. Every PDF stays on your iPhone.",
       "firstSlideMessageAr": "دون رفع أي ملف. كل ملفاتك تبقى داخل جهازك 100%.",
       "arabicThreeStepStory": [
@@ -25,11 +56,11 @@
     },
     "ipad13": {
       "resolution": "2064x2752",
-      "focus": "Teacher Apple Pencil marking, Split View with class roster, and Drag & Drop"
+      "focus": "Dual-window iPad workspace with drag-and-drop pages, isolated window undo, and Apple Pencil marking"
     },
-    "androidTabletAndChromebook": {
+    "androidTabletAndFoldable": {
       "resolution": "1920x1200",
-      "focus": "Desktop-grade sidebar, SAF offline document picker, Multi-doc Course Pack & Prepress Studio",
+      "focus": "Unfolded dual-pane preview beside controls avoiding hinge, SAF shared batches, and one-time OCR setup",
       "lowRamAppSwitchTestRequired": true
     }
   },
@@ -38,13 +69,13 @@
       "name": "محطة PDF — PDF Station",
       "subtitle": "دمج، ضغط، تعديل، توقيع وOCR محلي",
       "keywords": "دمج PDF,ضغط PDF,توقيع PDF,تحويل وورد,مسح ضوئي,عربي,اختبارات,فهرس,مطبعة,دون نت",
-      "shortDescription": "محطة PDF الشاملة: أكثر من 130 أداة PDF تعمل 100% داخل جهازك دون رفع ملفاتك — للعمل اليومي والطلاب والمعلمين والمصممين."
+      "shortDescription": "محطة PDF الشاملة بهوية Clip + Draft: أكثر من 130 أداة PDF تعمل 100% داخل جهازك دون رفع ملفاتك — للعمل اليومي والطلاب والمعلمين والمصممين."
     },
     "en-US": {
       "name": "PDF Station — Offline PDF Tools",
       "subtitle": "Merge, Compress, Sign & Local OCR",
       "keywords": "pdf merge,compress pdf,sign pdf,offline pdf,arabic pdf,ocr,student thesis,teacher grading,prepress,cmyk",
-      "shortDescription": "All-in-one local-first PDF workspace with 130+ tools running 100% on your device with zero uploads — everyday, study, teaching, and print."
+      "shortDescription": "All-in-one local-first PDF workspace with Clip + Draft UI and 130+ tools running 100% on your device — everyday, study, teaching, and print."
     }
   }
 }

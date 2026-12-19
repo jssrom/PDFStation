@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from './preferencesStore';
 import type { PipelineStepKind, SavedPipeline } from '../types.campus';
 
 const PIPELINE_STORAGE_KEY = 'pdftoolbox.campus.pipelines.v1';
@@ -61,7 +62,7 @@ export function loadSavedPipelines(): readonly SavedPipeline[] {
 
 export function savePipelines(pipelines: readonly SavedPipeline[]): void {
   try {
-    window.localStorage.setItem(PIPELINE_STORAGE_KEY, JSON.stringify(pipelines.slice(0, 25)));
+    if (!isUniversityLabModeActive()) window.localStorage.setItem(PIPELINE_STORAGE_KEY, JSON.stringify(pipelines.slice(0, 25)));
   } catch {
     // Ignore storage quota / private mode restrictions
   }

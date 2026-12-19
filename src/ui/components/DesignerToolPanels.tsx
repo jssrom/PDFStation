@@ -20,8 +20,10 @@ import {
   computePlatformCropPlan,
   consolidateSpotInkAliases,
   DEFAULT_PRINT_SHOP_SPEC,
+  evaluatePrintShopSpec,
   exportClientReviewLogCsv,
   loadFontLicenseRegistry,
+  mergeFontsWithLicenseRegistry,
   parseIccProfileHeader,
   parsePrintShopSpecJson,
   setFontLicenseEntry,
@@ -30,11 +32,35 @@ import {
   type ClientReviewComment,
   type ClientReviewStatus,
   type FontLicenseRecord,
+  type ArabicGlyphSafetyReport,
   type FontLicenseStatus,
   type ParsedIccProfileHeader,
   type PrintShopSpecProfile,
+  type PrintShopSpecReport,
 } from '@core/utils/designerStage4Utils';
 import { getLocalIsoDate } from '@core/utils/securityUtils';
+import {
+  auditBarcodeGeometryAtScale,
+  auditBrailleOverlayIntersections,
+  blendHexOverPaperSwatch,
+  buildPhysicalSignOffRecord,
+  calculateBookJacketSpread,
+  compareAlternateLanguageProofs,
+  MEASURED_PAPER_SWATCHES,
+  measureFinishingClearances,
+  PAPER_TINT_APPROXIMATION_AR,
+  PAPER_TINT_APPROXIMATION_EN,
+  planWideDisplayTileSeams,
+  reconcileVariableDataMailingList,
+  TRANSPARENCY_BACKDROPS,
+  type BarcodeSymbologyKind,
+  type DielineAuditReport,
+  type MissingGlyphAuditReport,
+  type PressCorrectionPin,
+  type TransparencyBackdropKind,
+  type WhiteOverprintReport,
+} from '@core/utils/roadmapStage5Utils';
+import { BOOK_PAPER_STOCKS, calculateBookSpineWidthMm, type BookPaperStockId } from '@core/utils/top10UpgradesUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { GlossaryTerm } from './GlossaryTerm';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
@@ -150,6 +176,59 @@ export function DesignerToolPanels({
   const [ocgSplitMsg, setOcgSplitMsg] = useState<string | null>(null);
   const [vecAfterOffsetX, setVecAfterOffsetX] = useState(0);
   const [vecAfterOffsetY, setVecAfterOffsetY] = useState(0);
+  const [pressSpecReport, setPressSpecReport] = useState<PrintShopSpecReport | null>(null);
+  const [pressSpecError, setPressSpecError] = useState<string | null>(null);
+  const [pressSpecBusy, setPressSpecBusy] = useState(false);
+  const [mergedPdfFonts, setMergedPdfFonts] = useState<readonly { readonly name: string; readonly embedded: boolean; readonly rightsStatus: FontLicenseStatus; readonly licenseSource: string }[] | null>(null);
+  const [arabicGlyphReport, setArabicGlyphReport] = useState<ArabicGlyphSafetyReport | null>(null);
+  const [spineCalcPages, setSpineCalcPages] = useState(160);
+  const [spineCalcStock, setSpineCalcStock] = useState<BookPaperStockId>('uncoated-80');
+  // Stage 5 Roadmap (#17–#31 Designers & Prepress) local panel state
+  const [missingGlyphReport, setMissingGlyphReport] = useState<MissingGlyphAuditReport | null>(null);
+  const [whiteOverprintReport, setWhiteOverprintReport] = useState<WhiteOverprintReport | null>(null);
+  const [dielinePathName, setDielinePathName] = useState('Dieline');
+  const [dielineReport, setDielineReport] = useState<DielineAuditReport | null>(null);
+  const [finishToleranceMm, setFinishToleranceMm] = useState(3);
+  const [finishFoilXMm, setFinishFoilXMm] = useState(12);
+  const [finishEmbossXMm, setFinishEmbossXMm] = useState(55);
+  const [focusedClearancePt, setFocusedClearancePt] = useState<string | null>(null);
+  const [barcodeSymbology, setBarcodeSymbology] = useState<BarcodeSymbologyKind>('ean-13');
+  const [barcodeWidthMm, setBarcodeWidthMm] = useState(37.29);
+  const [barcodeModules, setBarcodeModules] = useState(95);
+  const [barcodeQuietMm, setBarcodeQuietMm] = useState(3.6);
+  const [transBackdrop, setTransBackdrop] = useState<TransparencyBackdropKind>('checkerboard');
+  const [tileTotalWidthMm, setTileTotalWidthMm] = useState(2400);
+  const [tilePanelWidthMm, setTilePanelWidthMm] = useState(850);
+  const [tileOverlapMm, setTileOverlapMm] = useState(30);
+  const [tileSeamShiftMm, setTileSeamShiftMm] = useState(0);
+  const [paperSwatchA, setPaperSwatchA] = useState('warm-cream-book');
+  const [paperSwatchB, setPaperSwatchB] = useState('bright-coated');
+  const [jacketSheetCount, setJacketSheetCount] = useState(120);
+  const [jacketCaliperMm, setJacketCaliperMm] = useState(0.11);
+  const [jacketHingeMm, setJacketHingeMm] = useState(8);
+  const [jacketFlapMm, setJacketFlapMm] = useState(85);
+  const [jacketExportMsg, setJacketExportMsg] = useState<string | null>(null);
+  const [repeatedArtSummary, setRepeatedArtSummary] = useState<string | null>(null);
+  const [vdpMailCsv, setVdpMailCsv] = useState('ID,Name\nM-001,Salim Al-Harthi\nM-002,Fatma Al-Lawati');
+  const [vdpSamplePagesText, setVdpSamplePagesText] = useState('M-001 Salim Al-Harthi\nM-002 Fatma Al-Lawati');
+  const [brailleRegionXMm, setBrailleRegionXMm] = useState(14);
+  const [brailleRegionYMm, setBrailleRegionYMm] = useState(14);
+  const [brailleFoldXMm, setBrailleFoldXMm] = useState(105);
+  const [altLangBaseLines, setAltLangBaseLines] = useState(2);
+  const [altLangTranslatedLines, setAltLangTranslatedLines] = useState(3);
+  const [altLangMaxLines, setAltLangMaxLines] = useState(2);
+  const [pressPins, setPressPins] = useState<readonly PressCorrectionPin[]>([
+    { pinNumber: 1, pageNumber1: 1, xRatio: 0.5, yRatio: 0.35, instruction: 'Reduce cyan by 5% on headline shadow' },
+  ]);
+  const [newPinPage, setNewPinPage] = useState(1);
+  const [newPinInstruction, setNewPinInstruction] = useState('');
+  const [pressPinMsg, setPressPinMsg] = useState<string | null>(null);
+  const [signOffPaperRef, setSignOffPaperRef] = useState('150 gsm Matte Art — Lot #44');
+  const [signOffDate, setSignOffDate] = useState(getLocalIsoDate());
+  const [signOffApprover, setSignOffApprover] = useState('');
+  const [signOffNotes, setSignOffNotes] = useState('');
+  const [signOffPhoto, setSignOffPhoto] = useState<{ readonly name: string; readonly bytes: Uint8Array } | null>(null);
+  const [signOffMsg, setSignOffMsg] = useState<string | null>(null);
 
   if (activeTool === 'bleed-crop-marks') {
     return (
@@ -191,6 +270,54 @@ export function DesignerToolPanels({
           <input type="checkbox" checked={designer.includeRegMarks} onChange={(e) => { onChange('includeRegMarks', e.target.checked); }} />
           <span>{isAr ? 'إضافة علامات التسجيل (Registration Targets) في منتصف الحواف' : 'Include edge registration targets alongside corner crop marks'}</span>
         </label>
+        <details className="result-more-menu">
+          <summary>{isAr ? '✨ قياس خلوص التشطيبات (الفويل والبارز والقص — القفز لأضيق نقطة)' : '✨ Measure Finishing Clearance (Foil, Emboss & Trim — Jump to Tightest Point)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'سماحية المطبعة (مم)' : 'Supplier tolerance (mm)'}</span><input type="number" min={0.5} max={15} step={0.5} className="text-input" value={finishToleranceMm} onChange={(e) => { setFinishToleranceMm(Math.max(0.5, Number(e.target.value) || 3)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع الفويل X (مم)' : 'Foil shape X (mm)'}</span><input type="number" min={0} max={200} className="text-input" value={finishFoilXMm} onChange={(e) => { setFinishFoilXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع البارز Emboss X (مم)' : 'Emboss shape X (mm)'}</span><input type="number" min={0} max={200} className="text-input" value={finishEmbossXMm} onChange={(e) => { setFinishEmbossXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+            </div>
+            {(() => {
+              const trimW = activePageGeometryMm?.widthMm ?? 210;
+              const trimH = activePageGeometryMm?.heightMm ?? 297;
+              const rep = measureFinishingClearances(
+                [
+                  { id: 'f1', label: 'Gold Foil Logo', kind: 'foil', xMm: finishFoilXMm, yMm: 18, widthMm: 40, heightMm: 22 },
+                  { id: 'e1', label: 'Blind Emboss Seal', kind: 'emboss', xMm: finishEmbossXMm, yMm: 18, widthMm: 34, heightMm: 22 },
+                ],
+                trimW,
+                trimH,
+                finishToleranceMm,
+              );
+              const tp = rep.tightestPair;
+              return (
+                <div className={rep.passed ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status">
+                  <span>
+                    {rep.passed ? '✓' : '⚠'}{' '}
+                    {tp !== null
+                      ? (isAr
+                          ? `أضيق فجوة: ${String(tp.gapMm)} مم بين (${tp.itemA} ↔ ${tp.itemB}) عند (${String(tp.tightestPointXMm)}، ${String(tp.tightestPointYMm)} مم)`
+                          : `Smallest gap: ${String(tp.gapMm)} mm (${tp.itemA} ↔ ${tp.itemB}) at (${String(tp.tightestPointXMm)}, ${String(tp.tightestPointYMm)} mm)`)
+                      : '—'}
+                  </span>
+                  {tp !== null && (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => {
+                        setFocusedClearancePt(`X=${String(tp.tightestPointXMm)} mm, Y=${String(tp.tightestPointYMm)} mm (${tp.itemA} ↔ ${tp.itemB}: ${String(tp.gapMm)} mm)`);
+                      }}
+                    >
+                      🎯 {isAr ? 'القفز لأضيق نقطة' : 'Jump to tightest point'}
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+            {focusedClearancePt !== null && <p className="field-hint" style={{ margin: 0 }}>📍 {focusedClearancePt}</p>}
+          </div>
+        </details>
       </div>
     );
   }
@@ -231,7 +358,12 @@ export function DesignerToolPanels({
                     const f = e.target.files?.[0];
                     if (f !== undefined) {
                       void f.text().then((txt) => {
-                        try { setPrintShopSpec(parsePrintShopSpecJson(txt)); } catch { /* ignore invalid json */ }
+                        try {
+                          setPrintShopSpec(parsePrintShopSpecJson(txt));
+                          setPressSpecError(null);
+                        } catch {
+                          setPressSpecError(isAr ? 'ملف JSON غير صالح — تأكد من بنية مواصفات المطبعة.' : 'Invalid Press Spec JSON — please check the file syntax and fields.');
+                        }
                       });
                     }
                     e.target.value = '';
@@ -239,7 +371,51 @@ export function DesignerToolPanels({
                 />
               </label>
               <span className="meta-chip">{printShopSpec.shopName} · Bleed ≥ {String(printShopSpec.minBleedMm)}mm · ≥ {String(printShopSpec.minImagePpi)} PPI · TAC ≤ {String(printShopSpec.maxTacPercent)}%</span>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={loadActivePdfBuffer === undefined || activeDocKey === null || pressSpecBusy}
+                onClick={() => {
+                  if (loadActivePdfBuffer === undefined) return;
+                  setPressSpecBusy(true);
+                  void loadActivePdfBuffer()
+                    .then(async (buf) => {
+                      if (buf === null) return;
+                      const { executeColorPreflight, executeFontInspector } = await import('@core/engines/designer/designerPrintEngine');
+                      const { asDocumentId } = await import('@core/types');
+                      const tmpId = asDocumentId('press-spec-eval');
+                      const [colorOut, fontOut] = await Promise.all([
+                        executeColorPreflight({ tool: 'color-preflight', documentId: tmpId, outputBaseName: 'spec' }, { [tmpId]: buf }, () => {}),
+                        executeFontInspector({ tool: 'font-inspector', documentId: tmpId, outputBaseName: 'spec' }, { [tmpId]: buf }, () => {}),
+                      ]);
+                      const unembeddedTotal = fontOut.fonts.filter((f) => !f.embedded).length;
+                      const measuredPages = colorOut.pages.map((entry) => ({
+                        pageNumber1: entry.pageNumber,
+                        bleedMm: designer.bleedMm,
+                        minImagePpi: designer.lowResMinPpi,
+                        maxTacPercent: designer.inkMaxTacPercent,
+                        hasRgb: entry.rgbImages > 0 || entry.hasRgbVectors,
+                        unembeddedFontCount: unembeddedTotal,
+                      }));
+                      setPressSpecReport(evaluatePrintShopSpec(printShopSpec, measuredPages));
+                    })
+                    .catch(() => { setPressSpecReport(null); })
+                    .finally(() => { setPressSpecBusy(false); });
+                }}
+              >
+                ✓ {pressSpecBusy ? (isAr ? 'جارٍ الفحص...' : 'Checking...') : (isAr ? 'فحص الملف وفق مواصفات المطبعة' : 'Evaluate Active PDF Against Spec')}
+              </button>
             </div>
+            {pressSpecError !== null && <div className="alert-banner alert-banner--danger" role="alert"><span>⚠ {pressSpecError}</span></div>}
+            {pressSpecReport !== null && (
+              <div className={pressSpecReport.accepted ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status">
+                <span>
+                  {pressSpecReport.accepted
+                    ? (isAr ? `✓ مقبول وفق مواصفات ${pressSpecReport.shopName}` : `✓ Accepted under ${pressSpecReport.shopName} spec`)
+                    : (isAr ? `⚠ ${String(pressSpecReport.violations.length)} مخالفة لمواصفات ${pressSpecReport.shopName}: ${pressSpecReport.violations.slice(0, 3).map((v) => v.messageAr).join(' | ')}` : `⚠ ${String(pressSpecReport.violations.length)} violation(s) under ${pressSpecReport.shopName}: ${pressSpecReport.violations.slice(0, 3).map((v) => v.messageEn).join(' | ')}`)}
+                </span>
+              </div>
+            )}
           </div>
         </details>
         <details className="result-more-menu">
@@ -289,18 +465,52 @@ export function DesignerToolPanels({
               </label>
               <label className="field"><span>{isAr ? 'المصدر / رقم الفاتورة' : 'License source / invoice'}</span><input type="text" className="text-input" value={licSource} onChange={(e) => { setLicSource(e.target.value); }} placeholder="Google Fonts / Foundry #402" /></label>
             </div>
-            <button
-              type="button"
-              className="btn btn--sm btn--primary"
-              disabled={licFontName.trim().length === 0}
-              onClick={() => {
-                setFontLicenseReg(setFontLicenseEntry(fontLicenseReg, licFontName, licStatus, licSource, getLocalIsoDate()));
-                setLicFontName('');
-                setLicSource('');
-              }}
-            >
-              💾 {isAr ? 'حفظ سجل رخصة الخط' : 'Save Font License Record'}
-            </button>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={licFontName.trim().length === 0}
+                onClick={() => {
+                  const nextReg = setFontLicenseEntry(fontLicenseReg, licFontName, licStatus, licSource, getLocalIsoDate());
+                  setFontLicenseReg(nextReg);
+                  if (mergedPdfFonts !== null) {
+                    setMergedPdfFonts(mergeFontsWithLicenseRegistry(mergedPdfFonts.map((f) => ({ name: f.name, embedded: f.embedded })), nextReg));
+                  }
+                  setLicFontName('');
+                  setLicSource('');
+                }}
+              >
+                💾 {isAr ? 'حفظ سجل رخصة الخط' : 'Save Font License Record'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={loadActivePdfBuffer === undefined || activeDocKey === null}
+                onClick={() => {
+                  if (loadActivePdfBuffer === undefined) return;
+                  void loadActivePdfBuffer().then(async (buf) => {
+                    if (buf === null) return;
+                    const { executeFontInspector } = await import('@core/engines/designer/designerPrintEngine');
+                    const { asDocumentId } = await import('@core/types');
+                    const tmpId = asDocumentId('font-lic-audit');
+                    const res = await executeFontInspector({ tool: 'font-inspector', documentId: tmpId, outputBaseName: 'fonts' }, { [tmpId]: buf }, () => {});
+                    setMergedPdfFonts(mergeFontsWithLicenseRegistry(res.fonts.map((f) => ({ name: f.cleanName, embedded: f.embedded })), fontLicenseReg));
+                  }).catch(() => { setMergedPdfFonts([]); });
+                }}
+              >
+                🔍 {isAr ? 'مطابقة خطوط الملف النشط مع السجل' : 'Cross-Check Active PDF Fonts'}
+              </button>
+            </div>
+            {mergedPdfFonts !== null && (
+              <ul className="doc-list">
+                {mergedPdfFonts.map((mf) => (
+                  <li key={`mf-${mf.name}`} className="doc-item">
+                    <span><strong>{mf.name}</strong> · {mf.embedded ? (isAr ? 'مضمّن' : 'Embedded') : (isAr ? 'غير مضمّن' : 'Unembedded')}</span>
+                    <span className={mf.rightsStatus === 'unknown' ? 'badge-pill send-badge--over' : 'badge-pill send-badge--ok'}>{mf.rightsStatus}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {regList.length > 0 && (
               <ul className="doc-list">
                 {regList.map((r) => (
@@ -310,6 +520,47 @@ export function DesignerToolPanels({
                   </li>
                 ))}
               </ul>
+            )}
+          </div>
+        </details>
+        <details className="result-more-menu">
+          <summary>{isAr ? '🔡 خريطة الحروف المفقودة (تمييز خريطة النص التالفة /ToUnicode عن الحرف غير المطبوع)' : '🔡 Map Missing Glyphs (Distinguish Bad /ToUnicode Text Map vs Missing Printed Glyph)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={loadActivePdfBuffer === undefined || activeDocKey === null}
+              onClick={() => {
+                if (loadActivePdfBuffer === undefined) return;
+                void loadActivePdfBuffer()
+                  .then(async (buf) => {
+                    if (buf === null) return;
+                    const { inspectPdfMissingGlyphs } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                    setMissingGlyphReport(await inspectPdfMissingGlyphs(buf));
+                  })
+                  .catch(() => { setMissingGlyphReport(null); });
+              }}
+            >
+              🔍 {isAr ? 'فحص خرائط الخطوط والحروف المفقودة' : 'Scan Fonts & Missing Glyph Map'}
+            </button>
+            {missingGlyphReport !== null && (
+              <>
+                <p className="field-hint" style={{ margin: 0 }}>
+                  {isAr
+                    ? `خطوط مفحوصة: ${String(missingGlyphReport.totalFontsChecked)} · خطر طباعة مفقودة: ${String(missingGlyphReport.missingPrintedGlyphCount)} · خريطة نص تالفة (/ToUnicode): ${String(missingGlyphReport.badTextMapCount)}`
+                    : `Fonts scanned: ${String(missingGlyphReport.totalFontsChecked)} · Missing printed glyph risk: ${String(missingGlyphReport.missingPrintedGlyphCount)} · Bad text map (/ToUnicode): ${String(missingGlyphReport.badTextMapCount)}`}
+                </p>
+                {missingGlyphReport.findings.length > 0 && (
+                  <ul className="doc-list">
+                    {missingGlyphReport.findings.slice(0, 12).map((f, fi) => (
+                      <li key={`mg-${String(fi)}`} className="doc-item">
+                        <span><span className="badge-pill">p.{String(f.pageNumber1)}</span> <strong>{f.fontName}</strong> — {isAr ? f.detailAr : f.detailEn}</span>
+                        <span className={f.kind === 'missing-printed-glyph' ? 'badge-pill send-badge--over' : 'badge-pill'}>{f.kind}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
             )}
           </div>
         </details>
@@ -339,6 +590,39 @@ export function DesignerToolPanels({
         <p className="field-hint" style={{ alignSelf: 'end', margin: 0 }}>
           {isAr ? 'يفحص الحواف الأربع فعلياً لتمييز التجاوز المرسوم عن الهوامش البيضاء الفارغة.' : 'Samples actual pixels on all 4 outer edges to catch white/empty bleed borders.'}
         </p>
+        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+          <summary>{isAr ? '✂ تدقيق مسارات القص Dieline (الإغلاق والاستمرارية والتكرار ونقاط الفتح)' : '✂ Audit Dieline Cutting Paths (Closed, Continuous, Duplicate Segments & Open Endpoints)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <input type="text" className="text-input" style={{ maxInlineSize: '200px' }} value={dielinePathName} onChange={(e) => { setDielinePathName(e.target.value); }} placeholder="Dieline / CutContour" />
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={loadActivePdfBuffer === undefined || activeDocKey === null}
+                onClick={() => {
+                  if (loadActivePdfBuffer === undefined) return;
+                  void loadActivePdfBuffer()
+                    .then(async (buf) => {
+                      if (buf === null) return;
+                      const { auditNamedDielineInPdf } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                      setDielineReport(await auditNamedDielineInPdf(buf, dielinePathName));
+                    })
+                    .catch(() => { setDielineReport(null); });
+                }}
+              >
+                🔍 {isAr ? 'فحص مسار القص في الملف' : 'Audit Dieline Path'}
+              </button>
+            </div>
+            {dielineReport !== null && (
+              <div className={dielineReport.passed ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status">
+                <span>
+                  {dielineReport.passed ? '✓' : '⚠'}{' '}
+                  {dielineReport.pathName}: {String(dielineReport.segmentCount)} segs · Closed: {dielineReport.isClosed ? 'Yes' : 'No'} · Continuous: {dielineReport.isContinuous ? 'Yes' : 'No'} · Duplicates: {String(dielineReport.duplicateSegmentCount)} · Open endpoints: {dielineReport.openEndpoints.map((ep) => `(${String(ep.xMm)}, ${String(ep.yMm)}mm)`).join(', ') || '0'}
+                </span>
+              </div>
+            )}
+          </div>
+        </details>
       </div>
     );
   }
@@ -370,6 +654,36 @@ export function DesignerToolPanels({
             ? 'يعرض ألواح C/M/Y/K كمعاينة تقريبية ويُظهر الصفحات التي تحتوي على أحبار خاصة (Spot/Pantone).'
             : 'Generates approximate C/M/Y/K plate sheets and lists pages using Spot/Separation inks.'}
         </p>
+        <details className="result-more-menu">
+          <summary>{isAr ? '⠿ فحص طبقة برايل البارزة (تقاطع القص والطي — اعتماد النص اللمسي عبر مختص)' : '⠿ Prepare a Braille Overlay (Check Trim & Fold Intersections — Specialist Approval Required)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'موضع لوح برايل X (مم)' : 'Braille zone X (mm)'}</span><input type="number" min={0} max={200} className="text-input" value={brailleRegionXMm} onChange={(e) => { setBrailleRegionXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع لوح برايل Y (مم)' : 'Braille zone Y (mm)'}</span><input type="number" min={0} max={280} className="text-input" value={brailleRegionYMm} onChange={(e) => { setBrailleRegionYMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع خط الطي X (مم)' : 'Fold line X (mm)'}</span><input type="number" min={10} max={280} className="text-input" value={brailleFoldXMm} onChange={(e) => { setBrailleFoldXMm(Math.max(10, Number(e.target.value) || 105)); }} /></label>
+            </div>
+            {(() => {
+              const rep = auditBrailleOverlayIntersections(
+                [{ id: 'b1', label: 'Braille Front Panel', xMm: brailleRegionXMm, yMm: brailleRegionYMm, widthMm: 60, heightMm: 22 }],
+                activePageGeometryMm?.widthMm ?? 210,
+                activePageGeometryMm?.heightMm ?? 297,
+                [brailleFoldXMm],
+              );
+              return (
+                <>
+                  <div className={rep.passedGeometry ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status">
+                    <span>
+                      {rep.passedGeometry
+                        ? (isAr ? '✓ موضع طبقة برايل بعيد عن حواف القص وخطوط الطي.' : '✓ Braille placement clears trim edges and fold lines.')
+                        : rep.issues.map((iss) => (isAr ? iss.detailAr : iss.detailEn)).join(' | ')}
+                    </span>
+                  </div>
+                  <small className="field-hint" style={{ margin: 0 }}>{isAr ? rep.specialistDisclaimerAr : rep.specialistDisclaimerEn}</small>
+                </>
+              );
+            })()}
+          </div>
+        </details>
       </div>
     );
   }
@@ -389,6 +703,10 @@ export function DesignerToolPanels({
   }
 
   if (activeTool === 'translated-layout-check') {
+    const syncRep = compareAlternateLanguageProofs(
+      [{ anchorId: 'hero-img-1', pageNumber1: 1, captionLines: altLangBaseLines, maxAllowedLines: altLangMaxLines, captionText: 'Base caption' }],
+      [{ anchorId: 'hero-img-1', pageNumber1: 1, captionLines: altLangTranslatedLines, maxAllowedLines: altLangMaxLines, captionText: 'Translated caption' }],
+    );
     return (
       <div className="tool-panel">
         <p className="field-hint" style={{ margin: 0 }}>
@@ -396,6 +714,21 @@ export function DesignerToolPanels({
             ? 'ارفع النسخة الأولى (مثلاً الإنجليزية) ثم النسخة المترجمة (العربية) للمقارنة واكتشاف اختلاف الصفحات أو المقاسات أو خروج العناوين قرب الحافة.'
             : 'Load Edition A (e.g. English) and Edition B (e.g. Arabic) to audit page drift, trim mismatches, text expansion, and edge clipping.'}
         </p>
+        <details className="result-more-menu">
+          <summary>{isAr ? '🌐 معاينة متزامنة للغات البديلة (ربط مراسي الصور + كشف قص التسميات)' : '🌐 Synchronized Alternate-Language Preview (Image Anchor Sync & Clipped Captions)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'أسطر التسمية الأصلية' : 'Base caption lines'}</span><input type="number" min={1} max={10} className="text-input" value={altLangBaseLines} onChange={(e) => { setAltLangBaseLines(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'أسطر التسمية المترجمة' : 'Translated caption lines'}</span><input type="number" min={1} max={10} className="text-input" value={altLangTranslatedLines} onChange={(e) => { setAltLangTranslatedLines(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'الحد الأقصى للأسطر قبل القص' : 'Max caption lines in frame'}</span><input type="number" min={1} max={10} className="text-input" value={altLangMaxLines} onChange={(e) => { setAltLangMaxLines(Math.max(1, Number(e.target.value) || 2)); }} /></label>
+            </div>
+            {syncRep.diffs.map((d) => (
+              <div key={d.anchorId} className={d.clippedCaption ? 'alert-banner alert-banner--warn' : 'alert-banner alert-banner--safe'} role="status">
+                <span>{d.clippedCaption ? '⚠' : '✓'} [{d.anchorId}] {isAr ? d.noteAr : d.noteEn}</span>
+              </div>
+            ))}
+          </div>
+        </details>
       </div>
     );
   }
@@ -426,7 +759,7 @@ export function DesignerToolPanels({
           </div>
         )}
         <details className="result-more-menu">
-          <summary>{isAr ? '🔷 مقارنة مسارات الشعارات قبل وبعد التصدير (ΔX / ΔY / ΔW / ΔH)' : '🔷 Vector Logo Path Overlay Comparator (Before vs. After Deltas)'}</summary>
+          <summary>{isAr ? '🔷 محاكي إزاحة مسار الشعار (مرجع 120×60 pt — ΔX / ΔY)' : '🔷 Vector Logo Offset Simulator (120×60 pt reference — ΔX / ΔY)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
               <label className="field"><span>{isAr ? 'إزاحة X بعد التصدير (pt)' : 'Post-export X offset (pt)'}</span><input type="number" step={0.25} className="text-input" value={vecAfterOffsetX} onChange={(e) => { setVecAfterOffsetX(Number(e.target.value) || 0); }} /></label>
@@ -459,7 +792,32 @@ export function DesignerToolPanels({
         </p>
         <div className="storage-explain-box" role="region" aria-label={isAr ? 'عينة فحص سلامة النص العربي عند تبديل الخط' : 'Arabic font substitution safety specimen'}>
           <strong>{isAr ? 'عينة سلامة النص العربي (لا + التشكيل + الأرقام + لاتيني):' : 'Arabic Substitution Safety Specimen (Lam-Alef, Tashkeel, Digits & Latin):'}</strong>
-          <p style={{ margin: '0.35rem 0 0', fontSize: '1.05rem', color: 'var(--text-primary)' }} dir="rtl">{ARABIC_SAFETY_SPECIMEN}</p>
+          <p style={{ margin: '0.35rem 0 0.5rem', fontSize: '1.05rem', color: 'var(--text-primary)' }} dir="rtl">{ARABIC_SAFETY_SPECIMEN}</p>
+          <label className="btn btn--sm">
+            <span>🔎 {isAr ? 'اختبار ملف خط بديل (.ttf / .otf) ضد العينة العربية' : 'Test Candidate Font (.ttf / .otf) Against Arabic Specimen'}</span>
+            <input
+              type="file"
+              accept=".ttf,.otf"
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f !== undefined) {
+                  void f.arrayBuffer().then(async (buf) => {
+                    const { auditCandidateFontBufferForArabicSafety } = await import('@core/engines/designer/designerStage4Engine');
+                    setArabicGlyphReport(await auditCandidateFontBufferForArabicSafety(buf));
+                  }).catch(() => { setArabicGlyphReport(null); });
+                }
+                e.target.value = '';
+              }}
+            />
+          </label>
+          {arabicGlyphReport !== null && (
+            <p className={arabicGlyphReport.safeForSubstitution ? 'field-hint text-safe' : 'field-hint text-warn'} style={{ margin: '0.4rem 0 0' }}>
+              {arabicGlyphReport.safeForSubstitution
+                ? (isAr ? '✓ الخط يغطي اللام ألف والتشكيل والأرقام واللاتيني بالكامل.' : '✓ Font covers Lam-Alef, tashkeel, Arabic digits, and Latin cleanly.')
+                : (isAr ? `⚠ حروف مفقودة (${String(arabicGlyphReport.missingChars.length)}): ${arabicGlyphReport.missingChars.slice(0, 12).join(' ')}` : `⚠ Missing glyphs (${String(arabicGlyphReport.missingChars.length)}): ${arabicGlyphReport.missingChars.slice(0, 12).join(' ')}`)}
+            </p>
+          )}
         </div>
       </div>
     );
@@ -568,6 +926,92 @@ export function DesignerToolPanels({
             {ocgSplitMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{ocgSplitMsg}</p>}
           </div>
         </details>
+        <details className="result-more-menu">
+          <summary>{isAr ? '🖼 تدقيق الأعمال المكررة بمقاسات ودورات مختلفة + ورقة معاينة Contact Sheet' : '🖼 Audit Repeated Artwork (Scale & Rotation Variance) + Contact Sheet PDF'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={loadActivePdfBuffer === undefined || activeDocKey === null}
+              onClick={() => {
+                if (loadActivePdfBuffer === undefined) return;
+                void loadActivePdfBuffer()
+                  .then(async (buf) => {
+                    if (buf === null) return;
+                    const { auditRepeatedArtworkAndContactSheet } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                    const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                    const res = await auditRepeatedArtworkAndContactSheet(buf, 'repeated-artwork-contact-sheet.pdf');
+                    triggerArtifactDownload(res.contactSheetArtifact);
+                    setRepeatedArtSummary(
+                      isAr
+                        ? `✓ تم رصد ${String(res.groups.length)} أصل مكرر وتنزيل ورقة المعاينة (Contact Sheet PDF).`
+                        : `✓ Found ${String(res.groups.length)} repeated asset group(s) and exported Contact Sheet PDF.`,
+                    );
+                  })
+                  .catch(() => { setRepeatedArtSummary(isAr ? 'تعذر فحص الأعمال المكررة.' : 'Failed to audit repeated artwork.'); });
+              }}
+            >
+              ⬇ {isAr ? 'فحص وتصدير ورقة المعاينة (PDF)' : 'Audit & Export Contact Sheet (PDF)'}
+            </button>
+            {repeatedArtSummary !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{repeatedArtSummary}</p>}
+          </div>
+        </details>
+        <details className="result-more-menu">
+          <summary>{isAr ? '📸 توثيق الاعتماد الورقي الفعلي (مجلد عمل محلي منفصل عن ملف العميل)' : '📸 Record Physical Print Sign-Off (Separate Local Job Folder ZIP)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'مرجع الورق' : 'Paper reference'}</span><input type="text" className="text-input" value={signOffPaperRef} onChange={(e) => { setSignOffPaperRef(e.target.value); }} /></label>
+              <label className="field"><span>{isAr ? 'تاريخ البروفة' : 'Proof date'}</span><input type="date" dir="ltr" className="text-input" value={signOffDate} onChange={(e) => { setSignOffDate(e.target.value); }} /></label>
+              <label className="field"><span>{isAr ? 'المعتمد' : 'Approved by'}</span><input type="text" className="text-input" value={signOffApprover} onChange={(e) => { setSignOffApprover(e.target.value); }} placeholder="Press Lead / Client" /></label>
+            </div>
+            <label className="field"><span>{isAr ? 'ملاحظات المطبعة' : 'Press notes'}</span><input type="text" className="text-input" value={signOffNotes} onChange={(e) => { setSignOffNotes(e.target.value); }} /></label>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <label className="btn btn--sm">
+                <span>📷 {signOffPhoto !== null ? signOffPhoto.name : (isAr ? 'إرفاق صورة العيّنة المطبوعة' : 'Attach Printed Sample Photo')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f !== undefined) {
+                      void f.arrayBuffer().then((b) => { setSignOffPhoto({ name: f.name, bytes: new Uint8Array(b) }); });
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const { exportPhysicalSignOffFolderZip } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                      const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                      const rec = buildPhysicalSignOffRecord({
+                        jobCode: designer.handoffJobName || 'JOB-2026',
+                        paperReference: signOffPaperRef,
+                        proofDateIso: signOffDate,
+                        approvedBy: signOffApprover,
+                        pressNotes: signOffNotes,
+                        samplePhotoFileName: signOffPhoto?.name ?? 'no-photo-attached.txt',
+                      });
+                      const zipArt = exportPhysicalSignOffFolderZip(rec, signOffPhoto?.bytes ?? null);
+                      triggerArtifactDownload(zipArt);
+                      setSignOffMsg(isAr ? '✓ تم تصدير مجلد التوثيق الورقي المحلي منفصلاً عن ملف العميل.' : '✓ Exported local Physical Sign-Off job folder ZIP (separate from client PDF).');
+                    } catch {
+                      setSignOffMsg(isAr ? 'تعذر تصدير مجلد التوثيق.' : 'Failed to export sign-off folder.');
+                    }
+                  })();
+                }}
+              >
+                ⬇ {isAr ? 'تصدير مجلد التوثيق المحلي (ZIP)' : 'Export Local Sign-Off Folder (ZIP)'}
+              </button>
+            </div>
+            {signOffMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{signOffMsg}</p>}
+          </div>
+        </details>
       </div>
     );
   }
@@ -644,6 +1088,44 @@ export function DesignerToolPanels({
             </span>
           </div>
         )}
+        <details className="result-more-menu">
+          <summary>{isAr ? '📄 محاكاة لون الورق (مقارنة ورق دافئ مقابل ناصع — تقريب شاشة)' : '📄 Simulate Paper Tint (Compare Warm vs Bright Stock Swatches — Approximation)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field">
+                <span>{isAr ? 'الورق الأول' : 'Stock A'}</span>
+                <select className="select-input" value={paperSwatchA} onChange={(e) => { setPaperSwatchA(e.target.value); }}>
+                  {MEASURED_PAPER_SWATCHES.map((sw) => <option key={sw.id} value={sw.id}>{isAr ? sw.nameAr : sw.nameEn}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>{isAr ? 'الورق الثاني' : 'Stock B'}</span>
+                <select className="select-input" value={paperSwatchB} onChange={(e) => { setPaperSwatchB(e.target.value); }}>
+                  {MEASURED_PAPER_SWATCHES.map((sw) => <option key={sw.id} value={sw.id}>{isAr ? sw.nameAr : sw.nameEn}</option>)}
+                </select>
+              </label>
+            </div>
+            {(() => {
+              const swA = MEASURED_PAPER_SWATCHES.find((s) => s.id === paperSwatchA) ?? MEASURED_PAPER_SWATCHES[0];
+              const swB = MEASURED_PAPER_SWATCHES.find((s) => s.id === paperSwatchB) ?? MEASURED_PAPER_SWATCHES[1];
+              if (swA === undefined || swB === undefined) return null;
+              return (
+                <div className="form-grid">
+                  {[swA, swB].map((sw, idx) => (
+                    <div key={`${sw.id}-${String(idx)}`} style={{ background: sw.baseHex, color: '#191b39', padding: '0.65rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+                      <strong>{isAr ? sw.nameAr : sw.nameEn}</strong>
+                      <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.4rem' }}>
+                        <span style={{ background: blendHexOverPaperSwatch('#6835df', sw.baseHex), color: '#fff', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.78rem' }}>Brand Violet</span>
+                        <span style={{ background: blendHexOverPaperSwatch('#ff641c', sw.baseHex), color: '#fff', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.78rem' }}>Accent Orange</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+            <small className="field-hint" style={{ margin: 0 }}>{isAr ? PAPER_TINT_APPROXIMATION_AR : PAPER_TINT_APPROXIMATION_EN}</small>
+          </div>
+        </details>
       </div>
     );
   }
@@ -688,6 +1170,44 @@ export function DesignerToolPanels({
             })()}
           </div>
         </details>
+        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+          <summary>{isAr ? '║▌ فحص هندسة الباركود عند المقاس النهائي (X-Dimension + المنطقة الهادئة)' : '║▌ Check Barcode Geometry at Final Scale (Module X-Dim & Quiet Zones)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field">
+                <span>{isAr ? 'نوع الرمز' : 'Symbology'}</span>
+                <select className="select-input" value={barcodeSymbology} onChange={(e) => { setBarcodeSymbology(e.target.value as BarcodeSymbologyKind); }}>
+                  <option value="ean-13">EAN-13 (95 modules)</option>
+                  <option value="code-128">Code-128</option>
+                  <option value="qr-code">QR Code (21–41 modules)</option>
+                </select>
+              </label>
+              <label className="field"><span>{isAr ? 'العرض المطبوع النهائي (مم)' : 'Final printed width (mm)'}</span><input type="number" min={8} step={0.5} className="text-input" value={barcodeWidthMm} onChange={(e) => { setBarcodeWidthMm(Math.max(8, Number(e.target.value) || 30)); }} /></label>
+              <label className="field"><span>{isAr ? 'عدد الوحدات Modules' : 'Module count'}</span><input type="number" min={11} max={177} className="text-input" value={barcodeModules} onChange={(e) => { setBarcodeModules(Math.max(11, Number(e.target.value) || 95)); }} /></label>
+              <label className="field"><span>{isAr ? 'المنطقة الهادئة Quiet Zone (مم)' : 'Quiet zone each side (mm)'}</span><input type="number" min={0} step={0.2} className="text-input" value={barcodeQuietMm} onChange={(e) => { setBarcodeQuietMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+            </div>
+            {(() => {
+              const barAudit = auditBarcodeGeometryAtScale({
+                symbology: barcodeSymbology,
+                finalPrintedWidthMm: barcodeWidthMm,
+                moduleCount: barcodeModules,
+                leftQuietZoneMm: barcodeQuietMm,
+                rightQuietZoneMm: barcodeQuietMm,
+              });
+              return (
+                <>
+                  <div className={barAudit.geometryPassed ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status">
+                    <span>
+                      {barAudit.geometryPassed ? '✓' : '⚠'} X-dim: {String(barAudit.xDimensionMm)} mm (min {String(barAudit.minRequiredXDimMm)} mm) · Quiet: {String(barAudit.leftQuietModules)}X (min {String(barAudit.minRequiredQuietModules)}X)
+                      {barAudit.issues.length > 0 ? ` — ${barAudit.issues.join(' ')}` : ''}
+                    </span>
+                  </div>
+                  <small className="field-hint" style={{ margin: 0 }}>{isAr ? barAudit.physicalVerificationNoteAr : barAudit.physicalVerificationNoteEn}</small>
+                </>
+              );
+            })()}
+          </div>
+        </details>
       </div>
     );
   }
@@ -712,6 +1232,35 @@ export function DesignerToolPanels({
             ? `يفصل تحذير النص الصغير متعدد الأحبار (≤ ${String(designer.richBlackMaxTextPt)} pt) عن الخلفيات السوداء المقصودة والعناوين الكبيرة، كما يرصد العناصر البيضاء المضبوطة على Overprint.`
             : `Separates multi-ink small-text warnings (≤ ${String(designer.richBlackMaxTextPt)} pt) from intentional rich-black backgrounds/large headlines, and flags white-overprint hazards.`}
         </p>
+        <details className="result-more-menu">
+          <summary>{isAr ? '⬜ فحص العناصر البيضاء بالطباعة الفوقية وسياق الألواح (طلب بروفة مطبعة)' : '⬜ Inspect White Overprint Objects & Plate Context (Printer Proof Advisory)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={loadActivePdfBuffer === undefined || activeDocKey === null}
+              onClick={() => {
+                if (loadActivePdfBuffer === undefined) return;
+                void loadActivePdfBuffer()
+                  .then(async (buf) => {
+                    if (buf === null) return;
+                    const { inspectPdfWhiteOverprint } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                    setWhiteOverprintReport(await inspectPdfWhiteOverprint(buf));
+                  })
+                  .catch(() => { setWhiteOverprintReport(null); });
+              }}
+            >
+              🔍 {isAr ? 'فحص الطباعة الفوقية البيضاء الآن' : 'Inspect White Overprint Now'}
+            </button>
+            {whiteOverprintReport !== null && (
+              <div className={whiteOverprintReport.printerProofRecommended ? 'alert-banner alert-banner--warn' : 'alert-banner alert-banner--safe'} role="status">
+                <span>
+                  {whiteOverprintReport.printerProofRecommended ? '⚠' : '✓'} {isAr ? whiteOverprintReport.advisoryAr : whiteOverprintReport.advisoryEn} ({String(whiteOverprintReport.findings.length)} hit(s))
+                </span>
+              </div>
+            )}
+          </div>
+        </details>
       </div>
     );
   }
@@ -733,6 +1282,7 @@ export function DesignerToolPanels({
   }
 
   if (activeTool === 'transparency-report') {
+    const activeBd = TRANSPARENCY_BACKDROPS.find((b) => b.kind === transBackdrop) ?? TRANSPARENCY_BACKDROPS[2];
     return (
       <div className="tool-panel">
         <p className="field-hint" style={{ margin: 0 }}>
@@ -740,6 +1290,27 @@ export function DesignerToolPanels({
             ? 'يسرد الصفحات التي تستخدم مجموعات شفافية أو أقنعة ناعمة (SMask) أو أوضاع دمج مثل Multiply وScreen قد تتشوه في المطابع القديمة.'
             : 'Lists every page using live transparency groups, soft masks, reduced opacity, or non-Normal blend modes.'}
         </p>
+        <details className="result-more-menu" open>
+          <summary>{isAr ? '🏁 مقارنة حواف الشفافية فوق خلفية سوداء وبيضاء وشطرنجية لكشف الهالات' : '🏁 Compare Transparency Edges Over Black, White & Checkerboard Backdrops'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <SegmentedControl
+              label={isAr ? 'خلفية فحص الحواف' : 'Edge inspection backdrop'}
+              value={transBackdrop}
+              onChange={(v) => { setTransBackdrop(v); }}
+              options={TRANSPARENCY_BACKDROPS.map((b) => ({ value: b.kind, label: isAr ? b.labelAr : b.labelEn }))}
+            />
+            {activeBd !== undefined && (
+              <div style={{ background: activeBd.cssBackground, padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'center', minBlockSize: '84px' }}>
+                <span style={{ padding: '0.45rem 0.9rem', borderRadius: '999px', background: 'rgba(104, 53, 223, 0.72)', color: '#fff', fontWeight: 700, boxShadow: '0 0 0 2px rgba(255,255,255,0.35)' }}>
+                  {isAr ? 'عينة حافة شفافة (Alpha / SMask)' : 'Clipped Alpha Edge Sample'}
+                </span>
+              </div>
+            )}
+            {activeBd !== undefined && (
+              <small className="field-hint" style={{ margin: 0 }}>{isAr ? activeBd.exposesHaloTypeAr : activeBd.exposesHaloTypeEn}</small>
+            )}
+          </div>
+        </details>
       </div>
     );
   }
@@ -751,6 +1322,31 @@ export function DesignerToolPanels({
         <label className="field"><span>{isAr ? 'عدد الأعمدة (1–12)' : 'Columns (1–12)'}</span><input type="number" min={1} max={12} className="text-input" value={designer.guideColumns} onChange={(e) => { onChange('guideColumns', Math.min(12, Math.max(1, Number(e.target.value) || 3))); }} /></label>
         <label className="field"><span>{isAr ? 'الفجوة بين الأعمدة (مم)' : 'Column gutter (mm)'}</span><input type="number" min={0} max={20} className="text-input" value={designer.guideGutterMm} onChange={(e) => { onChange('guideGutterMm', Math.min(20, Math.max(0, Number(e.target.value) || 5))); }} /></label>
         <label className="field"><span>{isAr ? 'شبكة الأسطر (pt — 0 لإخفائها)' : 'Baseline grid (pt — 0 off)'}</span><input type="number" min={0} max={48} className="text-input" value={designer.guideBaselinePt} onChange={(e) => { onChange('guideBaselinePt', Math.min(48, Math.max(0, Number(e.target.value) || 0))); }} /></label>
+        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+          <summary>{isAr ? '🧱 فحص فواصل ألواح العرض العريض (إزاحة الفاصل بعيداً عن الوجوه والنصوص والباركود)' : '🧱 Check Wide-Display Tile Seams (Shift Joins Away from Faces, Text & Codes)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'العرض الكلي (مم)' : 'Total width (mm)'}</span><input type="number" min={300} step={50} className="text-input" value={tileTotalWidthMm} onChange={(e) => { setTileTotalWidthMm(Math.max(300, Number(e.target.value) || 2400)); }} /></label>
+              <label className="field"><span>{isAr ? 'عرض اللوح (مم)' : 'Panel width (mm)'}</span><input type="number" min={100} step={25} className="text-input" value={tilePanelWidthMm} onChange={(e) => { setTilePanelWidthMm(Math.max(100, Number(e.target.value) || 850)); }} /></label>
+              <label className="field"><span>{isAr ? 'التداخل Overlap (مم)' : 'Overlap (mm)'}</span><input type="number" min={0} max={100} step={5} className="text-input" value={tileOverlapMm} onChange={(e) => { setTileOverlapMm(Math.max(0, Number(e.target.value) || 30)); }} /></label>
+              <label className="field"><span>{isAr ? `إزاحة الفاصل (${String(tileSeamShiftMm)} مم)` : `Shift seam (${String(tileSeamShiftMm)} mm)`}</span><input type="range" min={-200} max={200} step={10} value={tileSeamShiftMm} onChange={(e) => { setTileSeamShiftMm(Number(e.target.value)); }} /></label>
+            </div>
+            {(() => {
+              const plan = planWideDisplayTileSeams(tileTotalWidthMm, tilePanelWidthMm, tileOverlapMm, tileSeamShiftMm, [
+                { id: 'face-1', label: 'Speaker Portrait', kind: 'face', xStartMm: 790, xEndMm: 910 },
+                { id: 'qr-1', label: 'Sponsor QR', kind: 'barcode', xStartMm: 1620, xEndMm: 1700 },
+              ]);
+              return (
+                <div className={plan.cleanSeams ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status">
+                  <span>
+                    {plan.cleanSeams ? '✓' : '⚠'} {String(plan.panels.length)} panels · Seams: {plan.seamPositionsMm.map((x) => `${String(x)}mm`).join(', ') || 'none'}
+                    {plan.conflicts.length > 0 ? ` — Crosses: ${plan.conflicts.map((c) => `${c.boxLabel}@${String(c.seamXMm)}mm`).join(', ')}` : ''}
+                  </span>
+                </div>
+              );
+            })()}
+          </div>
+        </details>
       </div>
     );
   }
@@ -945,6 +1541,49 @@ export function DesignerToolPanels({
             )}
           </div>
         </details>
+        <details className="result-more-menu">
+          <summary>{isAr ? `📌 جمع تصحيحات المطبعة بدبابيس مرقّمة + تصدير قصاصات الأدلة للمطبعة (${String(pressPins.length)})` : `📌 Collect Press Corrections (Numbered Pins + Cropped Evidence PDF — ${String(pressPins.length)})`}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'الصفحة' : 'Page #'}</span><input type="number" min={1} className="text-input" value={newPinPage} onChange={(e) => { setNewPinPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'تعليمة التصحيح للمطبعة' : 'Correction instruction for printer'}</span><input type="text" className="text-input" value={newPinInstruction} onChange={(e) => { setNewPinInstruction(e.target.value); }} placeholder="Shift gold foil 1 mm right" /></label>
+            </div>
+            <div className="actions-row" style={{ marginBlockStart: 0 }}>
+              <button
+                type="button"
+                className="btn btn--sm"
+                disabled={newPinInstruction.trim().length === 0}
+                onClick={() => {
+                  setPressPins([...pressPins, { pinNumber: pressPins.length + 1, pageNumber1: newPinPage, xRatio: 0.5, yRatio: 0.4, instruction: newPinInstruction.trim() }]);
+                  setNewPinInstruction('');
+                }}
+              >
+                + {isAr ? 'إضافة دبوس مرقّم' : 'Add Numbered Pin'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={loadActivePdfBuffer === undefined || activeDocKey === null || pressPins.length === 0}
+                onClick={() => {
+                  if (loadActivePdfBuffer === undefined) return;
+                  void loadActivePdfBuffer()
+                    .then(async (buf) => {
+                      if (buf === null) return;
+                      const { exportPressCorrectionsPackPdf } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                      const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                      const art = await exportPressCorrectionsPackPdf(buf, pressPins, 'press-corrections-pins.pdf');
+                      triggerArtifactDownload(art);
+                      setPressPinMsg(isAr ? `✓ تم تصدير كشف تصحيحات المطبعة (${String(pressPins.length)} دبابيس مع قصاصات الأدلة).` : `✓ Exported Press Corrections PDF (${String(pressPins.length)} pin(s) with cropped evidence).`);
+                    })
+                    .catch(() => { setPressPinMsg(isAr ? 'تعذر تصدير كشف التصحيحات.' : 'Failed to export press corrections PDF.'); });
+                }}
+              >
+                ⬇ {isAr ? 'تصدير كشف التصحيحات بالأدلة (PDF)' : 'Export Cropped Press Corrections (PDF)'}
+              </button>
+            </div>
+            {pressPinMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{pressPinMsg}</p>}
+          </div>
+        </details>
       </div>
     );
   }
@@ -1017,8 +1656,43 @@ export function DesignerToolPanels({
           </div>
         </details>
         <details className="result-more-menu">
-          <summary>{isAr ? '📚 تعويض هامش تجليد الكتب (حسب سماكة الكعب مع استثناء الصفحات الممتدة)' : '📚 Spine-Width Inner Gutter Compensation (Exclude Spreads)'}</summary>
+          <summary>{isAr ? '📚 تعويض هامش تجليد الكتب + حاسبة الكعب حسب وزن الورق (GSM)' : '📚 Spine-Width Inner Gutter Compensation + GSM Spine Calculator'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="storage-explain-box" role="region" aria-label={isAr ? 'حاسبة عرض كعب الكتاب' : 'Book spine width calculator'}>
+              <div className="form-grid">
+                <label className="field">
+                  <span>{isAr ? 'عدد صفحات الكتاب' : 'Total book pages'}</span>
+                  <input type="number" min={4} max={2000} step={2} className="text-input" value={spineCalcPages} onChange={(e) => { setSpineCalcPages(Math.max(4, Number(e.target.value) || 100)); }} />
+                </label>
+                <label className="field">
+                  <span>{isAr ? 'نوع ووزن الورق (GSM)' : 'Paper stock (GSM)'}</span>
+                  <select className="select-input" value={spineCalcStock} onChange={(e) => { setSpineCalcStock(e.target.value as BookPaperStockId); }}>
+                    {BOOK_PAPER_STOCKS.map((st) => (
+                      <option key={st.id} value={st.id}>{isAr ? st.labelAr : st.labelEn}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {(() => {
+                const spineEst = calculateBookSpineWidthMm(spineCalcPages, spineCalcStock);
+                return (
+                  <div className="actions-row" style={{ marginBlockStart: '0.4rem' }}>
+                    <span className="meta-chip">
+                      {isAr
+                        ? `سماكة الكعب المقدّرة: ${String(spineEst.totalSpineMm)} مم (${String(spineEst.leafCount)} ورقة · المتن ${String(spineEst.textBlockMm)} مم + الغلاف ${String(spineEst.coverBoardAllowanceMm)} مم)`
+                        : `Estimated spine: ${String(spineEst.totalSpineMm)} mm (${String(spineEst.leafCount)} leaves · text block ${String(spineEst.textBlockMm)} mm + cover ${String(spineEst.coverBoardAllowanceMm)} mm)`}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => { setSpineThicknessMm(Math.max(2, Math.round(spineEst.totalSpineMm))); }}
+                    >
+                      ✓ {isAr ? 'تطبيق سماكة الكعب' : 'Apply spine width'}
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
             <div className="form-grid">
               <label className="field"><span>{isAr ? 'سماكة الكعب (مم)' : 'Spine thickness (mm)'}</span><input type="number" min={2} max={60} className="text-input" value={spineThicknessMm} onChange={(e) => { setSpineThicknessMm(Math.max(2, Number(e.target.value) || 12)); }} /></label>
               <label className="field"><span>{isAr ? 'صفحات ممتدة مستثناة (مثال: 6, 7)' : 'Excluded spread pages (e.g. 6, 7)'}</span><input type="text" dir="ltr" className="text-input" value={excludedSpreadsText} onChange={(e) => { setExcludedSpreadsText(e.target.value); }} placeholder="6, 7" /></label>
@@ -1068,6 +1742,58 @@ export function DesignerToolPanels({
                 </li>
               ))}
             </ul>
+          </div>
+        </details>
+        <details className="result-more-menu">
+          <summary>{isAr ? '📕 تخطيط غلاف الكتاب الكامل Jacket Spread (غلاف + طيّات + مفاصل + كعب + تصدير قالب بأبعاد)' : '📕 Plan a Book Jacket Spread (Flaps, Hinges & Spine + Dimensioned Overlay PDF)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'عدد الأوراق (نصف الصفحات)' : 'Sheet/leaf count'}</span><input type="number" min={4} max={1000} className="text-input" value={jacketSheetCount} onChange={(e) => { setJacketSheetCount(Math.max(4, Number(e.target.value) || 120)); }} /></label>
+              <label className="field"><span>{isAr ? 'سماكة الورقة من المطبعة (مم)' : 'Printer caliper (mm/leaf)'}</span><input type="number" min={0.05} max={0.4} step={0.005} className="text-input" value={jacketCaliperMm} onChange={(e) => { setJacketCaliperMm(Math.max(0.05, Number(e.target.value) || 0.11)); }} /></label>
+              <label className="field"><span>{isAr ? 'عرض المفصل Hinge (مم)' : 'Hinge width (mm)'}</span><input type="number" min={4} max={20} className="text-input" value={jacketHingeMm} onChange={(e) => { setJacketHingeMm(Math.max(4, Number(e.target.value) || 8)); }} /></label>
+              <label className="field"><span>{isAr ? 'عرض الطيّة الداخلية Flap (مم)' : 'Flap width (mm)'}</span><input type="number" min={0} max={140} className="text-input" value={jacketFlapMm} onChange={(e) => { setJacketFlapMm(Math.max(0, Number(e.target.value) || 85)); }} /></label>
+            </div>
+            {(() => {
+              const plan = calculateBookJacketSpread({
+                trimWidthMm: activePageGeometryMm?.widthMm ?? 155,
+                trimHeightMm: activePageGeometryMm?.heightMm ?? 235,
+                sheetCount: jacketSheetCount,
+                caliperMmPerSheet: jacketCaliperMm,
+                boardThicknessMm: 2,
+                hingeWidthMm: jacketHingeMm,
+                flapWidthMm: jacketFlapMm,
+                bleedMm: 5,
+              });
+              return (
+                <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                  <span className="meta-chip">
+                    {isAr
+                      ? `المقاس الكلي: ${String(plan.totalTrimWidthMm)}×${String(plan.totalTrimHeightMm)} مم (الكعب ${String(plan.spineWidthMm)} مم)`
+                      : `Jacket trim: ${String(plan.totalTrimWidthMm)}×${String(plan.totalTrimHeightMm)} mm (Spine ${String(plan.spineWidthMm)} mm)`}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn--sm btn--primary"
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          const { exportDimensionedJacketOverlayPdf } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                          const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                          const art = await exportDimensionedJacketOverlayPdf(plan, 'book-jacket-overlay.pdf');
+                          triggerArtifactDownload(art);
+                          setJacketExportMsg(isAr ? '✓ تم تصدير مخطط غلاف الكتاب بالأبعاد للاعتماد (PDF).' : '✓ Exported dimensioned Book Jacket Overlay PDF.');
+                        } catch {
+                          setJacketExportMsg(isAr ? 'تعذر تصدير مخطط الغلاف.' : 'Failed to export jacket overlay.');
+                        }
+                      })();
+                    }}
+                  >
+                    ⬇ {isAr ? 'تصدير مخطط الغلاف بالأبعاد (PDF)' : 'Export Dimensioned Overlay (PDF)'}
+                  </button>
+                </div>
+              );
+            })()}
+            {jacketExportMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{jacketExportMsg}</p>}
           </div>
         </details>
       </div>
@@ -1133,6 +1859,29 @@ export function DesignerToolPanels({
           <input type="checkbox" checked={designer.stepCropMarks} onChange={(e) => { onChange('stepCropMarks', e.target.checked); }} />
           <span>{isAr ? 'رسم علامات قص حول كل بطاقة' : 'Draw cut crop marks around every tile'}</span>
         </label>
+        <details className="result-more-menu">
+          <summary>{isAr ? '📬 مطابقة البيانات المتغيرة VDP (كشف الأرقام المفقودة والأسماء الزائدة والمكررة قبل الإرسال)' : '📬 Reconcile Variable Data (Flag Missing IDs, Overset Names & Duplicates Before Dispatch)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'قائمة المراسلة CSV (ID,Name)' : 'Mailing list CSV (ID,Name)'}</span><textarea className="text-input" dir="ltr" rows={4} value={vdpMailCsv} onChange={(e) => { setVdpMailCsv(e.target.value); }} /></label>
+              <label className="field"><span>{isAr ? 'نص كل صفحة مولّدة (سطر لكل صفحة)' : 'Generated page texts (one line per page)'}</span><textarea className="text-input" dir="ltr" rows={4} value={vdpSamplePagesText} onChange={(e) => { setVdpSamplePagesText(e.target.value); }} /></label>
+            </div>
+            {(() => {
+              const vdpRep = reconcileVariableDataMailingList(vdpMailCsv, vdpSamplePagesText.split('\n'));
+              return (
+                <div className={vdpRep.readyToDispatch ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--warn'} role="status">
+                  <span>
+                    {vdpRep.readyToDispatch
+                      ? (isAr ? `✓ جاهز للإرسال (${String(vdpRep.matchedCount)}/${String(vdpRep.expectedRows)} مطابق)` : `✓ Ready to dispatch (${String(vdpRep.matchedCount)}/${String(vdpRep.expectedRows)} matched)`)
+                      : (isAr
+                          ? `⚠ مفقود: ${vdpRep.missingIds.join('، ') || '0'} · مكرر: ${vdpRep.duplicateIds.join('، ') || '0'} · أسماء طويلة: ${String(vdpRep.oversetNames.length)}`
+                          : `⚠ Missing: ${vdpRep.missingIds.join(', ') || '0'} · Duplicates: ${vdpRep.duplicateIds.join(', ') || '0'} · Overset names: ${String(vdpRep.oversetNames.length)}`)}
+                  </span>
+                </div>
+              );
+            })()}
+          </div>
+        </details>
       </div>
     );
   }

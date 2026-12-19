@@ -85,12 +85,13 @@ describe('v5.1.0 Stage D Visual System, Mobile Hierarchy & UX Suite (R01, R37, R
     expect(contrastRatio('#ff929b', '#090f1d')).toBeGreaterThanOrEqual(8.0);
     expect(contrastRatio('#ffffff', '#00695f')).toBeGreaterThanOrEqual(6.5);
     expect(contrastRatio('#17253c', '#f3f6fa')).toBeGreaterThanOrEqual(13.0);
-    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.2.0');
+    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.4.0');
   });
 
   it('R55, R56, R63: places quick-file-hero before WelcomeRoleCard and hides desktop shortcut hints on coarse touch screens', () => {
     const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
-    expect(appSrc.indexOf('className="quick-file-hero"')).toBeLessThan(appSrc.indexOf('<WelcomeRoleCard'));
+    expect(appSrc.indexOf('className="studio-hero"')).toBeGreaterThan(-1);
+    expect(appSrc.indexOf('className="studio-hero"')).toBeLessThan(appSrc.indexOf('<WelcomeRoleCard'));
 
     const utilCss = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/styles/utilities.css'), 'utf8');
     expect(utilCss).toContain('@media (hover: none) and (pointer: coarse)');

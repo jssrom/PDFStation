@@ -16,7 +16,7 @@ import type {
   TypoPatchItem,
 } from '@core/types.everyday';
 import { addSavedFormLayout, deleteSavedFormLayout, loadSavedFormLayouts, type SavedFormLayout } from '@core/utils/formLayoutStore';
-import type { DocumentId } from '@core/types';
+import { asDocumentId, type DocumentId } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { AcroFormFillerPanel } from './AcroFormFillerPanel';
 import { PhonePhotoRescuePanel } from './PhonePhotoRescuePanel';
@@ -30,6 +30,12 @@ import {
   savePacketTemplate,
   type SavedPacketTemplate,
 } from '@core/utils/packetTemplateStore';
+import {
+  analyzeAndSortReceiptDates,
+  type DraftGroupDiffSummary,
+  type FormRenewalComparison,
+} from '@core/utils/roadmapStage3Utils';
+import { computeReceiptExpenseVatSummary, formatMoneyByCurrency, type ReceiptVatMode } from '@core/utils/top10UpgradesUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
@@ -56,6 +62,8 @@ export interface EverydayOptionsState {
   // 9. Receipts Binder
   readonly receiptsSummaryCover: boolean;
   readonly receiptsExportCsv: boolean;
+  readonly receiptsVatPercent: number;
+  readonly receiptsVatMode: ReceiptVatMode;
   // 10. Offline QR
   readonly qrPayload: string;
   readonly qrCaption: string;
@@ -67,6 +75,7 @@ export interface EverydayOptionsState {
   readonly replaceSourcePage: number;
   // 14. Grayscale
   readonly grayscaleDpi: 110 | 150 | 200;
+  readonly grayscaleTrueKOnly: boolean;
   // Normal User Stage 5 options
   readonly splitMaxSizeMb: number;
   readonly typoPatches: readonly TypoPatchItem[];
@@ -126,6 +135,7 @@ export interface EverydayToolPanelsProps {
   readonly totalDocsCount: number;
   readonly activeDocKey: string | null;
   readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
+  readonly loadDocBufferById?: (docId: DocumentId) => Promise<ArrayBuffer>;
   readonly onSelectOfficeFile?: (file: File) => void;
   readonly onSelectPassportPhoto?: (file: File) => void;
   readonly onSelectPhotoForOcr?: (file: File) => void;
@@ -153,6 +163,7 @@ export function EverydayToolPanels({
   totalDocsCount,
   activeDocKey,
   loadActivePdfBuffer,
+  loadDocBufferById,
   onSelectOfficeFile,
   onSelectPassportPhoto,
   onSelectPhotoForOcr,
@@ -176,6 +187,20 @@ export function EverydayToolPanels({
     { memberId: 'fam-2', memberName: 'Member 2', nationalOrCivilId: '', docIds: [] },
   ]);
   const [familyAudit, setFamilyAudit] = useState<FamilyPacketAuditResult | null>(null);
+  const [familyExportBusy, setFamilyExportBusy] = useState(false);
+  const [familyExportMsg, setFamilyExportMsg] = useState<string | null>(null);
+  const [photoOcrDims, setPhotoOcrDims] = useState<{ readonly width: number; readonly height: number } | null>(null);
+  // Stage 3 Roadmap (#01–#04) local panel state
+  const [formRenewalComp, setFormRenewalComp] = useState<FormRenewalComparison | null>(null);
+  const [formRenewalMsg, setFormRenewalMsg] = useState<string | null>(null);
+  const [walletPageNum, setWalletPageNum] = useState(1);
+  const [walletQuietMm, setWalletQuietMm] = useState(8);
+  const [walletTitle, setWalletTitle] = useState('');
+  const [walletMsg, setWalletMsg] = useState<string | null>(null);
+  const [receiptDateOrder, setReceiptDateOrder] = useState<'dmy' | 'mdy'>('dmy');
+  const [resolvedReceiptDates, setResolvedReceiptDates] = useState<Readonly<Record<string, string>>>({});
+  const [signedDraftGroups, setSignedDraftGroups] = useState<readonly DraftGroupDiffSummary[] | null>(null);
+  const [signedDraftBusy, setSignedDraftBusy] = useState(false);
 
   const handleFont = (e: ChangeEvent<HTMLInputElement>): void => {
     const f = e.target.files?.[0];
@@ -490,14 +515,111 @@ export function EverydayToolPanels({
         </label>
         <label className="checkbox-label">
           <input type="checkbox" checked={everyday.receiptsExportCsv} onChange={(e) => { onChange('receiptsExportCsv', e.target.checked); }} />
-          <span>{isAr ? 'تصدير جدول المصاريف إلى Excel (CSV) بجانب ملف PDF' : 'Also export expenses spreadsheet (CSV) alongside the PDF'}</span>
+          <span>{isAr ? 'تصدير جدول المصاريف مع حساب الضريبة VAT إلى Excel (CSV) بجانب ملف PDF' : 'Also export Excel-ready expenses + VAT summary (CSV) alongside the PDF'}</span>
         </label>
+        <div className="form-grid">
+          <label className="field">
+            <span>{isAr ? 'نسبة ضريبة القيمة المضافة VAT (%)' : 'VAT Rate (%)'}</span>
+            <input type="number" min={0} max={50} step={0.5} className="text-input" value={everyday.receiptsVatPercent} onChange={(e) => { onChange('receiptsVatPercent', Math.min(50, Math.max(0, Number(e.target.value) || 0))); }} />
+          </label>
+          <SegmentedControl
+            label={isAr ? 'طريقة احتساب الضريبة' : 'VAT Calculation Mode'}
+            value={everyday.receiptsVatMode}
+            onChange={(val) => { onChange('receiptsVatMode', val); }}
+            options={[
+              { value: 'inclusive' as const, label: isAr ? 'المبلغ شامل الضريبة' : 'VAT Included' },
+              { value: 'exclusive' as const, label: isAr ? 'إضافة الضريبة فوق المبلغ' : 'Add VAT on Top' },
+            ]}
+          />
+        </div>
+        {receipts.length > 0 && (() => {
+          const vatSum = computeReceiptExpenseVatSummary(receipts, everyday.receiptsVatPercent, everyday.receiptsVatMode);
+          if (vatSum.rows.length === 0) return null;
+          return (
+            <div className="alert-banner alert-banner--safe" role="status">
+              <span>
+                💰 {vatSum.rows.map((row) => (
+                  isAr
+                    ? `${row.currency}: الصافي ${formatMoneyByCurrency(row.subtotal, row.currency)} + ضريبة (${String(vatSum.vatRatePercent)}%) ${formatMoneyByCurrency(row.vatAmount, row.currency)} = الإجمالي ${formatMoneyByCurrency(row.grandTotal, row.currency)}`
+                    : `${row.currency}: Subtotal ${formatMoneyByCurrency(row.subtotal, row.currency)} + VAT (${String(vatSum.vatRatePercent)}%) ${formatMoneyByCurrency(row.vatAmount, row.currency)} = Total ${formatMoneyByCurrency(row.grandTotal, row.currency)}`
+                )).join(' | ')}
+              </span>
+            </div>
+          );
+        })()}
         <label className="field" style={{ maxInlineSize: '280px' }}>
           <span>{isAr ? 'خط عربي لأسماء المتاجر العربية (اختياري)' : 'Local Arabic Font for Arabic Stores (Optional)'}</span>
           <input type="file" accept=".ttf,.otf" onChange={handleFont} />
           {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
         </label>
 
+        {receipts.length > 0 && (() => {
+          const dateAudit = analyzeAndSortReceiptDates(
+            receipts.map((r) => ({ id: r.id, label: r.storeName || r.fileName, rawDate: r.purchaseDate })),
+            receiptDateOrder,
+            resolvedReceiptDates,
+          );
+          return (
+            <details className="result-more-menu">
+              <summary>
+                {isAr
+                  ? `📅 فرز تواريخ الإيصالات وفحص التواريخ الملتبسة (${String(dateAudit.ambiguousCount)} ملتبس)`
+                  : `📅 Sort Receipt Dates & Flag Ambiguous Dates (${String(dateAudit.ambiguousCount)} ambiguous)`}
+              </summary>
+              <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+                <SegmentedControl
+                  label={isAr ? 'الترتيب الافتراضي للتواريخ الرقمية (مثل 04/05)' : 'Default numeric date order (e.g. 04/05)'}
+                  value={receiptDateOrder}
+                  onChange={(v) => { setReceiptDateOrder(v); }}
+                  options={[
+                    { value: 'dmy' as const, label: isAr ? 'يوم / شهر / سنة (DD/MM)' : 'Day / Month (DD/MM)' },
+                    { value: 'mdy' as const, label: isAr ? 'شهر / يوم / سنة (MM/DD)' : 'Month / Day (MM/DD)' },
+                  ]}
+                />
+                <ul className="doc-list">
+                  {dateAudit.items.map((item) => (
+                    <li key={`dt-${item.id}`} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.4rem' }}>
+                      <span>
+                        <strong>{item.label}</strong> · {item.rawDate || '—'} → <code>{item.proposedIsoDate ?? '?'}</code>
+                      </span>
+                      {item.ambiguous && item.alternativeIsoDate !== null && (
+                        <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                          <span className="badge-pill send-badge--over">{isAr ? 'تاريخ ملتبس' : 'Ambiguous'}</span>
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={() => {
+                              const chosen = item.proposedIsoDate ?? '';
+                              if (chosen.length > 0) {
+                                setResolvedReceiptDates({ ...resolvedReceiptDates, [item.id]: chosen });
+                                onUpdateReceiptMeta(item.id, 'purchaseDate', chosen);
+                              }
+                            }}
+                          >
+                            ✓ {item.proposedIsoDate}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={() => {
+                              const alt = item.alternativeIsoDate ?? '';
+                              if (alt.length > 0) {
+                                setResolvedReceiptDates({ ...resolvedReceiptDates, [item.id]: alt });
+                                onUpdateReceiptMeta(item.id, 'purchaseDate', alt);
+                              }
+                            }}
+                          >
+                            {item.alternativeIsoDate}
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          );
+        })()}
         <ul className="doc-list">
           {receipts.map((r) => (
             <li key={r.id} className="doc-item">
@@ -542,6 +664,49 @@ export function EverydayToolPanels({
           <span>{isAr ? 'رقم الصفحة (0 = كل الصفحات)' : 'Page Number (0 = All)'}</span>
           <input type="number" min={0} className="text-input" value={everyday.qrPageNumber} onChange={(e) => { onChange('qrPageNumber', Math.max(0, Number(e.target.value) || 0)); }} />
         </label>
+        <details className="result-more-menu" style={{ gridColumn: '1 / -1' }}>
+          <summary>{isAr ? '🎫 إنشاء نسخة بطاقة هاتف للتذكرة (Wallet Copy + منطقة هادئة للرمز + إشارة للأصل)' : '🎫 Make a Phone Wallet Copy (Ticket Card + Code Quiet Zone + Original Reference)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <div className="form-grid">
+              <label className="field"><span>{isAr ? 'عنوان البطاقة' : 'Wallet card title'}</span><input type="text" className="text-input" value={walletTitle} onChange={(e) => { setWalletTitle(e.target.value); }} placeholder="Boarding Pass / Event Ticket" /></label>
+              <label className="field"><span>{isAr ? 'رقم صفحة التذكرة' : 'Ticket page #'}</span><input type="number" min={1} className="text-input" value={walletPageNum} onChange={(e) => { setWalletPageNum(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'هامش المنطقة الهادئة (مم)' : 'Quiet zone (mm)'}</span><input type="number" min={4} max={14} className="text-input" value={walletQuietMm} onChange={(e) => { setWalletQuietMm(Math.min(14, Math.max(4, Number(e.target.value) || 8))); }} /></label>
+            </div>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={activeDocKey === null}
+              onClick={() => {
+                setWalletMsg(null);
+                void loadActivePdfBuffer()
+                  .then(async (buf) => {
+                    if (buf === null) return;
+                    const { executeWalletCardCopy } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                    const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                    const origName = loadedDocsMeta.find((d) => d.id === activeDocKey)?.fileName ?? 'ticket.pdf';
+                    const out = await executeWalletCardCopy(buf, {
+                      pageNumber1: walletPageNum,
+                      quietZoneMm: walletQuietMm,
+                      cardTitle: walletTitle || origName.replace(/\.pdf$/i, ''),
+                      originalFileName: origName,
+                    });
+                    triggerArtifactDownload(out.artifact);
+                    setWalletMsg(
+                      isAr
+                        ? `✓ تم تصدير بطاقة الهاتف (${String(out.cardWidthMm)}×${String(out.cardHeightMm)} مم) مع الحفاظ على الملف الأصلي دون تعديل.`
+                        : `✓ Exported phone wallet card (${String(out.cardWidthMm)}×${String(out.cardHeightMm)} mm) with reference to unmodified original.`,
+                    );
+                  })
+                  .catch((err: unknown) => {
+                    setWalletMsg(err instanceof Error ? err.message : (isAr ? 'تعذر إنشاء نسخة البطاقة.' : 'Failed to create wallet copy.'));
+                  });
+              }}
+            >
+              ⬇ {isAr ? 'تصدير نسخة بطاقة الهاتف (PDF)' : 'Export Phone Wallet Copy (PDF)'}
+            </button>
+            {walletMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{walletMsg}</p>}
+          </div>
+        </details>
       </div>
     );
   }
@@ -582,14 +747,18 @@ export function EverydayToolPanels({
 
   if (activeTool === 'grayscale-pdf') {
     return (
-      <div className="tool-panel form-grid">
-        <label className="field">
+      <div className="tool-panel">
+        <label className="field" style={{ maxInlineSize: '280px' }}>
           <span>{isAr ? 'دقة التحويل للأبيض والأسود (DPI)' : 'Grayscale Resolution (DPI)'}</span>
           <select className="select-input" value={everyday.grayscaleDpi} onChange={(e) => { onChange('grayscaleDpi', Number(e.target.value) as 110 | 150 | 200); }}>
             <option value={110}>{isAr ? '110 DPI (أصغر حجم)' : '110 DPI (Smallest)'}</option>
             <option value={150}>{isAr ? '150 DPI (موصى به)' : '150 DPI (Recommended)'}</option>
             <option value={200}>{isAr ? '200 DPI (دقة عالية)' : '200 DPI (High Quality)'}</option>
           </select>
+        </label>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={everyday.grayscaleTrueKOnly} onChange={(e) => { onChange('grayscaleTrueKOnly', e.target.checked); }} />
+          <span>{isAr ? 'قناة أسود صافية للطباعة (True K-Only / DeviceGray — دون خلط أحبار CMY)' : 'True K-Channel Black-Only (DeviceGray — crisp monochrome press output, 0% CMY)'}</span>
         </label>
       </div>
     );
@@ -972,12 +1141,30 @@ export function EverydayToolPanels({
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f !== undefined && onSelectPhotoForOcr !== undefined) onSelectPhotoForOcr(f);
+              if (f !== undefined && onSelectPhotoForOcr !== undefined) {
+                onSelectPhotoForOcr(f);
+                setPhotoOcrDims(null);
+                void createImageBitmap(f)
+                  .then((bmp) => {
+                    setPhotoOcrDims({ width: bmp.width, height: bmp.height });
+                    bmp.close();
+                  })
+                  .catch(() => { setPhotoOcrDims(null); });
+              }
               e.target.value = '';
             }}
           />
           {everyday.photoOcrFileName !== null && <small className="text-safe">✓ <bdi>{everyday.photoOcrFileName}</bdi></small>}
         </label>
+        {photoOcrDims !== null && (photoOcrDims.width < 600 || photoOcrDims.height < 600) && (
+          <div className="alert-banner alert-banner--warn" role="status">
+            <span>
+              ⚠ {isAr
+                ? `دقة الصورة منخفضة (${String(photoOcrDims.width)} × ${String(photoOcrDims.height)} بكسل) — قد تتراجع دقة قراءة النص العربي. يُنصح بصورة أوضح (600+ بكسل أو 210 DPI).`
+                : `Low-resolution photo detected (${String(photoOcrDims.width)} × ${String(photoOcrDims.height)} px) — Arabic OCR accuracy may drop. Use a sharper image (600+ px / ~210 DPI) for best results.`}
+            </span>
+          </div>
+        )}
         <SegmentedControl
           label={isAr ? 'لغة النص داخل الصورة' : 'Text language in photo'}
           value={everyday.photoOcrLanguage}
@@ -1163,10 +1350,48 @@ export function EverydayToolPanels({
               </button>
               <button
                 type="button"
-                className="btn btn--sm btn--primary"
+                className="btn btn--sm"
                 onClick={() => { void auditFamilyPacketsForDuplicates(familyMembers).then(setFamilyAudit); }}
               >
                 🔍 {isAr ? 'فحص تكرار الهويات والملفات' : 'Audit Duplicate IDs'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm btn--primary"
+                disabled={loadDocBufferById === undefined || familyExportBusy || !familyMembers.some((m) => m.docIds.length > 0)}
+                onClick={() => {
+                  if (loadDocBufferById === undefined) return;
+                  setFamilyExportBusy(true);
+                  setFamilyExportMsg(null);
+                  void (async () => {
+                    try {
+                      const docIds = Array.from(new Set(familyMembers.flatMap((m) => m.docIds)));
+                      const buffers = {} as Record<DocumentId, ArrayBuffer>;
+                      for (const id of docIds) {
+                        buffers[id] = await loadDocBufferById(id);
+                      }
+                      const { executeFamilyPacketsBundle } = await import('@core/engines/everyday/everydayStage2Engine');
+                      const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                      const res = await executeFamilyPacketsBundle(familyMembers, buffers, 'family-packets.zip', () => {});
+                      setFamilyAudit(res.audit);
+                      const zipArt = res.artifacts[0];
+                      if (zipArt !== undefined) {
+                        triggerArtifactDownload(zipArt);
+                        setFamilyExportMsg(
+                          isAr
+                            ? `✓ تم تصدير حزم العائلة (${String(familyMembers.filter((m) => m.docIds.length > 0).length)} أفراد) داخل ZIP مع تقرير الفحص.`
+                            : `✓ Exported family packets ZIP (${String(familyMembers.filter((m) => m.docIds.length > 0).length)} member(s)) with audit report.`,
+                        );
+                      }
+                    } catch (err) {
+                      setFamilyExportMsg(err instanceof Error ? err.message : (isAr ? 'تعذر تصدير حزم العائلة.' : 'Failed to export family packets.'));
+                    } finally {
+                      setFamilyExportBusy(false);
+                    }
+                  })();
+                }}
+              >
+                ⬇ {familyExportBusy ? (isAr ? 'جارٍ التجميع...' : 'Bundling...') : (isAr ? 'تصدير حزم العائلة (ZIP)' : 'Export Family Packets (ZIP)')}
               </button>
             </div>
             <ul className="doc-list">
@@ -1189,6 +1414,7 @@ export function EverydayToolPanels({
                 </li>
               ))}
             </ul>
+            {familyExportMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{familyExportMsg}</p>}
             {familyAudit !== null && (
               <div className={familyAudit.hasDuplicates ? 'alert-banner alert-banner--warn' : 'alert-banner alert-banner--safe'} role="status">
                 {familyAudit.hasDuplicates ? (
@@ -1229,6 +1455,53 @@ export function EverydayToolPanels({
             <input type="range" min={0.75} max={0.98} step={0.01} value={everyday.dupThreshold} onChange={(e) => { onChange('dupThreshold', Number(e.target.value) || 0.9); }} />
           </label>
         </div>
+        <details className="result-more-menu">
+          <summary>{isAr ? '🖋 العثور على النسخة الموقّعة بين المسودات المتشابهة (بدون ادعاء أصالة بصرية)' : '🖋 Find the Signed Copy Among Near-Identical Drafts (Ink & Form Diff)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn btn--sm btn--primary"
+              disabled={loadDocBufferById === undefined || loadedDocsMeta.length < 2 || signedDraftBusy}
+              onClick={() => {
+                if (loadDocBufferById === undefined) return;
+                setSignedDraftBusy(true);
+                void (async () => {
+                  try {
+                    const loaded = await Promise.all(
+                      loadedDocsMeta.map(async (d) => ({
+                        id: d.id,
+                        fileName: d.fileName,
+                        buffer: await loadDocBufferById(asDocumentId(d.id)),
+                      })),
+                    );
+                    const { scanPdfDraftsForSignedCopy } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                    setSignedDraftGroups(await scanPdfDraftsForSignedCopy(loaded));
+                  } catch {
+                    setSignedDraftGroups([]);
+                  } finally {
+                    setSignedDraftBusy(false);
+                  }
+                })();
+              }}
+            >
+              🔍 {signedDraftBusy ? (isAr ? 'جارٍ المقارنة...' : 'Comparing...') : (isAr ? `مقارنة ${String(loadedDocsMeta.length)} مسودات محمّلة` : `Compare ${String(loadedDocsMeta.length)} Loaded Drafts`)}
+            </button>
+            {signedDraftGroups !== null && signedDraftGroups.length === 0 && (
+              <p className="field-hint" style={{ margin: 0 }}>{isAr ? 'ارفع مسودتين متقاربتين بنفس عدد الصفحات للمقارنة.' : 'Load at least 2 drafts with the same page count to compare.'}</p>
+            )}
+            {signedDraftGroups !== null && signedDraftGroups.map((grp) => (
+              <div key={grp.groupKey} className="storage-explain-box" role="status">
+                <strong>{grp.groupKey}</strong>
+                <p style={{ margin: '0.25rem 0' }}>
+                  {isAr
+                    ? `النسخة الأكثر احتواءً على علامات/حقول: ${grp.candidateWithMostMarks} · الصفحات المختلفة: ${grp.differingPages1.join('، ') || 'لا يوجد'}`
+                    : `Draft with most marks/fields: ${grp.candidateWithMostMarks} · Differing pages: ${grp.differingPages1.join(', ') || 'none'}`}
+                </p>
+                <small className="text-warn">{isAr ? grp.authenticityDisclaimerAr : grp.authenticityDisclaimerEn}</small>
+              </div>
+            ))}
+          </div>
+        </details>
       </div>
     );
   }
@@ -1255,14 +1528,69 @@ export function EverydayToolPanels({
 
   if (activeTool === 'fill-acroform') {
     return (
-      <AcroFormFillerPanel
-        docKey={activeDocKey}
-        loadPdfBuffer={loadActivePdfBuffer}
-        values={everyday.acroFormValues}
-        exportMode={everyday.acroFormExportMode}
-        onChangeValues={(vals) => { onChange('acroFormValues', vals); }}
-        onChangeExportMode={(mode) => { onChange('acroFormExportMode', mode); }}
-      />
+      <div className="tool-panel">
+        <AcroFormFillerPanel
+          docKey={activeDocKey}
+          loadPdfBuffer={loadActivePdfBuffer}
+          values={everyday.acroFormValues}
+          exportMode={everyday.acroFormExportMode}
+          onChangeValues={(vals) => { onChange('acroFormValues', vals); }}
+          onChangeExportMode={(mode) => { onChange('acroFormExportMode', mode); }}
+        />
+        <details className="result-more-menu">
+          <summary>{isAr ? '♻ تجديد نموذج بأمان (نسخ الحقول المطابقة فقط وترك التوقيعات فارغة لموافقة جديدة)' : '♻ Renew a Form Safely (Copy Unchanged Fields Only, Keep Signatures Empty)'}</summary>
+          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+            <p className="field-hint" style={{ margin: 0 }}>
+              {isAr
+                ? 'ارفع النسخة الجديدة من النموذج هنا لمقارنتها بالملف النشط السابق ونسخ الحقول غير المتغيرة فقط مع إبقاء حقول التوقيع والإقرار فارغة.'
+                : 'Select the newer form edition below to compare field labels against the loaded previous form, copying only unchanged fields while leaving signatures empty for fresh consent.'}
+            </p>
+            <label className="btn btn--sm btn--primary">
+              <span>⬆ {isAr ? 'اختيار النسخة الجديدة وتجديد الحقول الآمنة' : 'Select New Form Edition & Copy Safe Fields'}</span>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const newFile = e.target.files?.[0];
+                  if (newFile !== undefined) {
+                    setFormRenewalMsg(null);
+                    void Promise.all([loadActivePdfBuffer(), newFile.arrayBuffer()])
+                      .then(async ([oldBuf, newBuf]) => {
+                        if (oldBuf === null) {
+                          setFormRenewalMsg(isAr ? 'ارفع النموذج القديم أولاً في مساحة العمل.' : 'Load the previous filled form in the workspace first.');
+                          return;
+                        }
+                        const { executeSafeFormRenewal } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                        const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
+                        const res = await executeSafeFormRenewal(oldBuf, newBuf, `renewed-${newFile.name}`);
+                        setFormRenewalComp(res.comparison);
+                        triggerArtifactDownload(res.artifact);
+                        setFormRenewalMsg(
+                          isAr
+                            ? `✓ تم نسخ ${String(res.copiedFieldsCount)} حقل مطابق وترك ${String(res.comparison.signatureClearedCount)} حقل توقيع/إقرار فارغاً لموافقة جديدة.`
+                            : `✓ Copied ${String(res.copiedFieldsCount)} unchanged field(s) and kept ${String(res.comparison.signatureClearedCount)} signature/consent field(s) empty.`,
+                        );
+                      })
+                      .catch((err: unknown) => {
+                        setFormRenewalMsg(err instanceof Error ? err.message : (isAr ? 'تعذر مقارنة نسختي النموذج.' : 'Failed to compare form editions.'));
+                      });
+                  }
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {formRenewalMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{formRenewalMsg}</p>}
+            {formRenewalComp !== null && (
+              <p className="field-hint" style={{ margin: 0 }}>
+                {isAr
+                  ? `مطابق للنسخ: ${String(formRenewalComp.copyableCount)} · توقيعات فارغة: ${String(formRenewalComp.signatureClearedCount)} · جديد/متغيّر للمراجعة: ${String(formRenewalComp.changedOrNewCount)} · محذوف: ${String(formRenewalComp.removedCount)}`
+                  : `Copyable: ${String(formRenewalComp.copyableCount)} · Signatures left empty: ${String(formRenewalComp.signatureClearedCount)} · Changed/New: ${String(formRenewalComp.changedOrNewCount)} · Removed: ${String(formRenewalComp.removedCount)}`}
+              </p>
+            )}
+          </div>
+        </details>
+      </div>
     );
   }
 

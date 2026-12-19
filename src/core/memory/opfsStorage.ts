@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from '../utils/preferencesStore';
 import { PdfToolboxDomainError } from '../errors';
 import type { DocumentId } from '../types';
 
@@ -55,7 +56,7 @@ export class HybridDocumentStore {
 
   private touchTabLease(): void {
     try {
-      window.localStorage.setItem(`${TAB_LEASE_PREFIX}${this.tabId}`, String(Date.now()));
+      if (!isUniversityLabModeActive()) window.localStorage.setItem(`${TAB_LEASE_PREFIX}${this.tabId}`, String(Date.now()));
     } catch {
       // Ignore private mode restrictions
     }

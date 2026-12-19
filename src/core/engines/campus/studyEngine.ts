@@ -2,6 +2,8 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PageSizes, StandardFonts, rgb,
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, NotePagePattern } from '../../types.campus';
+import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { detectIncrementalRevealSlides } from '../../utils/top10UpgradesUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
 const MM_TO_PT = 72 / 25.4;
@@ -40,9 +42,39 @@ export async function executeNupHandout(
   const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), {
     updateMetadata: false,
   });
-  const srcPages = srcDoc.getPages();
-  if (srcPages.length === 0) {
+  const allSrcPages = srcDoc.getPages();
+  if (allSrcPages.length === 0) {
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Document has no pages.');
+  }
+
+  let srcPages = allSrcPages;
+  if (op.deduplicateRevealSlides === true && allSrcPages.length > 1) {
+    onProgress(12, 'deduplicating-reveal-slides');
+    try {
+      const jsDoc = await openLocalPdfJsDocument(getBytes(sourceBuffers, op.documentId));
+      const slideTexts: string[] = [];
+      try {
+        for (let i = 0; i < jsDoc.numPages; i += 1) {
+          const p = await jsDoc.getPage(i + 1);
+          try {
+            const tc = await p.getTextContent();
+            slideTexts.push(tc.items.map((it) => it.str ?? '').join(' '));
+          } finally {
+            p.cleanup();
+          }
+        }
+      } finally {
+        await jsDoc.destroy();
+      }
+      const plan = detectIncrementalRevealSlides(slideTexts);
+      if (plan.removedCount > 0 && plan.keptIndices0.length > 0) {
+        srcPages = plan.keptIndices0
+          .map((idx0) => allSrcPages[idx0])
+          .filter((p): p is PDFPage => p !== undefined);
+      }
+    } catch {
+      srcPages = allSrcPages;
+    }
   }
 
   const outDoc = await PDFDocument.create();

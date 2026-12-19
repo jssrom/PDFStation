@@ -25,11 +25,11 @@ describe('v4.0 Stage 8 Mobile Store, Tauri 2, TWA & Release Alignment Suite', ()
       compileSdkVersion: number;
     };
 
-    expect(pkg.version).toBe('5.2.0');
-    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.2.0');
-    expect(tauri.version).toBe('5.2.0');
+    expect(pkg.version).toBe('5.4.0');
+    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.4.0');
+    expect(tauri.version).toBe('5.4.0');
     expect(tauri.bundle.fileAssociations[0]?.ext).toContain('pdf');
-    expect(twa.appVersionName).toBe('5.2.0');
+    expect(twa.appVersionName).toBe('5.4.0');
     expect(twa.targetSdkVersion).toBe(36);
     expect(twa.compileSdkVersion).toBe(36);
   });

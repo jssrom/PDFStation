@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from './preferencesStore';
 import type { FormFillOverlayItem } from '../types.everyday';
 
 const FORM_LAYOUTS_KEY = 'pdftoolbox.form.layouts.v1';
@@ -53,7 +54,7 @@ export function loadSavedFormLayouts(): readonly SavedFormLayout[] {
 
 export function saveFormLayouts(layouts: readonly SavedFormLayout[]): void {
   try {
-    window.localStorage.setItem(FORM_LAYOUTS_KEY, JSON.stringify(layouts.slice(0, 20)));
+    if (!isUniversityLabModeActive()) window.localStorage.setItem(FORM_LAYOUTS_KEY, JSON.stringify(layouts.slice(0, 20)));
   } catch {
     // Ignore restricted storage
   }

@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from './preferencesStore';
 import type { SavedBankQuestion } from '../types.teacher';
 
 const QUESTION_BANK_KEY = 'pdftoolbox.teacher.questionbank.v1';
@@ -67,7 +68,7 @@ export function loadQuestionBank(): readonly SavedBankQuestion[] {
 
 export function saveQuestionBank(questions: readonly SavedBankQuestion[]): void {
   try {
-    window.localStorage.setItem(QUESTION_BANK_KEY, JSON.stringify(questions.slice(0, 100)));
+    if (!isUniversityLabModeActive()) window.localStorage.setItem(QUESTION_BANK_KEY, JSON.stringify(questions.slice(0, 100)));
   } catch {
     // Ignore storage errors
   }

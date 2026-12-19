@@ -1,3 +1,4 @@
+import { isUniversityLabModeActive } from '@core/utils/preferencesStore';
 import {
   createContext,
   useCallback,
@@ -46,7 +47,7 @@ export function I18nProvider({ children }: { readonly children: ReactNode }) {
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
     try {
-      window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+      if (!isUniversityLabModeActive()) window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
     } catch {
       // Non-fatal in private browsing
     }

@@ -3,18 +3,24 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const OCR_CDN_PATHS = [
+  'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/',
+  'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/',
+  'https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0/',
+].join(' ');
+
 const PROD_CSP = [
   "default-src 'self'",
-  "script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net",
+  `script-src 'self' 'wasm-unsafe-eval' ${OCR_CDN_PATHS}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self' data:",
-  "worker-src 'self' blob: https://cdn.jsdelivr.net",
+  `worker-src 'self' blob: ${OCR_CDN_PATHS}`,
   "child-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'none'",
-  "connect-src 'self' blob: data: https://cdn.jsdelivr.net",
+  `connect-src 'self' blob: data: ${OCR_CDN_PATHS}`,
 ].join('; ');
 
 function strictProductionCspPlugin(): Plugin {
@@ -37,7 +43,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm,mjs}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,wasm,mjs}'],
         globIgnores: ['**/engine-ocr*'],
         maximumFileSizeToCacheInBytes: 35 * 1024 * 1024,
         cleanupOutdatedCaches: true,
@@ -60,8 +66,8 @@ export default defineConfig({
         description: 'All-in-one offline PDF workspace (130+ tools) — merge, compress, sign, redact, grade, and Arabic OCR 100% locally.',
         lang: 'ar',
         dir: 'rtl',
-        theme_color: '#090f1d',
-        background_color: '#090f1d',
+        theme_color: '#10132B',
+        background_color: '#10132B',
         display: 'standalone',
         start_url: '.',
         icons: [

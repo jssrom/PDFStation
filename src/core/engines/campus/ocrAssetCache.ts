@@ -114,9 +114,12 @@ export interface PreparedOcrWorkerConfig {
   readonly revokeBlobUrls: () => void;
 }
 
+export const OCR_CACHE_SHA256_HEADER = 'X-PDFStation-SHA256';
+
 export interface OcrCacheReadinessStatus {
   readonly runtimeReady: boolean;
   readonly languageReady: boolean;
+  readonly serviceWorkerControlling: boolean;
   readonly missingLanguages: readonly string[];
 }
 
@@ -125,8 +128,12 @@ export interface OcrCacheReadinessStatus {
  */
 export async function getOcrCacheReadiness(language: string): Promise<OcrCacheReadinessStatus> {
   const langs = parseOcrLanguageCodes(language);
+  const swControlling =
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    navigator.serviceWorker.controller !== null;
   if (typeof caches === 'undefined') {
-    return { runtimeReady: false, languageReady: false, missingLanguages: langs };
+    return { runtimeReady: false, languageReady: false, serviceWorkerControlling: swControlling, missingLanguages: langs };
   }
   try {
     const cache = await caches.open(OCR_PACK_CACHE_NAME);
@@ -151,10 +158,11 @@ export async function getOcrCacheReadiness(language: string): Promise<OcrCacheRe
     return {
       runtimeReady,
       languageReady: missingLanguages.length === 0,
+      serviceWorkerControlling: swControlling,
       missingLanguages,
     };
   } catch {
-    return { runtimeReady: false, languageReady: false, missingLanguages: langs };
+    return { runtimeReady: false, languageReady: false, serviceWorkerControlling: swControlling, missingLanguages: langs };
   }
 }
 
@@ -183,12 +191,17 @@ async function fetchAndValidateAsset(
       : spec.kind === 'gzip'
         ? 'application/gzip'
         : 'application/javascript; charset=utf-8';
+  const digestHex = await computeBytesSha256Hex(bytes);
   const cleanCopy = new Uint8Array(bytes.byteLength);
   cleanCopy.set(bytes);
+  const headers: Record<string, string> = { 'Content-Type': contentType };
+  if (digestHex.length === 64) {
+    headers[OCR_CACHE_SHA256_HEADER] = digestHex;
+  }
   return {
     response: new Response(cleanCopy.buffer, {
       status: 200,
-      headers: { 'Content-Type': contentType },
+      headers,
     }),
     bytes,
   };
@@ -224,9 +237,35 @@ export async function prepareLocalOcrWorkerOptions(
     ];
 
     const staged: { readonly url: string; readonly response: Response }[] = [];
+    let cachedWorkerBlob: Blob | null = null;
     for (const item of required) {
       const cached = await cache.match(item.url);
-      if (cached !== undefined) continue;
+      if (cached !== undefined) {
+        const pinnedDigest = cached.headers.get(OCR_CACHE_SHA256_HEADER);
+        const cachedBytes = new Uint8Array(await cached.clone().arrayBuffer());
+        if (pinnedDigest !== null && pinnedDigest.length === 64) {
+          const actualDigest = await computeBytesSha256Hex(cachedBytes);
+          if (actualDigest.length === 64 && actualDigest !== pinnedDigest.toLowerCase()) {
+            await cache.delete(item.url);
+            if (!allowRemoteModelDownload) {
+              throw new PdfToolboxDomainError(
+                'OCR_MODELS_NOT_INSTALLED',
+                `Cached OCR asset failed SHA-256 integrity re-verification (${item.label}). Re-download while online.`,
+              );
+            }
+          } else {
+            if (item.url === PINNED_OCR_ASSETS.workerUrl) {
+              cachedWorkerBlob = new Blob([cachedBytes], { type: 'application/javascript' });
+            }
+            continue;
+          }
+        } else {
+          if (item.url === PINNED_OCR_ASSETS.workerUrl) {
+            cachedWorkerBlob = new Blob([cachedBytes], { type: 'application/javascript' });
+          }
+          continue;
+        }
+      }
       if (!allowRemoteModelDownload) {
         throw new PdfToolboxDomainError(
           'OCR_MODELS_NOT_INSTALLED',
@@ -256,18 +295,26 @@ export async function prepareLocalOcrWorkerOptions(
       }
     }
 
+    const swControlling =
+      typeof navigator !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      navigator.serviceWorker.controller !== null;
+    const workerBlobUrl = !swControlling && cachedWorkerBlob !== null ? URL.createObjectURL(cachedWorkerBlob) : null;
+
     return {
       workerOptions: {
-        workerPath: PINNED_OCR_ASSETS.workerUrl,
+        workerPath: workerBlobUrl ?? PINNED_OCR_ASSETS.workerUrl,
         corePath: PINNED_OCR_ASSETS.coreJsUrl,
         langPath: PINNED_OCR_ASSETS.langBaseUrl,
-        workerBlobURL: true,
+        workerBlobURL: workerBlobUrl === null,
         cacheMethod: downloadedAssets.length > 0 ? 'write' : 'readOnly',
       },
       servedFromLocalCache: downloadedAssets.length === 0,
       downloadedAssets,
       downloadedBytes,
-      revokeBlobUrls: () => {},
+      revokeBlobUrls: () => {
+        if (workerBlobUrl !== null) URL.revokeObjectURL(workerBlobUrl);
+      },
     };
   }
 

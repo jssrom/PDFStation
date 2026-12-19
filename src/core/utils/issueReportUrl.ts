@@ -30,6 +30,9 @@ export function sanitizeDiagnosticText(raw: string): string {
   return raw
     .replace(/"[^"\n]{1,180}"/g, '[redacted]')
     .replace(/«[^»\n]{1,180}»/g, '[redacted]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[redacted-email]')
+    .replace(/(?:\+|00)\d[\d\s()-]{6,18}\d/g, '[redacted-phone]')
+    .replace(/(?<![0-9٠-٩])[0-9٠-٩]{7,14}(?![0-9٠-٩])/g, '[redacted-id]')
     .replace(/[A-Za-z]:\\[^\s,;:)]+/g, '[redacted-path]')
     .replace(/(?:\/[\p{L}\p{N}._ -]+){2,}/gu, '[redacted-path]')
     .replace(new RegExp(`[\\p{L}\\p{N}._-]+(?:\\s+[\\p{L}\\p{N}._-]+){0,3}\\.${FILE_EXT_GROUP}\\b`, 'giu'), '[redacted-file]')
