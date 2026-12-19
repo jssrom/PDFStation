@@ -154,6 +154,10 @@ export async function executeWalletCardCopy(
   if (totalPages === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'PDF has no pages.');
 
   const pageIdx0 = Math.max(0, Math.min(totalPages - 1, Math.round(input.pageNumber1) - 1));
+  const targetPage = srcDoc.getPage(pageIdx0);
+  if (!targetPage.node.has(PDFName.of('Contents'))) {
+    targetPage.drawRectangle({ x: 0, y: 0, width: 0, height: 0, opacity: 0 });
+  }
   const outDoc = await PDFDocument.create();
   const [embedded] = await outDoc.embedPdf(srcDoc, [pageIdx0]);
   if (embedded === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Failed to embed ticket page.');
@@ -364,6 +368,9 @@ export async function executeFormulaIndexPdf(
     // Embed original equation crop in left half of card
     const srcPg = srcPages[Math.max(0, Math.min(srcPages.length - 1, entry.box.pageIndex))];
     if (srcPg !== undefined) {
+      if (!srcPg.node.has(PDFName.of('Contents'))) {
+        srcPg.drawRectangle({ x: 0, y: 0, width: 0, height: 0, opacity: 0 });
+      }
       const { width: sw, height: sh } = srcPg.getSize();
       const left = Math.max(0, entry.box.xRatio * sw);
       const cropW = Math.max(24, entry.box.widthRatio * sw);

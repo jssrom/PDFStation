@@ -513,6 +513,9 @@ export async function exportPressCorrectionsPackPdf(
     // Crop region around pin on source page
     const sp = srcPages[Math.max(0, Math.min(srcPages.length - 1, pin.pageNumber1 - 1))];
     if (sp !== undefined) {
+      if (!sp.node.has(PDFName.of('Contents'))) {
+        sp.drawRectangle({ x: 0, y: 0, width: 0, height: 0, opacity: 0 });
+      }
       const { width: sw, height: sh } = sp.getSize();
       const cx = pin.xRatio * sw;
       const cy = (1 - pin.yRatio) * sh;

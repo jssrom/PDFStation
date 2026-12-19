@@ -110,7 +110,6 @@ export function auditWhiteOverprintContentStream(
     const line = raw.trim();
     if (line.length === 0) continue;
     if (/\bBT\b/.test(line)) inText = true;
-    if (/\bET\b/.test(line)) inText = false;
 
     const gsMatch = /\/([A-Za-z0-9_.-]+)\s+gs\b/.exec(line);
     if (gsMatch !== null) {
@@ -163,6 +162,8 @@ export function auditWhiteOverprintContentStream(
         detailAr: 'حد أبيض مع تفعيل Overprint — اطلب بروفة مطبعة لأن محاكاة الشاشة غير حاسمة.',
       });
     }
+
+    if (/\bET\b/.test(line)) inText = false;
   }
   return findings;
 }

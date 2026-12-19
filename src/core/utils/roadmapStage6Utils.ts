@@ -439,22 +439,23 @@ export interface SpokenRangeResolution {
 }
 
 const ARABIC_WORD_NUMBERS: Readonly<Record<string, number>> = {
-  اولى: 1, اول: 1, واحدة: 1, واحد: 1,
-  ثانية: 2, اثنتين: 2, صفحتين: 2, اثنين: 2,
-  ثلاث: 3, ثلاثة: 3,
-  اربع: 4, اربعة: 4,
-  خمس: 5, خمسة: 5,
-  ست: 6, ستة: 6,
-  سبع: 7, سبعة: 7,
-  ثمان: 8, ثمانية: 8,
-  تسع: 9, تسعة: 9,
-  عشر: 10, عشرة: 10,
-  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  عشرة: 10, عشر: 10,
+  تسعة: 9, تسع: 9,
+  ثمانية: 8, ثمان: 8,
+  سبعة: 7, سبع: 7,
+  ستة: 6, ست: 6,
+  خمسة: 5, خمس: 5,
+  اربعة: 4, اربع: 4,
+  ثلاثة: 3, ثلاث: 3,
+  صفحتين: 2, اثنتين: 2, اثنين: 2, ثانية: 2,
+  واحدة: 1, واحد: 1, اولى: 1,
+  ten: 10, nine: 9, eight: 8, seven: 7, six: 6, five: 5, four: 4, three: 3, two: 2, one: 1,
 };
 
 function parseSpokenCount(raw: string): number | null {
   const norm = normalizeLocalizedDigits(raw.normalize('NFKC'))
     .replace(/[أإآ]/g, 'ا')
+    .replace(/(?:^|\s)(?:اول|اخر|first|last)(?=$|\s)/gi, ' ')
     .trim()
     .toLowerCase();
   const numM = /(\d{1,3})/.exec(norm);
