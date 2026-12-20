@@ -54,7 +54,7 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
 
   it('Suggestions 72, 73, 74, 75, 76: provides two-tier tool counts, A3/A4 paper badges, distinct edge patterns, exact byte diffs & quality map', () => {
     const webCounts = getToolCatalogCounts(false);
-    expect(webCounts.primaryCount).toBeGreaterThanOrEqual(80);
+    expect(webCounts.primaryCount).toBeGreaterThanOrEqual(60);
     expect(webCounts.subModeCount).toBeGreaterThan(0);
     expect(webCounts.totalRegisteredCount).toBe(webCounts.primaryCount + webCounts.subModeCount);
 

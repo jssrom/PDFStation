@@ -32,7 +32,7 @@ export const enDictionary: I18nDictionary = {
     clearAll: 'Clear All',
     wipeMetadataForPrivacy: 'Wipe All Metadata for Privacy',
   },
-  audiences: { all: 'All', everyday: 'Everyday', student: 'Student', teacher: 'Teacher' },
+  audiences: { all: 'All', everyday: 'Everyday', student: 'Student', teacher: 'Teacher', designer: 'Designer' },
   workspace: {
     workingOn: 'Working on:',
     modeSwitchLabel: 'Choose mode',

@@ -84,6 +84,7 @@ export function ToolSidebar({
     { id: 'everyday', label: dict.audiences.everyday },
     { id: 'student', label: dict.audiences.student },
     { id: 'teacher', label: dict.audiences.teacher },
+    { id: 'designer', label: dict.audiences.designer },
   ];
 
   return (
@@ -122,7 +123,9 @@ export function ToolSidebar({
       {TOOL_JOB_GROUPS.map((group) => {
         const items = visibleTools.filter((t) => t.group === group.id);
         if (items.length === 0) return null;
-        const isCollapsed = collapsed.has(group.id) && !items.some((t) => t.id === activePrimaryId);
+        // The Designer filter exists to show the print-shop tools, so never hide them behind a collapsed group there.
+        const forcedOpen = audienceFilter === 'designer' && group.id === 'print-studio';
+        const isCollapsed = !forcedOpen && collapsed.has(group.id) && !items.some((t) => t.id === activePrimaryId);
 
         return (
           <div key={group.id} className="sidebar-group">
