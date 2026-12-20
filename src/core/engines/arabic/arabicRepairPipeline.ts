@@ -1,4 +1,5 @@
 import { reverseGraphemeClusters } from '../../utils/securityUtils';
+import { repairAppleLigatureTranspositions } from './arabicTextCore';
 
 export type ArabicDirectionMode = 'auto' | 'force-reverse' | 'keep-order';
 export type NumeralUnificationMode = 'keep' | 'western' | 'arabic-indic';
@@ -325,10 +326,9 @@ export function runArabicRepairPipeline(
       linesReversed += 1;
     }
 
-    // Count & normalize Unicode Presentation Forms (U+FB50-U+FEFF) -> standard Arabic
     const pfMatches = working.match(PRESENTATION_FORM_REGEX);
     if (pfMatches !== null) presentationFormsNormalized += pfMatches.length;
-    working = repairReversedArabicYears(working.normalize('NFKC'));
+    working = repairAppleLigatureTranspositions(repairReversedArabicYears(working.normalize('NFKC')));
 
     // Stage 5: Typographic cleanup
     if (options.stripTatweel) {

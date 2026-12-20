@@ -2,6 +2,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument, type PdfJsTextItem } from '../../rendering/pdfjsLoader';
+import { stripControlAndInvisibleChars } from '../arabic/arabicTextCore';
 import {
   DEFAULT_ARABIC_REPAIR_OPTIONS,
   isLowConfidenceArabicLine,
@@ -118,6 +119,8 @@ export function reconstructLinesByCoordinates(
   const fragments: PositionedFragment[] = [];
   for (const item of items) {
     if (typeof item.str !== 'string' || item.str.length === 0) continue;
+    const cleanItemStr = stripControlAndInvisibleChars(item.str);
+    if (cleanItemStr.length === 0) continue;
     const tr = item.transform;
     const fontSize = tr !== undefined ? Math.max(6, Math.hypot(tr[2] ?? 0, tr[3] ?? 12)) : 12;
     const width =
@@ -129,7 +132,7 @@ export function reconstructLinesByCoordinates(
       y: tr?.[5] ?? 0,
       width,
       fontSize,
-      str: item.str,
+      str: cleanItemStr,
     });
   }
   if (fragments.length === 0) return '';
@@ -241,7 +244,7 @@ export async function executeArabicTextFixer(
         const reconstructed = reconstructLinesByCoordinates(content.items);
         const repaired = runArabicRepairPipeline(reconstructed, {
           ...DEFAULT_ARABIC_REPAIR_OPTIONS,
-          directionMode: op.reverseVisualRtlRuns ? 'force-reverse' : 'auto',
+          directionMode: 'auto',
         });
         const lowLines = repaired.diagnostics.lowConfidenceLines ?? [];
         if (lowLines.length > 0) {

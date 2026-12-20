@@ -9,6 +9,7 @@ import type { EverydayToolOperation, QuickStampKind } from '../../types.everyday
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
 import { clampCanvasDimensions, containsArabicScript, getLocalIsoDate, prepareArabicPdfText, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
@@ -80,9 +81,10 @@ async function embedAnyImage(doc: PDFDocument, buffer: ArrayBuffer, mimeType: 'i
 }
 
 async function loadFont(doc: PDFDocument, arabicFontBytes: ArrayBuffer | undefined, bold = false): Promise<{ readonly font: PDFFont; readonly hasUnicodeFont: boolean }> {
-  if (arabicFontBytes !== undefined && arabicFontBytes.byteLength > 0) {
+  const resolvedBytes = await resolveDefaultArabicFontBytes(arabicFontBytes);
+  if (resolvedBytes !== null && resolvedBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
-    const font = await doc.embedFont(new Uint8Array(arabicFontBytes), {
+    const font = await doc.embedFont(new Uint8Array(resolvedBytes), {
       subset: false,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });

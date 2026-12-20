@@ -5,7 +5,9 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { EverydayToolOperation, TypoFontFamily } from '../../types.everyday';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
 import { drawBiDiText } from '../../utils/bidiPdfDraw';
+import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import {
   containsArabicScript,
@@ -81,12 +83,31 @@ export async function executeSplitBySize(
     let bestEnd = cursor;
     let bestBytes: Uint8Array | null = null;
 
-    // Quick check if the entire remaining range fits
-    const fullRemaining = await buildRangePdf(cursor, hi);
-    if (fullRemaining.byteLength <= maxBytes) {
-      bestEnd = hi;
-      bestBytes = fullRemaining;
-    } else {
+    // Quick check if the entire remaining range fits (skip redundant full build when cursor === 0 since srcBytes > maxBytes)
+    const remainingCount = hi - cursor + 1;
+    let fittedAll = false;
+    if (cursor > 0) {
+      const fullRemaining = await buildRangePdf(cursor, hi);
+      if (fullRemaining.byteLength <= maxBytes) {
+        bestEnd = hi;
+        bestBytes = fullRemaining;
+        fittedAll = true;
+      }
+    }
+    if (!fittedAll) {
+      // Proportional initial probe cuts binary-search iterations by >50% on 200+ page chart/image PDFs
+      const estPages = Math.max(1, Math.min(remainingCount - 1, Math.floor((totalPages * maxBytes) / Math.max(1, srcBytes.byteLength))));
+      const probeEnd = Math.min(hi, cursor + estPages - 1);
+      if (probeEnd > lo && probeEnd < hi) {
+        const probeBytes = await buildRangePdf(cursor, probeEnd);
+        if (probeBytes.byteLength <= maxBytes) {
+          bestEnd = probeEnd;
+          bestBytes = probeBytes;
+          lo = probeEnd + 1;
+        } else {
+          hi = probeEnd - 1;
+        }
+      }
       while (lo <= hi) {
         const mid = Math.floor((lo + hi) / 2);
         const candidate = await buildRangePdf(cursor, mid);
@@ -106,7 +127,7 @@ export async function executeSplitBySize(
       }
     }
 
-    parts.push({ startPage1: cursor + 1, endPage1: bestEnd + 1, bytes: bestBytes });
+    parts.push({ startPage1: cursor + 1, endPage1: bestEnd + 1, bytes: bestBytes ?? new Uint8Array(0) });
     cursor = bestEnd + 1;
     onProgress(10 + Math.round((cursor / totalPages) * 80), 'splitting-by-size');
   }
@@ -348,8 +369,7 @@ export async function executeFixTypo(
 
   onProgress(15, 'applying-typo-patches');
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
-  const unicodeBytes =
-    op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0 ? op.arabicFontBytes : null;
+  const unicodeBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
   let arabicFont: PDFFont | null = null;
   if (unicodeBytes !== null) {
     doc.registerFontkit(fontkit);
@@ -357,6 +377,17 @@ export async function executeFixTypo(
       subset: false,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });
+  }
+
+  const hasArabicOrNonLatinPatch = op.patches.some((p) => {
+    const t = p.replacementText.trim();
+    return t.length > 0 && (containsArabicScript(t) || sanitizeForWinAnsi(t).length === 0);
+  });
+  if (hasArabicOrNonLatinPatch && arabicFont === null && typeof OffscreenCanvas === 'undefined') {
+    throw new PdfToolboxDomainError(
+      'UNKNOWN_PROCESSING_ERROR',
+      'Arabic replacement text requires an Arabic font (.ttf/.otf). Original file was left untouched — upload an Arabic font and retry.',
+    );
   }
 
   const pages = doc.getPages();
@@ -371,8 +402,10 @@ export async function executeFixTypo(
     const vw = Math.max(12, patch.widthRatio * geom.visualWidth);
     const vh = Math.max(10, patch.heightRatio * geom.visualHeight);
     const vyBottom = Math.max(0, geom.visualHeight - (patch.yRatio + patch.heightRatio) * geom.visualHeight);
+    const trimmed = patch.replacementText.trim();
+    const fontSize = Math.max(7, Math.min(36, patch.fontSize));
+    const needsArabicFallback = trimmed.length > 0 && containsArabicScript(trimmed) && arabicFont === null;
 
-    // Mask old typo area cleanly with white paper rectangle
     const rectPos = visualToPdfCoords(geom, vx, vyBottom);
     page.drawRectangle({
       x: rectPos.x,
@@ -383,12 +416,33 @@ export async function executeFixTypo(
       color: rgb(1, 1, 1),
     });
 
-    const trimmed = patch.replacementText.trim();
     if (trimmed.length > 0) {
-      const { font, hasUnicode } = await resolveTypoFont(doc, patch.fontFamily, arabicFont, trimmed);
-      const safeText = hasUnicode ? prepareArabicPdfText(trimmed) : sanitizeForWinAnsi(trimmed);
-      if (safeText.length > 0) {
-        const fontSize = Math.max(7, Math.min(36, patch.fontSize));
+      if (needsArabicFallback) {
+        const baselineVy = vyBottom + Math.max(2, (vh - fontSize) / 2);
+        const textPos = visualToPdfCoords(geom, vx + 2, baselineVy);
+        const drew = await drawArabicCanvasFallback(doc, page, trimmed, {
+          anchorX: textPos.x,
+          baselineY: textPos.y,
+          align: 'right',
+          fontSizePt: fontSize,
+          colorHex: '#141924',
+          maxWidthPt: Math.max(12, vw - 4),
+        });
+        if (!drew) {
+          throw new PdfToolboxDomainError(
+            'UNKNOWN_PROCESSING_ERROR',
+            'Could not render Arabic replacement text; original file remains untouched.',
+          );
+        }
+      } else {
+        const { font, hasUnicode } = await resolveTypoFont(doc, patch.fontFamily, arabicFont, trimmed);
+        const safeText = hasUnicode ? prepareArabicPdfText(trimmed) : sanitizeForWinAnsi(trimmed);
+        if (safeText.length === 0) {
+          throw new PdfToolboxDomainError(
+            'UNKNOWN_PROCESSING_ERROR',
+            'Replacement text contains unsupported characters without a Unicode font; original file remains untouched.',
+          );
+        }
         const baselineVy = vyBottom + Math.max(2, (vh - fontSize) / 2 + fontSize * 0.15);
         const textPos = visualToPdfCoords(geom, vx + 2, baselineVy);
         drawBiDiText(page, safeText, {

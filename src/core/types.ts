@@ -177,6 +177,7 @@ export interface OutputArtifact {
     | 'text/csv'
     | 'image/svg+xml'
     | 'text/css'
+    | 'text/calendar'
     | 'application/json';
   readonly byteLength: number;
   readonly buffer: ArrayBuffer;
@@ -204,6 +205,25 @@ export interface OperationResult {
   readonly removedPages?: readonly number[];
   readonly strippedLinksCount?: number;
   readonly generatedOwnerPassword?: string;
+  readonly ocrNetworkTelemetry?: {
+    readonly servedFromLocalCache: boolean;
+    readonly downloadedAssets: readonly string[];
+    readonly downloadedBytes: number;
+    readonly sourceLabel: string;
+  };
+  readonly redactionReport?: {
+    readonly status: 'verified' | 'partial';
+    readonly totalMatchedRegions: number;
+    readonly missedTerms: readonly string[];
+    readonly termStats: readonly {
+      readonly term: string;
+      readonly matchCount: number;
+      readonly pages: readonly number[];
+    }[];
+    readonly pixelCoverageVerified: boolean;
+    readonly damagedTextLayerDetected: boolean;
+    readonly warningNote?: string;
+  };
   readonly preflightSummary?: {
     readonly pageCount: number;
     readonly uniquePageSizes: readonly string[];
@@ -228,6 +248,8 @@ export interface OperationResult {
       readonly pageNumber: number;
       readonly diffPercent: number;
       readonly status: 'identical' | 'changed' | 'added' | 'removed';
+      readonly largestClusterPixels?: number;
+      readonly changedTextSnippets?: readonly string[];
     }[];
   };
 }

@@ -131,7 +131,7 @@ body {
 
 .workspace-layout {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 1.25rem;
   margin-block-start: 1.25rem;
   align-items: start;
@@ -151,6 +151,16 @@ body {
   border-radius: var(--radius-md);
   background: var(--surface-card);
   border: 1px solid var(--border-subtle);
+}
+
+@media (min-width: 861px) {
+  .tool-sidebar {
+    position: sticky;
+    inset-block-start: 16px;
+    max-block-size: calc(100vh - 32px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 .tool-group-label {

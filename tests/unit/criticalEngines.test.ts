@@ -97,7 +97,7 @@ describe('v3.0 Stage 1 Critical Bug Regression Suite (Critical 1–8)', () => {
     expect(arMsg).not.toContain('tesseract-core');
 
     const enMsg = localizeToolboxError({ code: 'OCR_MODELS_NOT_INSTALLED', message: 'missing' }, 'en');
-    expect(enMsg).toContain('~12 MB');
+    expect(enMsg).toContain('20.9 MB');
   });
 
   it('C7: accurately sums multi-currency receipts with thousands commas, Arabic-Indic numerals, and 3-decimal OMR', () => {

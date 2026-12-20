@@ -147,135 +147,174 @@ export async function inspectPdfBuffer(
 
     isEncrypted = pdfDoc.isEncrypted || hasEncryptDict;
     pageCount = pdfDoc.getPageCount();
-    existingBookmarks = extractRootOutlines(pdfDoc).map((b) => ({ title: b.title, pageNumber: b.targetPageIndex + 1 }));
 
-    // F29: Measure real first-page TrimBox/CropBox geometry in mm & detect mixed page sizes
+    // Critical #5: Isolate every optional inspection check so a non-standard key
+    // (such as LibreOffice's array /OpenAction [1 0 R /XYZ null null 0]) never marks a valid PDF corrupted.
+    try {
+      existingBookmarks = extractRootOutlines(pdfDoc).map((b) => ({ title: b.title, pageNumber: b.targetPageIndex + 1 }));
+    } catch {
+      existingBookmarks = [];
+    }
+
     const parsedPages = pdfDoc.getPages();
-    const firstPg = parsedPages[0];
-    if (firstPg !== undefined) {
-      const ptToMm = 25.4 / 72;
-      const g0 = getVisualPageGeometry(firstPg);
-      const trim0 = firstPg.getTrimBox();
-      const swapped0 = g0.rotation === 90 || g0.rotation === 270;
-      const w0Mm = Number(((swapped0 ? trim0.height : trim0.width) * ptToMm).toFixed(1));
-      const h0Mm = Number(((swapped0 ? trim0.width : trim0.height) * ptToMm).toFixed(1));
-      let mixedSizes = false;
-      for (let piIdx = 1; piIdx < parsedPages.length; piIdx += 1) {
-        const pg = parsedPages[piIdx];
-        if (pg === undefined) continue;
-        const g = getVisualPageGeometry(pg);
-        const tr = pg.getTrimBox();
-        const sw = g.rotation === 90 || g.rotation === 270;
-        const wMm = Number(((sw ? tr.height : tr.width) * ptToMm).toFixed(1));
-        const hMm = Number(((sw ? tr.width : tr.height) * ptToMm).toFixed(1));
-        if (Math.abs(wMm - w0Mm) > 1.5 || Math.abs(hMm - h0Mm) > 1.5) {
-          mixedSizes = true;
-          break;
+    try {
+      const firstPg = parsedPages[0];
+      if (firstPg !== undefined) {
+        const ptToMm = 25.4 / 72;
+        const g0 = getVisualPageGeometry(firstPg);
+        const trim0 = firstPg.getTrimBox();
+        const swapped0 = g0.rotation === 90 || g0.rotation === 270;
+        const w0Mm = Number(((swapped0 ? trim0.height : trim0.width) * ptToMm).toFixed(1));
+        const h0Mm = Number(((swapped0 ? trim0.width : trim0.height) * ptToMm).toFixed(1));
+        let mixedSizes = false;
+        for (let piIdx = 1; piIdx < parsedPages.length; piIdx += 1) {
+          const pg = parsedPages[piIdx];
+          if (pg === undefined) continue;
+          const g = getVisualPageGeometry(pg);
+          const tr = pg.getTrimBox();
+          const sw = g.rotation === 90 || g.rotation === 270;
+          const wMm = Number(((sw ? tr.height : tr.width) * ptToMm).toFixed(1));
+          const hMm = Number(((sw ? tr.width : tr.height) * ptToMm).toFixed(1));
+          if (Math.abs(wMm - w0Mm) > 1.5 || Math.abs(hMm - h0Mm) > 1.5) {
+            mixedSizes = true;
+            break;
+          }
         }
+        firstPageGeometryMm = { widthMm: w0Mm, heightMm: h0Mm, rotation: g0.rotation, mixedSizes };
       }
-      firstPageGeometryMm = { widthMm: w0Mm, heightMm: h0Mm, rotation: g0.rotation, mixedSizes };
+    } catch {
+      // Optional geometry check
     }
 
-    // F12: Check Catalog /OpenAction semantically & record confirmed object IDs
-    const openActionDict = pdfDoc.catalog.lookupMaybe(PDFName.of('OpenAction'), PDFDict);
-    if (openActionDict !== undefined) {
-      const subtype = openActionDict.get(PDFName.of('S'));
-      const subtypeName = subtype instanceof PDFName ? subtype.decodeText() : '';
-      if (DANGEROUS_ACTION_SUBTYPES.has(subtypeName) || openActionDict.has(PDFName.of('JS'))) {
-        confirmedTokenSet.add('/OpenAction');
-        confirmedScriptObjects.push(`Catalog /OpenAction (/${subtypeName || 'JS'})`);
+    // F12 + Critical #5: Accept both PDFDict actions and PDFArray destinations ([1 0 R /XYZ null null 0])
+    try {
+      const openActionRaw = pdfDoc.catalog.get(PDFName.of('OpenAction'));
+      const openActionObj = openActionRaw !== undefined ? pdfDoc.context.lookup(openActionRaw) : undefined;
+      if (openActionObj instanceof PDFDict) {
+        const subtype = openActionObj.get(PDFName.of('S'));
+        const subtypeName = subtype instanceof PDFName ? subtype.decodeText() : '';
+        if (DANGEROUS_ACTION_SUBTYPES.has(subtypeName) || openActionObj.has(PDFName.of('JS'))) {
+          confirmedTokenSet.add('/OpenAction');
+          confirmedScriptObjects.push(`Catalog /OpenAction (/${subtypeName || 'JS'})`);
+        }
       }
+    } catch {
+      // Ignore unusual /OpenAction shapes
     }
 
-    for (const [ref, obj] of pdfDoc.context.enumerateIndirectObjects()) {
-      if (!(obj instanceof PDFDict)) continue;
+    try {
+      for (const [ref, obj] of pdfDoc.context.enumerateIndirectObjects()) {
+        if (!(obj instanceof PDFDict)) continue;
 
-      const typeVal = obj.get(PDFName.of('Type'));
-      if (typeVal instanceof PDFName && typeVal.decodeText() === 'Sig') {
-        hasDigitalSignature = true;
-        sigCount = Math.max(sigCount, 1);
-      }
-
-      for (const [keyObj, valObj] of obj.entries()) {
-        const keyName = `/${keyObj.decodeText()}`;
-        const mappedKey = DANGEROUS_DICT_KEYS.get(keyName);
-        if (mappedKey !== undefined) {
-          confirmedTokenSet.add(mappedKey);
-          confirmedScriptObjects.push(`obj ${ref.toString()} (${keyName})`);
+        const typeVal = obj.get(PDFName.of('Type'));
+        if (typeVal instanceof PDFName && typeVal.decodeText() === 'Sig') {
+          hasDigitalSignature = true;
+          sigCount = Math.max(sigCount, 1);
         }
-        if (valObj instanceof PDFName) {
-          const valName = `/${valObj.decodeText()}`;
-          const mappedVal = DANGEROUS_DICT_KEYS.get(valName);
-          if (mappedVal !== undefined) {
-            confirmedTokenSet.add(mappedVal);
-            confirmedScriptObjects.push(`obj ${ref.toString()} (${keyName} ${valName})`);
+
+        for (const [keyObj, valObj] of obj.entries()) {
+          const keyName = `/${keyObj.decodeText()}`;
+          const mappedKey = DANGEROUS_DICT_KEYS.get(keyName);
+          if (mappedKey !== undefined) {
+            confirmedTokenSet.add(mappedKey);
+            confirmedScriptObjects.push(`obj ${ref.toString()} (${keyName})`);
+          }
+          if (valObj instanceof PDFName) {
+            const valName = `/${valObj.decodeText()}`;
+            const mappedVal = DANGEROUS_DICT_KEYS.get(valName);
+            if (mappedVal !== undefined) {
+              confirmedTokenSet.add(mappedVal);
+              confirmedScriptObjects.push(`obj ${ref.toString()} (${keyName} ${valName})`);
+            }
           }
         }
       }
+    } catch {
+      // Ignore malformed indirect objects
     }
 
-    const namesDict = pdfDoc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
-    const efTree = namesDict?.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
-    const collectNameTreeNames = (node: PDFDict | undefined, depth = 0): void => {
-      if (node === undefined || depth > 8) return;
-      const namesArr = node.lookupMaybe(PDFName.of('Names'), PDFArray);
-      if (namesArr !== undefined) {
-        for (let ni = 0; ni < namesArr.size(); ni += 2) {
-          const k = namesArr.get(ni);
-          const nm = k instanceof PDFString || k instanceof PDFHexString ? k.decodeText().trim() : `attachment-${String(attachmentNames.length + 1)}`;
-          if (nm.length > 0) attachmentNames.push(nm);
+    try {
+      const namesRaw = pdfDoc.catalog.get(PDFName.of('Names'));
+      const namesDict = namesRaw !== undefined ? pdfDoc.context.lookup(namesRaw) : undefined;
+      const efRaw = namesDict instanceof PDFDict ? namesDict.get(PDFName.of('EmbeddedFiles')) : undefined;
+      const efTree = efRaw !== undefined ? pdfDoc.context.lookup(efRaw) : undefined;
+      const collectNameTreeNames = (node: unknown, depth = 0): void => {
+        if (!(node instanceof PDFDict) || depth > 8) return;
+        const namesArrRaw = node.get(PDFName.of('Names'));
+        const namesArr = namesArrRaw !== undefined ? pdfDoc.context.lookup(namesArrRaw) : undefined;
+        if (namesArr instanceof PDFArray) {
+          for (let ni = 0; ni < namesArr.size(); ni += 2) {
+            const k = namesArr.get(ni);
+            const nm = k instanceof PDFString || k instanceof PDFHexString ? k.decodeText().trim() : `attachment-${String(attachmentNames.length + 1)}`;
+            if (nm.length > 0) attachmentNames.push(nm);
+          }
         }
-      }
-      const kidsArr = node.lookupMaybe(PDFName.of('Kids'), PDFArray);
-      if (kidsArr !== undefined) {
-        for (let ki = 0; ki < kidsArr.size(); ki += 1) {
-          collectNameTreeNames(kidsArr.lookupMaybe(ki, PDFDict), depth + 1);
+        const kidsArrRaw = node.get(PDFName.of('Kids'));
+        const kidsArr = kidsArrRaw !== undefined ? pdfDoc.context.lookup(kidsArrRaw) : undefined;
+        if (kidsArr instanceof PDFArray) {
+          for (let ki = 0; ki < kidsArr.size(); ki += 1) {
+            const kidRef = kidsArr.get(ki);
+            collectNameTreeNames(kidRef !== undefined ? pdfDoc.context.lookup(kidRef) : undefined, depth + 1);
+          }
         }
-      }
-    };
-    collectNameTreeNames(efTree);
-    let pagesWithTextEvidence = 0;
-    const sampleLimit = Math.min(parsedPages.length, 15);
-    for (let pIdx = 0; pIdx < parsedPages.length; pIdx += 1) {
-      const pg = parsedPages[pIdx];
-      if (pg === undefined) continue;
-      if (pIdx < sampleLimit) {
-        const resDict = pg.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
-        const fontDict = resDict?.lookupMaybe(PDFName.of('Font'), PDFDict);
-        let hasFont = fontDict !== undefined && fontDict.entries().length > 0;
-        if (!hasFont) {
-          const xObjDict = resDict?.lookupMaybe(PDFName.of('XObject'), PDFDict);
-          if (xObjDict !== undefined) {
-            for (const [, xRef] of xObjDict.entries()) {
-              const xObj = pdfDoc.context.lookup(xRef);
-              if (xObj instanceof PDFRawStream && xObj.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) {
-                const subRes = xObj.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
-                const subFonts = subRes?.lookupMaybe(PDFName.of('Font'), PDFDict);
-                if (subFonts !== undefined && subFonts.entries().length > 0) {
-                  hasFont = true;
-                  break;
+      };
+      collectNameTreeNames(efTree);
+    } catch {
+      // Optional embedded-file tree inspection
+    }
+
+    try {
+      let pagesWithTextEvidence = 0;
+      const sampleLimit = Math.min(parsedPages.length, 15);
+      for (let pIdx = 0; pIdx < parsedPages.length; pIdx += 1) {
+        const pg = parsedPages[pIdx];
+        if (pg === undefined) continue;
+        if (pIdx < sampleLimit) {
+          const resDict = pg.node.normalizedEntries().Resources;
+          const fontRaw = resDict instanceof PDFDict ? resDict.get(PDFName.of('Font')) : undefined;
+          const fontDict = fontRaw !== undefined ? pdfDoc.context.lookup(fontRaw) : undefined;
+          let hasFont = fontDict instanceof PDFDict && fontDict.entries().length > 0;
+          if (!hasFont && resDict instanceof PDFDict) {
+            const xObjRaw = resDict.get(PDFName.of('XObject'));
+            const xObjDict = xObjRaw !== undefined ? pdfDoc.context.lookup(xObjRaw) : undefined;
+            if (xObjDict instanceof PDFDict) {
+              for (const [, xRef] of xObjDict.entries()) {
+                const xObj = pdfDoc.context.lookup(xRef);
+                if (xObj instanceof PDFRawStream && xObj.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) {
+                  const subResRaw = xObj.dict.get(PDFName.of('Resources'));
+                  const subRes = subResRaw !== undefined ? pdfDoc.context.lookup(subResRaw) : undefined;
+                  const subFontsRaw = subRes instanceof PDFDict ? subRes.get(PDFName.of('Font')) : undefined;
+                  const subFonts = subFontsRaw !== undefined ? pdfDoc.context.lookup(subFontsRaw) : undefined;
+                  if (subFonts instanceof PDFDict && subFonts.entries().length > 0) {
+                    hasFont = true;
+                    break;
+                  }
                 }
               }
             }
           }
+          if (hasFont) {
+            pagesWithTextEvidence += 1;
+          }
         }
-        if (hasFont) {
-          pagesWithTextEvidence += 1;
+        const annotsRaw = pg.node.get(PDFName.of('Annots'));
+        const annots = annotsRaw !== undefined ? pdfDoc.context.lookup(annotsRaw) : undefined;
+        if (annots instanceof PDFArray) {
+          for (let ai = 0; ai < annots.size(); ai += 1) {
+            const aRef = annots.get(ai);
+            const aDict = aRef !== undefined ? pdfDoc.context.lookup(aRef) : undefined;
+            if (aDict instanceof PDFDict && aDict.get(PDFName.of('Subtype')) === PDFName.of('FileAttachment')) {
+              const tObj = aDict.get(PDFName.of('T'));
+              const nm = tObj instanceof PDFString || tObj instanceof PDFHexString ? tObj.decodeText().trim() : `annotation-file-${String(attachmentNames.length + 1)}`;
+              attachmentNames.push(nm);
+            }
+          }
         }
       }
-      const annots = pg.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
-      if (annots === undefined) continue;
-      for (let ai = 0; ai < annots.size(); ai += 1) {
-        const aDict = annots.lookupMaybe(ai, PDFDict);
-        if (aDict?.get(PDFName.of('Subtype')) === PDFName.of('FileAttachment')) {
-          const tObj = aDict.get(PDFName.of('T'));
-          const nm = tObj instanceof PDFString || tObj instanceof PDFHexString ? tObj.decodeText().trim() : `annotation-file-${String(attachmentNames.length + 1)}`;
-          attachmentNames.push(nm);
-        }
-      }
+      if (parsedPages.length > 0) estimatedHasTextLayer = pagesWithTextEvidence > 0;
+    } catch {
+      // Optional text-layer & attachment scan
     }
-
-    if (parsedPages.length > 0) estimatedHasTextLayer = pagesWithTextEvidence > 0;
 
     try {
       hasFormFields = pdfDoc.getForm().getFields().length > 0;
@@ -283,22 +322,26 @@ export async function inspectPdfBuffer(
       hasFormFields = containsBytePattern(bytes, '/AcroForm');
     }
 
-    const rawKeywords = pdfDoc.getKeywords();
-    const keywords =
-      rawKeywords !== undefined && rawKeywords.trim().length > 0
-        ? rawKeywords.split(/[,;]+/).map((k) => k.trim()).filter((k) => k.length > 0)
-        : [];
+    try {
+      const rawKeywords = pdfDoc.getKeywords();
+      const keywords =
+        rawKeywords !== undefined && rawKeywords.trim().length > 0
+          ? rawKeywords.split(/[,;]+/).map((k) => k.trim()).filter((k) => k.length > 0)
+          : [];
 
-    metadata = {
-      title: pdfDoc.getTitle() ?? null,
-      author: pdfDoc.getAuthor() ?? null,
-      subject: pdfDoc.getSubject() ?? null,
-      keywords,
-      creator: pdfDoc.getCreator() ?? null,
-      producer: pdfDoc.getProducer() ?? null,
-      creationDate: formatOptionalDate(pdfDoc.getCreationDate()),
-      modificationDate: formatOptionalDate(pdfDoc.getModificationDate()),
-    };
+      metadata = {
+        title: pdfDoc.getTitle() ?? null,
+        author: pdfDoc.getAuthor() ?? null,
+        subject: pdfDoc.getSubject() ?? null,
+        keywords,
+        creator: pdfDoc.getCreator() ?? null,
+        producer: pdfDoc.getProducer() ?? null,
+        creationDate: formatOptionalDate(pdfDoc.getCreationDate()),
+        modificationDate: formatOptionalDate(pdfDoc.getModificationDate()),
+      };
+    } catch {
+      metadata = createEmptyMetadata();
+    }
   } catch {
     isCorrupted = true;
   }

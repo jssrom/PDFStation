@@ -33,7 +33,7 @@ export interface UserPreferences {
   readonly documentDirection: DocumentDirectionPref;
 }
 
-export const CURRENT_WHATS_NEW_VERSION = '5.5.0';
+export const CURRENT_WHATS_NEW_VERSION = '5.8.3';
 
 export const DEFAULT_PREFS: UserPreferences = {
   uiMode: 'simple',

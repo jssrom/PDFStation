@@ -96,6 +96,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
   const [loupeTarget, setLoupeTarget] = useState<{ readonly fileName: string; readonly buffer: ArrayBuffer } | null>(null);
   const [desktopFolderHandle, setDesktopFolderHandle] = useState<DirectoryHandleLike | null>(null);
   const [folderSaveMsg, setFolderSaveMsg] = useState<string | null>(null);
+  const [partialRedactionConfirmed, setPartialRedactionConfirmed] = useState(false);
 
   useEffect(() => {
     setDownloadedItem(null);
@@ -105,6 +106,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
     setTestOpenStatus('idle');
     setLoupeTarget(null);
     setFolderSaveMsg(null);
+    setPartialRedactionConfirmed(false);
     const init: Record<number, string> = {};
     result.artifacts.forEach((a, idx) => { init[idx] = a.fileName; });
     setCustomNames(init);
@@ -136,7 +138,14 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
   return (
     <section className="card result-card" data-testid="result-card">
       <header className="result-header">
-        <h2 className="result-title" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}><span className="result-check-anim" aria-hidden="true">✓</span>{result.artifacts.length === 0 ? (isAr ? "اكتمل الفحص المحلي" : "Local Check Complete") : dict.app.readyResultTitle}</h2>
+        <h2 className="result-title" style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+          <span className="result-check-anim" aria-hidden="true">{result.redactionReport?.status === 'partial' ? '⚠' : '✓'}</span>
+          {result.redactionReport?.status === 'partial'
+            ? (isAr ? 'اكتمل جزئياً — يرجى المراجعة قبل التنزيل' : 'Partly Done — Review Before Downloading')
+            : result.artifacts.length === 0
+              ? (isAr ? 'اكتمل الفحص المحلي' : 'Local Check Complete')
+              : dict.app.readyResultTitle}
+        </h2>
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           {(() => {
             const firstArt = result.artifacts[0];
@@ -199,6 +208,64 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
               ? `ملفك جاهز بحجم ${sizeLabel} (${String(result.artifacts.length)} ملف) — نُفّذ بالكامل داخل جهازك.`
               : `Your output is ready at ${sizeLabel} (${String(result.artifacts.length)} file${result.artifacts.length > 1 ? 's' : ''}) — processed 100% locally.`;
         return <p className="alert-body" style={{ marginBlockEnd: '0.6rem', fontWeight: 600 }}>{plainSentence}</p>;
+      })()}
+
+      {result.redactionReport !== undefined && (() => {
+        const rr = result.redactionReport;
+        const needsAck = rr.missedTerms.length > 0 && !partialRedactionConfirmed;
+        return (
+          <div className={rr.status === 'partial' ? 'alert-banner alert-banner--warn' : 'alert-banner alert-banner--safe'} role="status" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '0.45rem', marginBlockEnd: '0.6rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
+              <strong>
+                {rr.status === 'partial'
+                  ? (isAr
+                      ? `⚠ اكتمل جزئياً: تم طمس ${String(rr.totalMatchedRegions)} موضعاً، بينما لم يُعثر على ${String(rr.missedTerms.length)} عبارة.`
+                      : `⚠ Partly done: ${String(rr.totalMatchedRegions)} region(s) redacted, but ${String(rr.missedTerms.length)} search term(s) had 0 matches.`)
+                  : (isAr
+                      ? `✓ تم الطمس الدائم لـ ${String(rr.totalMatchedRegions)} موضعاً مع التحقق البصري من تغطية الصناديق.`
+                      : `✓ ${String(rr.totalMatchedRegions)} region(s) permanently redacted & independently pixel-verified.`)}
+              </strong>
+              {rr.damagedTextLayerDetected && onJumpToFixTool !== undefined && (
+                <button type="button" className="btn btn--sm" onClick={() => { onJumpToFixTool('offline-ocr'); }}>
+                  🔎 {isAr ? 'تشغيل OCR المحلي أولاً' : 'Run Offline OCR First'}
+                </button>
+              )}
+            </div>
+            <div className="chips-scroll-row" role="list" aria-label={isAr ? 'تفصيل نتائج كل عبارة' : 'Per-term redaction counts'}>
+              {rr.termStats.map((st) => (
+                <span
+                  key={`rr-${st.term}`}
+                  role="listitem"
+                  className={st.matchCount === 0 ? 'send-badge send-badge--over' : 'send-badge send-badge--ok'}
+                >
+                  {st.matchCount === 0
+                    ? (isAr ? `✕ ${st.term}: 0 نتائج` : `✕ ${st.term}: 0 found`)
+                    : (isAr ? `✓ ${st.term}: ${String(st.matchCount)}` : `✓ ${st.term}: ${String(st.matchCount)} found`)}
+                </span>
+              ))}
+            </div>
+            {rr.warningNote !== undefined && <small className="field-hint" style={{ margin: 0 }}>{rr.warningNote}</small>}
+            {rr.missedTerms.length > 0 && (
+              <label className="checkbox-label" style={{ marginBlockStart: '0.2rem' }}>
+                <input
+                  type="checkbox"
+                  checked={partialRedactionConfirmed}
+                  onChange={(e) => { setPartialRedactionConfirmed(e.target.checked); }}
+                />
+                <span>
+                  {isAr
+                    ? 'أفهم أن بعض العبارات لم يُعثر عليها في طبقة النص وسأراجع الصفحات يدوياً قبل المشاركة.'
+                    : 'I understand some search terms had 0 matches and I will review the output before sharing.'}
+                </span>
+              </label>
+            )}
+            {needsAck && (
+              <small className="text-warn" style={{ fontWeight: 600 }}>
+                {isAr ? 'زر التنزيل مقفل مؤقتاً حتى تؤكّد المراجعة أعلاه.' : 'Download is paused until you confirm the missed-term warning above.'}
+              </small>
+            )}
+          </div>
+        );
       })()}
 
       {report !== undefined && (
@@ -299,6 +366,22 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             {testOpenStatus === 'ok' && <span className="badge-pill send-badge--ok">✓ {isAr ? 'كلمة المرور تفتح الملف بنجاح' : 'Password opens file cleanly'}</span>}
             {testOpenStatus === 'fail' && <span className="badge-pill send-badge--over">× {isAr ? 'كلمة المرور غير صحيحة' : 'Password rejected'}</span>}
           </div>
+          {diff?.pages.some((p) => (p.changedTextSnippets?.length ?? 0) > 0) && (
+            <div className="storage-explain-box" style={{ marginBlockStart: '0.5rem' }}>
+              <strong>📝 {isAr ? 'الفروقات النصية المكتشفة:' : 'Detected Text Changes:'}</strong>
+              <ul className="doc-list" style={{ marginBlockStart: '0.3rem' }}>
+                {diff?.pages
+                  .filter((p) => (p.changedTextSnippets?.length ?? 0) > 0)
+                  .slice(0, 8)
+                  .map((p) => (
+                    <li key={`tdiff-${String(p.pageNumber)}`} style={{ fontSize: '0.82rem' }}>
+                      <strong>{isAr ? `ص ${String(p.pageNumber)}:` : `Page ${String(p.pageNumber)}:`}</strong>{' '}
+                      {(p.changedTextSnippets ?? []).join(' · ')}
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 
@@ -467,7 +550,12 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                   </div>
                 </div>
               </div>
-              <button type="button" className="btn btn--primary" onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedItem({ index: idx, fileName: safeFinalName }); onArtifactDownloaded?.(safeFinalName); }}>
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={(result.redactionReport?.missedTerms.length ?? 0) > 0 && !partialRedactionConfirmed}
+                onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedItem({ index: idx, fileName: safeFinalName }); onArtifactDownloaded?.(safeFinalName); }}
+              >
                 ⬇ {dict.actions.download} ({formatBytes(artifact.byteLength)})
               </button>
             </div>

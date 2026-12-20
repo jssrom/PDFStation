@@ -14,9 +14,16 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
+import { drawBiDiText } from '../../utils/bidiPdfDraw';
+import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { containsArabicScript, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+import {
+  checkAppleVisionArabicSupport,
+  recognizePngWithAppleVision,
+  selectOptimalOcrBackend,
+} from '../../desktop/nativeOsBridge';
 import { prepareLocalOcrWorkerOptions } from './ocrAssetCache';
 
 interface TesseractLineLike {
@@ -92,6 +99,12 @@ export function splitLogicalOcrEmissionTokens(logicalText: string): readonly str
   return tokens;
 }
 
+/**
+ * Critical #4: Draws an invisible OCR text line using intact BiDi runs wrapped in
+ * `/Span << /ActualText <UTF-16BE> >> BDC ... EMC` so Poppler (`pdftotext`), MuPDF,
+ * and PDF.js extract whole Arabic words in exact logical Unicode order rather than
+ * reversed or separated single letters.
+ */
 export function drawLogicalInvisibleOcrLine(
   page: PDFPage,
   logicalText: string,
@@ -106,32 +119,33 @@ export function drawLogicalInvisibleOcrLine(
   const propsDict = page.doc.context.obj({
     ActualText: PDFHexString.fromText(clean),
   });
-  const resDict = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ?? page.doc.context.obj({});
-  page.node.set(PDFName.of('Resources'), resDict);
-  const propertiesDict = resDict.lookupMaybe(PDFName.of('Properties'), PDFDict) ?? page.doc.context.obj({});
+  const existingRes = page.node.normalizedEntries().Resources;
+  const resDict =
+    page.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ??
+    (() => {
+      const cloned = page.doc.context.obj({});
+      for (const [k, v] of existingRes.entries()) cloned.set(k, v);
+      page.node.set(PDFName.of('Resources'), cloned);
+      return cloned;
+    })();
+  const propsRaw = resDict.get(PDFName.of('Properties'));
+  const propsResolved = propsRaw !== undefined ? page.doc.context.lookup(propsRaw) : undefined;
+  const propertiesDict = propsResolved instanceof PDFDict ? propsResolved : page.doc.context.obj({});
   resDict.set(PDFName.of('Properties'), propertiesDict);
   const propKey = PDFName.of(`OCR${String(propertiesDict.entries().length)}`);
   propertiesDict.set(propKey, page.doc.context.register(propsDict));
 
   page.pushOperators(PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [PDFName.of('Span'), propKey]));
-  const tokens = splitLogicalOcrEmissionTokens(clean);
-  if (containsArabicScript(clean) && tokens.length > 1) {
-    let cursorX = x;
-    for (const tok of tokens) {
-      page.drawText(tok, {
-        x: cursorX,
-        y,
-        size,
-        font,
-        color: rgb(0, 0, 0),
-        opacity: 0.001,
-      });
-      try {
-        cursorX += Math.max(size * 0.25, font.widthOfTextAtSize(tok, size));
-      } catch {
-        cursorX += size * 0.45;
-      }
-    }
+  if (containsArabicScript(clean)) {
+    drawBiDiText(page, clean, {
+      x,
+      y,
+      size,
+      font,
+      color: rgb(0, 0, 0),
+      opacity: 0.001,
+      baseDir: 'rtl',
+    });
   } else {
     page.drawText(clean, {
       x,
@@ -157,16 +171,22 @@ export async function executeOfflineOcr(
   op: Extract<CampusToolOperation, { readonly tool: 'offline-ocr' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
-): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly extractedText: string }> {
+): Promise<{
+  readonly artifacts: readonly OutputArtifact[];
+  readonly extractedText: string;
+  readonly ocrNetworkTelemetry: {
+    readonly servedFromLocalCache: boolean;
+    readonly downloadedAssets: readonly string[];
+    readonly downloadedBytes: number;
+    readonly sourceLabel: string;
+  };
+}> {
   const buf = sourceBuffers[op.documentId];
   if (buf === undefined) {
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   }
 
-  const unicodeBytes =
-    op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0
-      ? op.arabicFontBytes
-      : null;
+  const unicodeBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
   const requestsArabic = op.language.toLowerCase().includes('ara');
 
   // F21: Never produce a "searchable" Arabic PDF with zero embedded Arabic characters!
@@ -178,6 +198,32 @@ export async function executeOfflineOcr(
   }
 
   onProgress(5, 'loading-ocr-engine');
+  const visionCaps = await checkAppleVisionArabicSupport();
+  const preferredBackend = selectOptimalOcrBackend(op.language, visionCaps);
+  const tryVisionRecognition = async (
+    pngBytes: Uint8Array,
+    widthPx: number,
+    heightPx: number,
+  ): Promise<{ readonly text: string; readonly lines: readonly TesseractLineLike[] } | null> => {
+    if (preferredBackend !== 'apple-vision') return null;
+    const chunks: string[] = [];
+    for (let k = 0; k < pngBytes.length; k += 0x8000) {
+      chunks.push(String.fromCharCode(...pngBytes.subarray(k, k + 0x8000)));
+    }
+    const visionLines = await recognizePngWithAppleVision({
+      pngBase64: btoa(chunks.join('')),
+      imageWidthPx: widthPx,
+      imageHeightPx: heightPx,
+      preferredLanguages: op.language.toLowerCase().includes('ara') ? ['ar-SA', 'en-US'] : ['en-US'],
+    });
+    if (visionLines === null || visionLines.length === 0) return null;
+    const mapped: TesseractLineLike[] = visionLines.map((ln) => ({
+      text: ln.text,
+      bbox: { x0: ln.x0, y0: ln.y0, x1: ln.x1, y1: ln.y1 },
+    }));
+    return { text: mapped.map((m) => m.text).join('\n'), lines: mapped };
+  };
+
   const prepared = await prepareLocalOcrWorkerOptions(op.language, op.allowRemoteModelDownload === true);
   let tesseractWorker: TesseractWorkerLike;
 
@@ -218,7 +264,15 @@ export async function executeOfflineOcr(
 
       const pngCopy = new Uint8Array(pngRendered.bytes.byteLength);
       pngCopy.set(pngRendered.bytes);
-      const recognized = await tesseractWorker.recognize(new Blob([pngCopy.buffer], { type: 'image/png' }));
+      const visionOut = await tryVisionRecognition(
+        pngCopy,
+        Math.max(1, Math.round((pngRendered.pageWidthPt * op.dpi) / 72)),
+        Math.max(1, Math.round((pngRendered.pageHeightPt * op.dpi) / 72)),
+      );
+      const recognized =
+        visionOut !== null
+          ? { data: visionOut }
+          : await tesseractWorker.recognize(new Blob([pngCopy.buffer], { type: 'image/png' }));
       const pageText = recognized.data.text.trim();
       transcripts.push(`--- Page ${String(i + 1)} ---\n${pageText}`);
 
@@ -270,16 +324,23 @@ export async function executeOfflineOcr(
   }
 
   const savedPdf = await outDoc.save({ useObjectStreams: true });
+  const mbDownloaded = prepared.downloadedBytes > 0 ? (prepared.downloadedBytes / 1_000_000).toFixed(2) : '0.00';
   const cacheSummary = prepared.servedFromLocalCache
-    ? 'OCR runtime & models served 100% from local offline cache (0 network requests).'
-    : `Downloaded & cached locally for offline use: ${prepared.downloadedAssets.join(', ')}${prepared.downloadedBytes > 0 ? ` (${(prepared.downloadedBytes / 1_000_000).toFixed(2)} MB)` : ''}.`;
-  const layerSummary = `Searchable PDF layer embedded: ${String(embeddedTotalChars)} chars (${String(embeddedArabicChars)} Arabic chars) in logical Unicode order.`;
+    ? 'OCR runtime & language data served 100% from local offline cache (0 network requests).'
+    : `OCR files downloaded once from ${prepared.sourceLabel}: ${prepared.downloadedAssets.join(', ')} (${mbDownloaded} MB) and cached locally for offline use.`;
+  const layerSummary = `Searchable PDF layer embedded: ${String(embeddedTotalChars)} chars (${String(embeddedArabicChars)} Arabic chars) with intact RTL BiDi runs + /ActualText logical spans.`;
   const fullTranscript = `[OCR Audit] ${cacheSummary}\n[OCR Audit] ${layerSummary}\n\n${transcripts.join('\n\n')}`;
   const txtBytes = new TextEncoder().encode(`\uFEFF${fullTranscript}`);
   onProgress(100, 'done');
 
   return {
     extractedText: fullTranscript,
+    ocrNetworkTelemetry: {
+      servedFromLocalCache: prepared.servedFromLocalCache,
+      downloadedAssets: prepared.downloadedAssets,
+      downloadedBytes: prepared.downloadedBytes,
+      sourceLabel: prepared.sourceLabel,
+    },
     artifacts: [
       { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: savedPdf.byteLength, buffer: toIndependentBuffer(savedPdf) },
       { fileName: `${op.outputFileName.replace(/\.pdf$/i, '')}_ocr.txt`, mimeType: 'text/plain', byteLength: txtBytes.byteLength, buffer: toIndependentBuffer(txtBytes) },

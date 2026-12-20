@@ -1,12 +1,15 @@
 import fontkit from '@pdf-lib/fontkit';
-import { unzlibSync } from 'fflate';
+import { safeUnzlibSync } from '../../utils/safeInflate';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFonts, degrees, rgb } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, PreflightIssue, PreflightReport, VisualDiffPageSummary, VisualDiffReport } from '../../types.campus';
+import { cleanArabicExtractedText } from '../arabic/arabicTextCore';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
+import { getVisualPageGeometry } from '../../utils/pageGeometry';
 import { generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import { purgeAllMetadataObjectsFromDoc, type ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
@@ -51,6 +54,126 @@ function tokenizePageText(raw: string): ReadonlySet<string> {
   return new Set(words);
 }
 
+/**
+ * Critical #3: Detects localized clusters of changed pixels (e.g. a 2-digit exam date
+ * or course-code change like 2026/12/21 -> 28 or COMP2101 -> COMP2102) even when total
+ * page diff is 0.02%, using 8-connected 12x12 tiles so glyph strokes merge cleanly while
+ * isolated 1-2 px anti-aliasing noise is ignored.
+ */
+export function analyzeLocalizedPixelDiffClusters(
+  changedMask: Uint8Array,
+  width: number,
+  height: number,
+): { readonly largestClusterPixels: number; readonly hasMeaningfulChange: boolean } {
+  if (width <= 0 || height <= 0) return { largestClusterPixels: 0, hasMeaningfulChange: false };
+  const tileSize = 12;
+  const cols = Math.ceil(width / tileSize);
+  const rows = Math.ceil(height / tileSize);
+  const tileCounts = new Uint16Array(cols * rows);
+
+  for (let y = 0; y < height; y += 1) {
+    const tr = Math.floor(y / tileSize);
+    const rowOff = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if ((changedMask[rowOff + x] ?? 0) !== 0) {
+        const tc = Math.floor(x / tileSize);
+        const idx = tr * cols + tc;
+        tileCounts[idx] = (tileCounts[idx] ?? 0) + 1;
+      }
+    }
+  }
+
+  const visited = new Uint8Array(cols * rows);
+  let largestClusterPixels = 0;
+  const queue: number[] = [];
+
+  for (let idx = 0; idx < tileCounts.length; idx += 1) {
+    if ((tileCounts[idx] ?? 0) < 3 || visited[idx] === 1) continue;
+    visited[idx] = 1;
+    queue.length = 0;
+    queue.push(idx);
+    let clusterSum = 0;
+    let head = 0;
+
+    while (head < queue.length) {
+      const cur = queue[head] ?? 0;
+      head += 1;
+      clusterSum += tileCounts[cur] ?? 0;
+      const cr = Math.floor(cur / cols);
+      const cc = cur % cols;
+      for (let dr = -1; dr <= 1; dr += 1) {
+        for (let dc = -1; dc <= 1; dc += 1) {
+          if (dr === 0 && dc === 0) continue;
+          const nr = cr + dr;
+          const nc = cc + dc;
+          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+          const nIdx = nr * cols + nc;
+          if (visited[nIdx] === 0 && (tileCounts[nIdx] ?? 0) >= 2) {
+            visited[nIdx] = 1;
+            queue.push(nIdx);
+          }
+        }
+      }
+    }
+    if (clusterSum > largestClusterPixels) largestClusterPixels = clusterSum;
+  }
+
+  return {
+    largestClusterPixels,
+    hasMeaningfulChange: largestClusterPixels >= 18,
+  };
+}
+
+/**
+ * Critical #3: Compares normalized Arabic/Latin text tokens across two paired pages so
+ * small textual changes (changed exam dates, grades, course codes) are always detected
+ * and listed explicitly alongside pixel diff overlays.
+ */
+export function computeNormalizedPageTextDiff(
+  rawTextA: string,
+  rawTextB: string,
+): { readonly hasTextChanges: boolean; readonly changedSnippets: readonly string[] } {
+  const cleanA = cleanArabicExtractedText(rawTextA, { autoFixOrder: true, preserveLineBreaks: false });
+  const cleanB = cleanArabicExtractedText(rawTextB, { autoFixOrder: true, preserveLineBreaks: false });
+  if (cleanA.length === 0 && cleanB.length === 0) {
+    return { hasTextChanges: false, changedSnippets: [] };
+  }
+  const tokensA = cleanA.split(/\s+/).filter((t) => t.length > 0);
+  const tokensB = cleanB.split(/\s+/).filter((t) => t.length > 0);
+  const countsA = new Map<string, number>();
+  const countsB = new Map<string, number>();
+  for (const t of tokensA) countsA.set(t, (countsA.get(t) ?? 0) + 1);
+  for (const t of tokensB) countsB.set(t, (countsB.get(t) ?? 0) + 1);
+
+  const removed: string[] = [];
+  const added: string[] = [];
+  for (const [tok, cnt] of countsA.entries()) {
+    if (cnt > (countsB.get(tok) ?? 0)) removed.push(tok);
+  }
+  for (const [tok, cnt] of countsB.entries()) {
+    if (cnt > (countsA.get(tok) ?? 0)) added.push(tok);
+  }
+
+  const changedSnippets: string[] = [];
+  const pairCount = Math.min(removed.length, added.length, 6);
+  for (let i = 0; i < pairCount; i += 1) {
+    const r = removed[i];
+    const a = added[i];
+    if (r !== undefined && a !== undefined) changedSnippets.push(`${r} → ${a}`);
+  }
+  if (removed.length > pairCount) {
+    changedSnippets.push(`Removed: ${removed.slice(pairCount, pairCount + 4).join(', ')}`);
+  }
+  if (added.length > pairCount) {
+    changedSnippets.push(`Added: ${added.slice(pairCount, pairCount + 4).join(', ')}`);
+  }
+
+  return {
+    hasTextChanges: removed.length > 0 || added.length > 0,
+    changedSnippets,
+  };
+}
+
 export function computeTextJaccardSimilarity(textA: string, textB: string): number {
   const a = tokenizePageText(textA);
   const b = tokenizePageText(textB);
@@ -81,11 +204,25 @@ export function alignDraftPagesWithText(
 )[] {
   const m = fpsA.length;
   const n = fpsB.length;
+
+  const trimA = textsA.map((t) => t.trim());
+  const trimB = textsB.map((t) => t.trim());
+  const tokSetsA = trimA.map((t) => (t.length >= 12 ? tokenizePageText(t) : null));
+  const tokSetsB = trimB.map((t) => (t.length >= 12 ? tokenizePageText(t) : null));
+
   const pagesMatch = (i: number, j: number): boolean => {
-    const tA = (textsA[i] ?? '').trim();
-    const tB = (textsB[j] ?? '').trim();
-    if (tA.length >= 12 || tB.length >= 12) {
-      return computeTextJaccardSimilarity(tA, tB) >= 0.65;
+    const sA = tokSetsA[i] ?? null;
+    const sB = tokSetsB[j] ?? null;
+    if (sA !== null || sB !== null) {
+      if (sA === null || sB === null || sA.size === 0 || sB.size === 0) return false;
+      const small = sA.size <= sB.size ? sA : sB;
+      const large = sA.size <= sB.size ? sB : sA;
+      let inter = 0;
+      for (const tok of small) {
+        if (large.has(tok)) inter += 1;
+      }
+      const union = sA.size + sB.size - inter;
+      return union > 0 && inter / union >= 0.65;
     }
     const fA = fpsA[i];
     const fB = fpsB[j];
@@ -208,28 +345,6 @@ export function detectMissingReferencesSection(
   };
 }
 
-async function extractPageTextsSafely(bytes: Uint8Array): Promise<readonly string[]> {
-  try {
-    const jsDoc = await openLocalPdfJsDocument(bytes);
-    const out: string[] = [];
-    try {
-      for (let i = 0; i < jsDoc.numPages; i += 1) {
-        const p = await jsDoc.getPage(i + 1);
-        try {
-          const tc = await p.getTextContent();
-          out.push(tc.items.map((it) => it.str ?? '').join(' '));
-        } finally {
-          p.cleanup();
-        }
-      }
-    } finally {
-      await jsDoc.destroy();
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
 
 export async function executeVisualDiff(
   op: Extract<CampusToolOperation, { readonly tool: 'visual-diff' }>,
@@ -242,6 +357,8 @@ export async function executeVisualDiff(
   const outDoc = await PDFDocument.create();
   const legendFont = await outDoc.embedFont(StandardFonts.Helvetica);
   const pageSummaries: VisualDiffPageSummary[] = [];
+  let textsA: readonly string[] = [];
+  let textsB: readonly string[] = [];
 
   try {
     const fpsA: Uint8Array[] = [];
@@ -255,8 +372,10 @@ export async function executeVisualDiff(
       fpsB.push(computePageFingerprint(p.rgba, p.width, p.height));
     }
 
-    const textsA = await extractDraftPageTexts(getBytes(sourceBuffers, op.documentAId), sessionA.numPages);
-    const textsB = await extractDraftPageTexts(getBytes(sourceBuffers, op.documentBId), sessionB.numPages);
+    [textsA, textsB] = await Promise.all([
+      extractDraftPageTexts(getBytes(sourceBuffers, op.documentAId), sessionA.numPages),
+      extractDraftPageTexts(getBytes(sourceBuffers, op.documentBId), sessionB.numPages),
+    ]);
     const plan = alignDraftPagesWithText(textsA, textsB, fpsA, fpsB);
 
     for (let stepIdx = 0; stepIdx < plan.length; stepIdx += 1) {
@@ -298,9 +417,11 @@ export async function executeVisualDiff(
       const out = new Uint8ClampedArray(w * h * 4);
 
       let changedPixels = 0;
+      const changedMask = new Uint8Array(w * h);
       for (let y = 0; y < h; y += 1) {
+        const maskRowOff = y * w;
         for (let x = 0; x < w; x += 1) {
-          const dstIdx = (y * w + x) * 4;
+          const dstIdx = (maskRowOff + x) * 4;
           const hasA = x < rA.width && y < rA.height;
           const hasB = x < rB.width && y < rB.height;
           const idxA = (y * rA.width + x) * 4;
@@ -316,13 +437,12 @@ export async function executeVisualDiff(
           const delta = Math.abs(rAv - rBv) + Math.abs(gAv - gBv) + Math.abs(bAv - bBv);
           if (delta > 36) {
             changedPixels += 1;
+            changedMask[maskRowOff + x] = 1;
             const lumA = 0.299 * rAv + 0.587 * gAv + 0.114 * bAv;
             const lumB = 0.299 * rBv + 0.587 * gBv + 0.114 * bBv;
             if (lumB < lumA) {
-              // Added in Draft B -> Colour-blind-safe Blue (#0072B2)
               out[dstIdx] = 0; out[dstIdx + 1] = 114; out[dstIdx + 2] = 178; out[dstIdx + 3] = 255;
             } else {
-              // Removed from Draft A -> Colour-blind-safe Orange (#D55E00)
               out[dstIdx] = 213; out[dstIdx + 1] = 94; out[dstIdx + 2] = 0; out[dstIdx + 3] = 255;
             }
           } else {
@@ -334,8 +454,16 @@ export async function executeVisualDiff(
 
       const jpgBytes = await encodeRgbaBuffer(out, w, h, 'image/jpeg', 0.84);
       const diffPercent = Number(((changedPixels / Math.max(1, w * h)) * 100).toFixed(2));
-      const isChanged = diffPercent >= 0.05;
-      pageSummaries.push({ pageNumber: displayNum, diffPercent, status: isChanged ? 'changed' : 'identical' });
+      const clusterInfo = analyzeLocalizedPixelDiffClusters(changedMask, w, h);
+      const textDiff = computeNormalizedPageTextDiff(textsA[item.idxA] ?? '', textsB[item.idxB] ?? '');
+      const isChanged = diffPercent >= 0.05 || clusterInfo.hasMeaningfulChange || textDiff.hasTextChanges;
+      pageSummaries.push({
+        pageNumber: displayNum,
+        diffPercent,
+        status: isChanged ? 'changed' : 'identical',
+        largestClusterPixels: clusterInfo.largestClusterPixels,
+        ...(textDiff.changedSnippets.length > 0 ? { changedTextSnippets: textDiff.changedSnippets } : {}),
+      });
 
       const outW = Math.max(rA.pageWidthPt, rB.pageWidthPt);
       const outH = Math.max(rA.pageHeightPt, rB.pageHeightPt);
@@ -357,10 +485,6 @@ export async function executeVisualDiff(
     sessionB.destroy();
   }
 
-  const [textsA, textsB] = await Promise.all([
-    extractPageTextsSafely(getBytes(sourceBuffers, op.documentAId)),
-    extractPageTextsSafely(getBytes(sourceBuffers, op.documentBId)),
-  ]);
   const refAudit = detectMissingReferencesSection(textsA, textsB);
   const changedPages = pageSummaries.filter((p) => p.status !== 'identical').map((p) => p.pageNumber);
 
@@ -458,7 +582,7 @@ export async function executeTrueRedaction(
 function decodeContentStreamText(stream: PDFRawStream): string {
   const filter = stream.dict.get(PDFName.of('Filter'));
   try {
-    const raw = filter === PDFName.of('FlateDecode') ? unzlibSync(stream.contents) : stream.contents;
+    const raw = filter === PDFName.of('FlateDecode') ? safeUnzlibSync(stream.contents) : stream.contents;
     return new TextDecoder('latin1').decode(raw);
   } catch {
     return '';
@@ -547,14 +671,29 @@ export async function executePrintPreflight(
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { ignoreEncryption: true, updateMetadata: false, throwOnInvalidObject: false });
   const pages = doc.getPages();
   const sizeSet = new Set<string>();
-  for (const p of pages) sizeSet.add(`${String(Math.round((p.getWidth() / 72) * 25.4))}×${String(Math.round((p.getHeight() / 72) * 25.4))} mm`);
+  for (const p of pages) {
+    const vg = getVisualPageGeometry(p);
+    sizeSet.add(`${String(Math.round((vg.visualWidth / 72) * 25.4))}×${String(Math.round((vg.visualHeight / 72) * 25.4))} mm`);
+  }
   const uniquePageSizes = Array.from(sizeSet);
   const placedSizes = extractPlacedImageSizesPt(doc);
   let lowDpiImageCount = 0;
   let unembeddedFontCount = 0;
 
-  for (const [ref, obj] of doc.context.enumerateIndirectObjects()) {
+  const allObjects = doc.context.enumerateIndirectObjects();
+  const maskRefs = new Set<string>();
+  for (const [, obj] of allObjects) {
     if (obj instanceof PDFRawStream && obj.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) {
+      const sm = obj.dict.get(PDFName.of('SMask'));
+      if (sm instanceof PDFRef) maskRefs.add(sm.toString());
+      const mk = obj.dict.get(PDFName.of('Mask'));
+      if (mk instanceof PDFRef) maskRefs.add(mk.toString());
+    }
+  }
+
+  for (const [ref, obj] of allObjects) {
+    if (obj instanceof PDFRawStream && obj.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) {
+      if (maskRefs.has(ref.toString())) continue;
       const wObj = obj.dict.get(PDFName.of('Width'));
       const hObj = obj.dict.get(PDFName.of('Height'));
       const wPx = wObj instanceof PDFNumber ? wObj.asNumber() : 0;
@@ -683,10 +822,7 @@ export async function executeShareSafePreset(
   const wmText = op.watermarkText.trim();
   if (wmText.length > 0) {
     onProgress(35, 'stamping-watermark');
-    const unicodeFontBytes =
-      op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0
-        ? op.arabicFontBytes
-        : null;
+    const unicodeFontBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
     const hasUnicodeFont = unicodeFontBytes !== null;
     let font;
     if (unicodeFontBytes !== null) {
@@ -703,7 +839,7 @@ export async function executeShareSafePreset(
       for (const page of doc.getPages()) {
         const { width, height } = page.getSize();
         const wmW = measureBiDiTextWidth(safeText, font, 32);
-      const wmH = font.heightAtSize(32);
+      const wmH = font.heightAtSize(32, { descender: false });
       const rad = (45 * Math.PI) / 180;
       const cx = width / 2 - (wmW / 2) * Math.cos(rad) + (wmH / 2) * Math.sin(rad);
       const cy = height / 2 - (wmW / 2) * Math.sin(rad) - (wmH / 2) * Math.cos(rad);

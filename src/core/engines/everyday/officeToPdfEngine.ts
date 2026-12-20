@@ -5,6 +5,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { OutputArtifact } from '../../types';
 import type { EverydayToolOperation } from '../../types.everyday';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import {
   containsArabicScript,
   prepareArabicPdfText,
@@ -13,9 +14,20 @@ import {
 } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
+export interface ParsedOfficeTable {
+  readonly rows: readonly (readonly string[])[];
+}
+
+export type ParsedOfficeBlock =
+  | { readonly kind: 'paragraph'; readonly text: string; readonly isHeading?: boolean }
+  | { readonly kind: 'table'; readonly table: ParsedOfficeTable };
+
 export interface ParsedOfficeSection {
   readonly heading: string;
   readonly lines: readonly string[];
+  readonly blocks?: readonly ParsedOfficeBlock[];
+  readonly headerText?: string;
+  readonly footerText?: string;
   readonly landscape?: boolean;
 }
 
@@ -233,23 +245,91 @@ export function parseOfficeOoxmlBuffer(
   const decoder = new TextDecoder('utf-8', { fatal: false });
   const lower = fileName.toLowerCase();
 
-  // Word (.docx)
+  // Word (.docx) — Bug #4: Preserve tables (<w:tbl>), extract headers/footers, and NEVER invent a fake filename heading!
   const wordXmlBytes = entries['word/document.xml'];
   if (wordXmlBytes !== undefined || lower.endsWith('.docx')) {
     if (wordXmlBytes === undefined) {
       throw new PdfToolboxDomainError('CORRUPTED_PDF_STRUCTURE', 'Missing word/document.xml inside .docx file.');
     }
     const xml = decoder.decode(wordXmlBytes);
-    const paragraphs: string[] = [];
-    const pRegex = /<w:p\b[\s\S]*?<\/w:p>/g;
-    let pm = pRegex.exec(xml);
-    while (pm !== null) {
-      const runs = extractXmlTagTexts(pm[0], /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g);
-      const joined = runs.join('').replace(/\s+/g, ' ').trim();
-      if (joined.length > 0) paragraphs.push(joined);
-      pm = pRegex.exec(xml);
+
+    const extractHeaderFooter = (prefix: string): string => {
+      const matchedKeys = Object.keys(entries)
+        .filter((k) => new RegExp(`^word/${prefix}\\d*\\.xml$`, 'i').test(k))
+        .sort();
+      const texts: string[] = [];
+      for (const k of matchedKeys) {
+        const b = entries[k];
+        if (b === undefined) continue;
+        const hXml = decoder.decode(b);
+        const t = extractXmlTagTexts(hXml, /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g).join('').replace(/\s+/g, ' ').trim();
+        if (t.length > 0) texts.push(t);
+      }
+      return texts.join(' — ');
+    };
+    const headerText = extractHeaderFooter('header');
+    const footerText = extractHeaderFooter('footer');
+
+    const bodyMatch = /<w:body\b[^>]*>([\s\S]*?)<\/w:body>/i.exec(xml);
+    const bodyXml = bodyMatch?.[1] ?? xml;
+    const blocks: ParsedOfficeBlock[] = [];
+    const flatLines: string[] = [];
+
+    // Walk top-level <w:tbl> and <w:p> in document order (tables first so cell <w:p> are kept inside cells)
+    const tokenRx = /<w:tbl\b[\s\S]*?<\/w:tbl>|<w:p\b[\s\S]*?<\/w:p>/g;
+    let m = tokenRx.exec(bodyXml);
+    while (m !== null) {
+      const chunk = m[0];
+      if (chunk.startsWith('<w:tbl')) {
+        const tableRows: string[][] = [];
+        const trRx = /<w:tr\b[\s\S]*?<\/w:tr>/g;
+        let trm = trRx.exec(chunk);
+        while (trm !== null) {
+          const rowCells: string[] = [];
+          const tcRx = /<w:tc\b[\s\S]*?<\/w:tc>/g;
+          let tcm = tcRx.exec(trm[0]);
+          while (tcm !== null) {
+            const cellParas: string[] = [];
+            const cpRx = /<w:p\b[\s\S]*?<\/w:p>/g;
+            let cpm = cpRx.exec(tcm[0]);
+            while (cpm !== null) {
+              const t = extractXmlTagTexts(cpm[0], /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g).join('').replace(/\s+/g, ' ').trim();
+              if (t.length > 0) cellParas.push(t);
+              cpm = cpRx.exec(tcm[0]);
+            }
+            rowCells.push(cellParas.join(' '));
+            tcm = tcRx.exec(trm[0]);
+          }
+          if (rowCells.length > 0) {
+            tableRows.push(rowCells);
+            flatLines.push(rowCells.join(' | '));
+          }
+          trm = trRx.exec(chunk);
+        }
+        if (tableRows.length > 0) {
+          blocks.push({ kind: 'table', table: { rows: tableRows } });
+        }
+      } else {
+        const isHeading = /<w:pStyle\b[^>]*w:val="(?:Heading|Title|Subtitle)/i.test(chunk);
+        const runs = extractXmlTagTexts(chunk, /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g);
+        const joined = runs.join('').replace(/\s+/g, ' ').trim();
+        if (joined.length > 0) {
+          blocks.push({ kind: 'paragraph', text: joined, ...(isHeading ? { isHeading: true } : {}) });
+          flatLines.push(joined);
+        }
+      }
+      m = tokenRx.exec(bodyXml);
     }
-    return [{ heading: fileName.replace(/\.docx$/i, ''), lines: paragraphs.length > 0 ? paragraphs : ['(Empty document)'] }];
+
+    return [
+      {
+        heading: '',
+        lines: flatLines.length > 0 ? flatLines : ['(Empty document)'],
+        blocks,
+        ...(headerText.length > 0 ? { headerText } : {}),
+        ...(footerText.length > 0 ? { footerText } : {}),
+      },
+    ];
   }
 
   // Excel (.xlsx)
@@ -363,7 +443,8 @@ export async function executeOfficeToPdf(
 
   const allText = sections.map((s) => `${s.heading} ${s.lines.join(' ')}`).join(' ');
   const hasArabic = containsArabicScript(allText);
-  const hasFont = op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0;
+  const resolvedFontBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
+  const hasFont = resolvedFontBytes !== null && resolvedFontBytes.byteLength > 0;
   if (hasArabic && !hasFont) {
     throw new PdfToolboxDomainError(
       'ARABIC_FONT_REQUIRED',
@@ -377,9 +458,9 @@ export async function executeOfficeToPdf(
   const latinBold = await doc.embedFont(StandardFonts.HelveticaBold);
   let regular: PDFFont;
   let bold: PDFFont;
-  if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
+  if (resolvedFontBytes !== null && resolvedFontBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
-    regular = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
+    regular = await doc.embedFont(new Uint8Array(resolvedFontBytes), {
       subset: false,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });
@@ -455,25 +536,60 @@ export async function executeOfficeToPdf(
     const sec = sections[sIdx];
     if (sec === undefined) continue;
     const dims: [number, number] = sec.landscape === true ? [PageSizes.A4[1], PageSizes.A4[0]] : [PageSizes.A4[0], PageSizes.A4[1]];
+    const drawHeaderFooterOnPage = (targetPage: ReturnType<PDFDocument['addPage']>): void => {
+      const { width: pw, height: ph } = targetPage.getSize();
+      if (sec.headerText !== undefined && sec.headerText.length > 0) {
+        const hText = fmt(sec.headerText);
+        const hDir: 'rtl' | 'ltr' = hasFont && containsArabicScript(hText) ? 'rtl' : 'ltr';
+        drawMixedLine(targetPage, hText, {
+          y: ph - 28,
+          size: 9,
+          primaryFont: regular,
+          fallbackFont: latinRegular,
+          color: rgb(0.4, 0.45, 0.52),
+          baseDir: hDir,
+          pageWidth: pw,
+        });
+      }
+      if (sec.footerText !== undefined && sec.footerText.length > 0) {
+        const fText = fmt(sec.footerText);
+        const fDir: 'rtl' | 'ltr' = hasFont && containsArabicScript(fText) ? 'rtl' : 'ltr';
+        drawMixedLine(targetPage, fText, {
+          y: 22,
+          size: 9,
+          primaryFont: regular,
+          fallbackFont: latinRegular,
+          color: rgb(0.4, 0.45, 0.52),
+          baseDir: fDir,
+          pageWidth: pw,
+        });
+      }
+    };
+
     let page = doc.addPage(dims);
+    drawHeaderFooterOnPage(page);
     const { width, height } = page.getSize();
     const maxW = width - margin * 2;
     let y = height - 60;
 
-    const headDir: 'rtl' | 'ltr' = hasFont && containsArabicScript(sec.heading) ? 'rtl' : 'ltr';
-    drawMixedLine(page, fmt(sec.heading), {
-      y,
-      size: 16,
-      primaryFont: bold,
-      fallbackFont: latinBold,
-      color: rgb(0.05, 0.22, 0.45),
-      baseDir: headDir,
-      pageWidth: width,
-    });
-    y -= 26;
+    if (sec.heading.trim().length > 0) {
+      const headDir: 'rtl' | 'ltr' = hasFont && containsArabicScript(sec.heading) ? 'rtl' : 'ltr';
+      drawMixedLine(page, fmt(sec.heading), {
+        y,
+        size: 16,
+        primaryFont: bold,
+        fallbackFont: latinBold,
+        color: rgb(0.05, 0.22, 0.45),
+        baseDir: headDir,
+        pageWidth: width,
+      });
+      y -= 26;
+    }
 
-    for (const rawLine of sec.lines) {
+    const drawParagraphBlock = (rawLine: string, isHeading = false): void => {
       const safeLine = fmt(rawLine);
+      const fontSize = isHeading ? 14 : 11;
+      const lineStep = isHeading ? 22 : 17;
       const lineDir: 'rtl' | 'ltr' = hasFont && containsArabicScript(safeLine) ? 'rtl' : 'ltr';
       const words = safeLine.split(/\s+/);
       let current = '';
@@ -481,24 +597,27 @@ export async function executeOfficeToPdf(
       const flush = (lineText: string): void => {
         if (y < 54) {
           page = doc.addPage(dims);
+          drawHeaderFooterOnPage(page);
           y = height - 54;
         }
         drawMixedLine(page, lineText, {
           y,
-          size: 11,
-          primaryFont: regular,
-          fallbackFont: latinRegular,
-          color: rgb(0.1, 0.14, 0.2),
+          size: fontSize,
+          primaryFont: isHeading ? bold : regular,
+          fallbackFont: isHeading ? latinBold : latinRegular,
+          color: isHeading ? rgb(0.05, 0.22, 0.45) : rgb(0.1, 0.14, 0.2),
           baseDir: lineDir,
           pageWidth: width,
         });
-        y -= 17;
+        y -= lineStep;
       };
 
       const measureSafe = (txt: string): number => {
-        if (!hasFont) return measureBiDiTextWidth(sanitizeForWinAnsi(txt), regular, 11, 'ltr');
-        return splitMixedFontRuns(txt, regular, latinRegular).reduce(
-          (sum, r) => sum + measureBiDiTextWidth(r.isFallback ? sanitizeForWinAnsi(r.text) : r.text, r.font, 11, r.isFallback ? 'ltr' : lineDir),
+        const f = isHeading ? bold : regular;
+        const fb = isHeading ? latinBold : latinRegular;
+        if (!hasFont) return measureBiDiTextWidth(sanitizeForWinAnsi(txt), f, fontSize, 'ltr');
+        return splitMixedFontRuns(txt, f, fb).reduce(
+          (sum, r) => sum + measureBiDiTextWidth(r.isFallback ? sanitizeForWinAnsi(r.text) : r.text, r.font, fontSize, r.isFallback ? 'ltr' : lineDir),
           0,
         );
       };
@@ -513,6 +632,63 @@ export async function executeOfficeToPdf(
         }
       }
       if (current.length > 0) flush(current);
+    };
+
+    const drawTableBlock = (table: ParsedOfficeTable): void => {
+      const colCount = Math.max(1, ...table.rows.map((r) => r.length));
+      const colW = maxW / colCount;
+      const rowH = 22;
+      const isRtlTable = hasFont && table.rows.some((r) => r.some((c) => containsArabicScript(c)));
+
+      for (let rIdx = 0; rIdx < table.rows.length; rIdx += 1) {
+        const row = table.rows[rIdx];
+        if (row === undefined) continue;
+        if (y - rowH < 48) {
+          page = doc.addPage(dims);
+          drawHeaderFooterOnPage(page);
+          y = height - 54;
+        }
+        const rowBottomY = y - rowH + 6;
+        for (let cIdx = 0; cIdx < colCount; cIdx += 1) {
+          const visualCol = isRtlTable ? colCount - 1 - cIdx : cIdx;
+          const cellX = margin + visualCol * colW;
+          page.drawRectangle({
+            x: cellX,
+            y: rowBottomY,
+            width: colW,
+            height: rowH,
+            borderColor: rgb(0.62, 0.68, 0.76),
+            borderWidth: 0.75,
+            ...(rIdx === 0 ? { color: rgb(0.93, 0.95, 0.98) } : {}),
+          });
+          const cellText = fmt(row[cIdx] ?? '').slice(0, 40);
+          if (cellText.length > 0) {
+            const cDir: 'rtl' | 'ltr' = hasFont && containsArabicScript(cellText) ? 'rtl' : 'ltr';
+            const cellFont = rIdx === 0 ? bold : regular;
+            const textW = measureBiDiTextWidth(cellText, cellFont, 9.5, cDir);
+            const tx = cDir === 'rtl' ? Math.max(cellX + 4, cellX + colW - 4 - textW) : cellX + 4;
+            drawBiDiText(page, cellText, {
+              x: tx,
+              y: rowBottomY + 7,
+              size: 9.5,
+              font: cellFont,
+              color: rgb(0.1, 0.14, 0.2),
+              baseDir: cDir,
+            });
+          }
+        }
+        y -= rowH;
+      }
+      y -= 8;
+    };
+
+    if (sec.blocks !== undefined && sec.blocks.length > 0) {
+      for (const blk of sec.blocks) {
+        if (blk.kind === 'table') drawTableBlock(blk.table);
+        else drawParagraphBlock(blk.text, blk.isHeading === true);
+      }
+    } else {
+      for (const rawLine of sec.lines) drawParagraphBlock(rawLine, false);
     }
 
     onProgress(40 + Math.round(((sIdx + 1) / Math.max(1, sections.length)) * 55), 'typesetting-office-pdf');

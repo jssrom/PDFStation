@@ -61,6 +61,7 @@ import { useI18n } from '@i18n/I18nProvider';
 import { EditableCsvTable } from './EditableCsvTable';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SecondaryToolsGroup } from './SecondaryToolsGroup';
+import { Phase5CampusDrawers } from './Phase5CampusDrawers';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage6OptionsState {
@@ -938,6 +939,7 @@ export function TeacherToolPanels({
           <label className="field"><span>{isAr ? 'عنوان الورقة (اختياري)' : 'Header Title (Optional)'}</span><input type="text" className="text-input" value={stage6.practiceTitle} onChange={(e) => { onChange('practiceTitle', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'خط عربي مخصص .ttf (اختياري — يُرسم العربي تلقائياً بخط الجهاز)' : 'Custom Arabic .ttf Font (Optional — uses device Arabic font automatically)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
         </div>
+        <Phase5CampusDrawers scope="teacher-handwriting" />
       </div>
     );
   }
@@ -975,6 +977,11 @@ export function TeacherToolPanels({
   if (activeTool === 'omr-bubble-reader') {
     return (
       <div className="tool-panel">
+        <Phase5CampusDrawers
+          scope="lecturer-omr"
+          activeDocKey={activeDocKey}
+          loadActivePdfBuffer={loadActivePdfBuffer}
+        />
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'عدد الأسئلة في الورقة (10–100)' : 'Questions per sheet (10–100)'}</span><input type="number" min={10} max={100} className="text-input" value={stage6.omrReadQuestionCount} onChange={(e) => { onChange('omrReadQuestionCount', Math.min(100, Math.max(10, Number(e.target.value) || 30))); }} /></label>
           <SegmentedControl

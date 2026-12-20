@@ -33,7 +33,8 @@ for (const [rel, mutator] of jsonUpdates) {
 
 const regexUpdates = [
   ['src/core/utils/preferencesStore.ts', /export const CURRENT_WHATS_NEW_VERSION = '[^']+';/, `export const CURRENT_WHATS_NEW_VERSION = '${target}';`],
-  ['src/App.tsx', /const APP_VERSION = '[^']+';/, `const APP_VERSION = '${target}';`],
+  ['src-tauri/Cargo.toml', /version = "[^"]+"/, `version = "${target}"`],
+  ['tests/unit/v55Batch5ReleaseHardening.test.ts', /pkg\.version\)\.toBe\('[^']+'\)/, `pkg.version).toBe('${target}')`],
   ['tests/unit/v4Stage8ReleaseAndMobile.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],
   ['tests/unit/v52Stage6PolishAndRelease.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],
   ['tests/unit/v52Stage6PolishAndRelease.test.ts', /toBe\(\d{5,}\)/g, `toBe(${String(versionCode)})`],

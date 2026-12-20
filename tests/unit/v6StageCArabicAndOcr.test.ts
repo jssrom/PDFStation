@@ -83,7 +83,7 @@ describe('v5.0.4 Stage C Arabic Text, Search Redaction & Offline OCR Suite (F21â
     expect(PINNED_OCR_ASSETS.workerUrl).toContain('cdn.jsdelivr.net');
     expect(PINNED_OCR_ASSETS.coreJsUrl).toContain('cdn.jsdelivr.net');
     expect(PINNED_OCR_ASSETS.coreWasmUrl).toContain('cdn.jsdelivr.net');
-    expect(getPinnedTrainedDataUrl('ara')).toBe('https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0/ara.traineddata.gz');
+    expect(getPinnedTrainedDataUrl('ara')).toBe('https://cdn.jsdelivr.net/gh/naptha/tessdata@f3b43dc/4.0.0/ara.traineddata.gz');
 
     await expect(prepareLocalOcrWorkerOptions('ara', false)).rejects.toThrow(PdfToolboxDomainError);
   });

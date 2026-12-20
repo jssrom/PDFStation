@@ -1,4 +1,5 @@
-import { unzlibSync, zipSync, type Zippable } from 'fflate';
+import { zipSync, type Zippable } from 'fflate';
+import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
   PDFArray,
   PDFBool,
@@ -44,7 +45,7 @@ function getBytes(sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>, docI
 function decodeContentStream(stream: PDFRawStream): string {
   try {
     const filter = stream.dict.get(PDFName.of('Filter'));
-    const raw = filter === PDFName.of('FlateDecode') ? unzlibSync(stream.contents) : stream.contents;
+    const raw = filter === PDFName.of('FlateDecode') ? safeUnzlibSync(stream.contents) : stream.contents;
     return new TextDecoder('latin1').decode(raw);
   } catch {
     return '';
@@ -291,69 +292,103 @@ export async function executeLowResMap(
   for (let pIdx = 0; pIdx < pages.length; pIdx += 1) {
     const page = pages[pIdx];
     if (page === undefined) continue;
-    const resources = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
-    const xObjects = resources?.lookupMaybe(PDFName.of('XObject'), PDFDict);
-    if (xObjects === undefined) continue;
+    const resources = page.node.normalizedEntries().Resources;
+    const scanImageStream = (streamStr: string, resDict: PDFDict, initialCtm: Mat, depth: number): void => {
+      if (depth > 4) return;
+      const xObjects = resDict.lookupMaybe(PDFName.of('XObject'), PDFDict);
+      if (xObjects === undefined) return;
+      const tokens = streamStr.match(/\/[^\s/<>[\]()]+|[-+]?(?:\d+\.?\d*|\.\d+)|\b(?:q|Q|cm|Do)\b/g);
+      if (tokens === null) return;
 
-    const stream = getPageStreamText(doc, page);
-    const tokens = stream.match(/\/[^\s/<>[\]()]+|[-+]?(?:\d+\.?\d*|\.\d+)|\b(?:q|Q|cm|Do)\b/g);
-    if (tokens === null) continue;
+      const stack: Mat[] = [];
+      let ctm: Mat = initialCtm;
+      const numBuf: number[] = [];
+      let lastName: string | null = null;
 
-    const stack: Mat[] = [];
-    let ctm: Mat = [1, 0, 0, 1, 0, 0];
-    const numBuf: number[] = [];
-    let lastName: string | null = null;
+      for (const tok of tokens) {
+        if (tok === 'q') { stack.push(ctm); numBuf.length = 0; }
+        else if (tok === 'Q') { ctm = stack.pop() ?? initialCtm; numBuf.length = 0; }
+        else if (tok === 'cm' && numBuf.length >= 6) {
+          const v = numBuf.slice(-6);
+          ctm = mul(ctm, [v[0] ?? 1, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1, v[4] ?? 0, v[5] ?? 0]);
+          numBuf.length = 0;
+        } else if (tok === 'Do' && lastName !== null) {
+          const keyName = lastName.slice(1);
+          const refObj = xObjects.get(PDFName.of(keyName));
+          const xObj = refObj !== undefined ? doc.context.lookup(refObj) : undefined;
+          if (xObj instanceof PDFRawStream && xObj.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) {
+            const wObj = xObj.dict.get(PDFName.of('Width'));
+            const hObj = xObj.dict.get(PDFName.of('Height'));
+            const wPx = wObj instanceof PDFNumber ? wObj.asNumber() : 0;
+            const hPx = hObj instanceof PDFNumber ? hObj.asNumber() : 0;
+            const placedW = Math.hypot(ctm[0], ctm[1]);
+            const placedH = Math.hypot(ctm[2], ctm[3]);
+            if (wPx > 0 && hPx > 0 && placedW > 4 && placedH > 4) {
+              // Transform all 4 corners of unit square [0,1]x[0,1] so negative Y-scale (WeasyPrint/Chrome) & rotations align accurately!
+              const corners: readonly (readonly [number, number])[] = [
+                [ctm[4], ctm[5]],
+                [ctm[0] + ctm[4], ctm[1] + ctm[5]],
+                [ctm[2] + ctm[4], ctm[3] + ctm[5]],
+                [ctm[0] + ctm[2] + ctm[4], ctm[1] + ctm[3] + ctm[5]],
+              ];
+              const xs = corners.map((c) => c[0]);
+              const ys = corners.map((c) => c[1]);
+              const xPt = Math.min(...xs);
+              const yPt = Math.min(...ys);
+              const boxW = Math.max(4, Math.max(...xs) - xPt);
+              const boxH = Math.max(4, Math.max(...ys) - yPt);
 
-    for (const tok of tokens) {
-      if (tok === 'q') { stack.push(ctm); numBuf.length = 0; }
-      else if (tok === 'Q') { ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0]; numBuf.length = 0; }
-      else if (tok === 'cm' && numBuf.length >= 6) {
-        const v = numBuf.slice(-6);
-        ctm = mul(ctm, [v[0] ?? 1, v[1] ?? 0, v[2] ?? 0, v[3] ?? 1, v[4] ?? 0, v[5] ?? 0]);
-        numBuf.length = 0;
-      } else if (tok === 'Do' && lastName !== null) {
-        const keyName = lastName.slice(1);
-        const refObj = xObjects.get(PDFName.of(keyName));
-        const xObj = refObj !== undefined ? doc.context.lookup(refObj) : undefined;
-        if (xObj instanceof PDFRawStream && xObj.dict.get(PDFName.of('Subtype')) === PDFName.of('Image')) {
-          const wObj = xObj.dict.get(PDFName.of('Width'));
-          const hObj = xObj.dict.get(PDFName.of('Height'));
-          const wPx = wObj instanceof PDFNumber ? wObj.asNumber() : 0;
-          const hPx = hObj instanceof PDFNumber ? hObj.asNumber() : 0;
-          const placedW = Math.hypot(ctm[0], ctm[1]);
-          const placedH = Math.hypot(ctm[2], ctm[3]);
-          if (wPx > 0 && hPx > 0 && placedW > 4 && placedH > 4) {
-            const ppi = Math.round(Math.min(wPx / (placedW / 72), hPx / (placedH / 72)));
-            const isLowRes = ppi < minPpi;
-            const xPt = ctm[4];
-            const yPt = ctm[5];
-            entries.push({ pageNumber: pIdx + 1, name: keyName, widthPx: wPx, heightPx: hPx, xPt, yPt, widthPt: placedW, heightPt: placedH, effectivePpi: ppi, isLowRes });
+              const ppi = Math.round(Math.min(wPx / (placedW / 72), hPx / (placedH / 72)));
+              const isLowRes = ppi < minPpi;
+              entries.push({ pageNumber: pIdx + 1, name: keyName, widthPx: wPx, heightPx: hPx, xPt, yPt, widthPt: boxW, heightPt: boxH, effectivePpi: ppi, isLowRes });
 
-            // Overlay PPI badge & red/green border right on the PDF page!
-            const col = isLowRes ? rgb(0.85, 0.08, 0.14) : rgb(0.04, 0.55, 0.36);
-            page.drawRectangle({
-              x: xPt,
-              y: yPt,
-              width: placedW,
-              height: placedH,
-              borderColor: col,
-              borderWidth: isLowRes ? 2.2 : 1.0,
-              ...(isLowRes ? { color: rgb(0.95, 0.12, 0.18), opacity: 0.14 } : {}),
-            });
-            const tag = `${String(ppi)} PPI${isLowRes ? ' (LOW)' : ' OK'}`;
-            const tagW = font.widthOfTextAtSize(tag, 9) + 10;
-            page.drawRectangle({ x: xPt + 2, y: yPt + Math.max(2, placedH - 16), width: tagW, height: 14, color: col });
-            page.drawText(tag, { x: xPt + 6, y: yPt + Math.max(5, placedH - 13), size: 9, font, color: rgb(1, 1, 1) });
+              const col = isLowRes ? rgb(0.85, 0.08, 0.14) : rgb(0.04, 0.55, 0.36);
+              page.drawRectangle({
+                x: xPt,
+                y: yPt,
+                width: boxW,
+                height: boxH,
+                borderColor: col,
+                borderWidth: isLowRes ? 2.2 : 1.0,
+                ...(isLowRes ? { color: rgb(0.95, 0.12, 0.18), opacity: 0.14 } : {}),
+              });
+              const tag = `${String(ppi)} PPI${isLowRes ? ' (LOW)' : ' OK'}`;
+              const tagW = font.widthOfTextAtSize(tag, 9) + 10;
+              page.drawRectangle({ x: xPt + 2, y: yPt + Math.max(2, boxH - 16), width: tagW, height: 14, color: col });
+              page.drawText(tag, { x: xPt + 6, y: yPt + Math.max(5, boxH - 13), size: 9, font, color: rgb(1, 1, 1) });
+            }
+          } else if (xObj instanceof PDFRawStream && xObj.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) {
+            const subResRaw = xObj.dict.get(PDFName.of('Resources'));
+            const subResObj = subResRaw !== undefined ? doc.context.lookup(subResRaw) : undefined;
+            const subRes = subResObj instanceof PDFDict ? subResObj : resDict;
+            const matArr = xObj.dict.lookupMaybe(PDFName.of('Matrix'), PDFArray);
+            let formCtm: Mat = ctm;
+            if (matArr !== undefined && matArr.size() >= 6) {
+              const mv = [0, 1, 2, 3, 4, 5].map((mi) => {
+                const it = matArr.get(mi);
+                return it instanceof PDFNumber ? it.asNumber() : mi === 0 || mi === 3 ? 1 : 0;
+              });
+              formCtm = mul(ctm, [mv[0] ?? 1, mv[1] ?? 0, mv[2] ?? 0, mv[3] ?? 1, mv[4] ?? 0, mv[5] ?? 0]);
+            }
+            const flt = xObj.dict.get(PDFName.of('Filter'));
+            try {
+              const rawSub = flt === PDFName.of('FlateDecode') ? safeUnzlibSync(xObj.contents) : xObj.contents;
+              scanImageStream(new TextDecoder('latin1').decode(rawSub), subRes, formCtm, depth + 1);
+            } catch {
+              // Ignore malformed form stream
+            }
           }
+          lastName = null;
+          numBuf.length = 0;
+        } else if (tok.startsWith('/')) { lastName = tok; }
+        else {
+          const n = Number.parseFloat(tok);
+          if (Number.isFinite(n)) { numBuf.push(n); if (numBuf.length > 12) numBuf.shift(); }
         }
-        lastName = null;
-        numBuf.length = 0;
-      } else if (tok.startsWith('/')) { lastName = tok; }
-      else {
-        const n = Number.parseFloat(tok);
-        if (Number.isFinite(n)) { numBuf.push(n); if (numBuf.length > 12) numBuf.shift(); }
       }
-    }
+    };
+
+    scanImageStream(getPageStreamText(doc, page), resources, [1, 0, 0, 1, 0, 0], 0);
     onProgress(20 + Math.round(((pIdx + 1) / Math.max(1, pages.length)) * 70), 'annotating-ppi');
   }
 
@@ -411,8 +446,8 @@ export async function executeRichBlackOverprintCheck(
   for (let i = 0; i < pages.length; i += 1) {
     const page = pages[i];
     if (page === undefined) continue;
-    const resources = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
-    const extGState = resources?.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+    const resources = page.node.normalizedEntries().Resources;
+    const extGState = resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
     const overprintStateNames = new Set<string>();
 
     if (extGState !== undefined) {
@@ -509,8 +544,8 @@ export async function executeTransparencyReport(
     let reducedOpacityStates = 0;
     const blendModes = new Set<string>();
 
-    const resources = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict);
-    const extGs = resources?.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+    const resources = page.node.normalizedEntries().Resources;
+    const extGs = resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
     if (extGs !== undefined) {
       for (const [, ref] of extGs.entries()) {
         const gs = doc.context.lookup(ref);
@@ -531,12 +566,24 @@ export async function executeTransparencyReport(
       }
     }
 
-    const xObjs = resources?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+    const xObjs = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
     if (xObjs !== undefined) {
       for (const [, ref] of xObjs.entries()) {
         const xo = doc.context.lookup(ref);
-        if (xo instanceof PDFRawStream && xo.dict.has(PDFName.of('SMask'))) {
-          softMaskCount += 1;
+        if (xo instanceof PDFRawStream) {
+          if (xo.dict.has(PDFName.of('SMask'))) {
+            softMaskCount += 1;
+          } else if (xo.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) {
+            const subResRaw = xo.dict.get(PDFName.of('Resources'));
+            const subRes = subResRaw !== undefined ? doc.context.lookup(subResRaw) : undefined;
+            const subX = subRes instanceof PDFDict ? subRes.lookupMaybe(PDFName.of('XObject'), PDFDict) : undefined;
+            if (subX !== undefined) {
+              for (const [, subRef] of subX.entries()) {
+                const subXo = doc.context.lookup(subRef);
+                if (subXo instanceof PDFRawStream && subXo.dict.has(PDFName.of('SMask'))) softMaskCount += 1;
+              }
+            }
+          }
         }
       }
     }

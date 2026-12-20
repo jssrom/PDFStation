@@ -98,7 +98,7 @@ describe('v5.3.0 Deep Audit Remediation Suite (All 13 Findings)', () => {
     const viteCfg = fs.readFileSync(path.join(REPO_ROOT, 'vite.config.ts'), 'utf8');
     expect(viteCfg).toContain('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/');
     expect(viteCfg).toContain('https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/');
-    expect(viteCfg).toContain('https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0/');
+    expect(viteCfg).toContain('https://cdn.jsdelivr.net/gh/naptha/tessdata@f3b43dc/4.0.0/');
 
     const guardedFiles = [
       'src/core/utils/formLayoutStore.ts',

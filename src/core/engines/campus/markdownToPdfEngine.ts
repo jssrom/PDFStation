@@ -3,6 +3,7 @@ import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-li
 import type { OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
@@ -43,10 +44,7 @@ export async function executeMarkdownToPdf(
   let boldFont: PDFFont;
   let italicFont: PDFFont;
   const monoFont = await doc.embedFont(StandardFonts.Courier);
-  const unicodeFontBytes =
-    op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0
-      ? op.arabicFontBytes
-      : null;
+  const unicodeFontBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
   const hasUnicodeFont = unicodeFontBytes !== null;
 
   if (unicodeFontBytes !== null) {

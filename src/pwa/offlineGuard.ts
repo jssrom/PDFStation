@@ -4,6 +4,9 @@ export interface OfflineGuardState {
   readonly cspEnforced: boolean;
   readonly externalRequestCount: number;
   readonly sameOriginRequestCount: number;
+  readonly workerOcrExternalCount: number;
+  readonly workerOcrDownloadedBytes: number;
+  readonly workerOcrSourceNote: string | null;
 }
 
 type StateListener = (state: OfflineGuardState) => void;
@@ -31,6 +34,9 @@ export class OfflineGuard {
     cspEnforced: typeof document !== 'undefined' ? detectStrictCsp() : false,
     externalRequestCount: 0,
     sameOriginRequestCount: 0,
+    workerOcrExternalCount: 0,
+    workerOcrDownloadedBytes: 0,
+    workerOcrSourceNote: null,
   };
 
   private readonly listeners = new Set<StateListener>();
@@ -94,6 +100,15 @@ export class OfflineGuard {
     this.observer = null;
     this.listeners.clear();
     this.initialized = false;
+  }
+
+  public recordWorkerOcrDownload(assetCount: number, downloadedBytes: number, sourceLabel: string): void {
+    if (assetCount <= 0 && downloadedBytes <= 0) return;
+    this.updateState({
+      workerOcrExternalCount: this.state.workerOcrExternalCount + Math.max(1, assetCount),
+      workerOcrDownloadedBytes: this.state.workerOcrDownloadedBytes + Math.max(0, downloadedBytes),
+      workerOcrSourceNote: sourceLabel,
+    });
   }
 
   public getState(): OfflineGuardState {

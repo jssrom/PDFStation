@@ -1,5 +1,5 @@
 {
-  "version": "5.5.0",
+  "version": "5.8.3",
   "designIdentity": "Clip + Draft",
   "bundleId": "org.pdfstation.app",
   "primaryCategory": "Productivity",
@@ -9,13 +9,13 @@
     "documentProcessingNetworkRequests": 0,
     "ocrModelDownloadSeparateFromDocs": true,
     "ocrDownloadPaths": [
-      "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/",
-      "https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/",
-      "https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0/"
+      "https://cdn.jsdelivr.net/gh/naptha/tessdata@f3b43dc/4.0.0/"
     ],
     "ocrOptInRequired": true,
     "privacyManifestIncluded": "src-tauri/PrivacyInfo.xcprivacy",
-    "dataSafetyReconciliationDate": "2026-12-19"
+    "dataSafetyReconciliationDate": "2026-12-20",
+    "guideline252SelfContainedNativeOcr": true,
+    "appleVisionIos18ArabicPreferred": true
   },
   "appleAccessibilityListing": {
     "voiceOverVerifiedTasks": [
@@ -37,7 +37,10 @@
     "signedOfflineOcrTwoStageTest": [
       "1. Install signed build with zero OCR pack -> confirm core PDF tools pass offline",
       "2. Opt-in download Arabic OCR pack once -> switch airplane mode -> confirm offline OCR passes"
-    ]
+    ],
+    "arabicPreLaunchReportChecklist": "store/google-play-prelaunch-checklist.json",
+    "customStoreListingsConfig": "store/google-play-custom-listings.json",
+    "preLaunchReportLocale": "ar-SA"
   },
   "screenshots": {
     "iphone69": {

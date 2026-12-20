@@ -105,6 +105,12 @@ import {
   sortItemsByQuickMode,
   type DocQuickSortMode,
 } from '@core/utils/uxPolishBatch3Utils';
+import {
+  estimateHeavyJobDuration,
+  evaluateDeviceMemoryWarning,
+  formatDisplayDigits,
+  getToolIoFlowBadge,
+} from '@core/utils/uiFriendlinessPhase4Utils';
 import { StorageCacheManager } from '@ui/components/StorageCacheManager';
 import { useA11yDisplay } from '@ui/hooks/useA11yDisplay';
 import { useClipboardIngest } from '@ui/hooks/useClipboardIngest';
@@ -136,6 +142,11 @@ import {
   type ThemePreference,
   type UserPreferences,
 } from '@core/utils/preferencesStore';
+import {
+  clearPersistedUserArabicFont,
+  persistUserArabicFont,
+  restorePersistedUserArabicFont,
+} from '@core/utils/localArabicFontLoader';
 import { clearAllSessionPasswords, rememberSessionPassword } from '@core/utils/sessionPasswordStore';
 import {
   clearPersistedToolSettings,
@@ -181,7 +192,7 @@ interface LoadedDocument {
   readonly memoryBuffer?: ArrayBuffer;
 }
 
-const APP_VERSION = '5.5.0';
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : CURRENT_WHATS_NEW_VERSION;
 const GENERATOR_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isGenerator === true).map((t) => t.id));
 const READ_ONLY_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isReadOnly === true).map((t) => t.id));
 const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isMultiDoc === true).map((t) => t.id));
@@ -393,6 +404,18 @@ export function App() {
   const [savedPipelines, setSavedPipelines] = useState<readonly SavedPipeline[]>(loadSavedPipelines);
 
   const [arabicFontBuffer, setArabicFontBuffer] = useState<ArrayBuffer | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const isActive = (): boolean => active;
+    void restorePersistedUserArabicFont().then((restored) => {
+      if (isActive() && restored !== null) {
+        setArabicFontBuffer(restored.bytes);
+        setOptions((prev) => ({ ...prev, arabicFontName: restored.name }));
+      }
+    });
+    return () => { active = false; };
+  }, []);
   const [coverLogo, setCoverLogo] = useState<{ readonly buffer: ArrayBuffer; readonly mimeType: 'image/png' | 'image/jpeg' } | null>(null);
   const [signaturePng, setSignaturePng] = useState<ArrayBuffer | null>(null);
 
@@ -424,6 +447,7 @@ export function App() {
   const [desktopBatchProgress, setDesktopBatchProgress] = useState<DesktopBatchProgress | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const globalFontInputRef = useRef<HTMLInputElement | null>(null);
   const docsRef = useRef<readonly LoadedDocument[]>(docs);
   docsRef.current = docs;
 
@@ -1008,6 +1032,7 @@ export function App() {
     setPortfolioImages([]);
     setRescuedPhoto(null);
     setArabicFontBuffer(null);
+    void clearPersistedUserArabicFont();
     setCoverLogo(null);
     setSignaturePng(null);
     setOptions((prev) => ({ ...prev, arabicFontName: null, metaTitle: '', metaAuthor: '', metaSubject: '', metaKeywords: '' }));
@@ -1484,10 +1509,9 @@ export function App() {
           break;
         case 'watermark-and-number':
           if (primaryDoc === null) return;
-          if (arabicFontBuffer === null) { setErrorMsg(isAr ? 'اختر ملف خط عربي (.ttf).' : 'Choose a local .ttf/.otf font first.'); return; }
           await loadNeeded([primaryDoc.id]); compareCandidateId = primaryDoc.id;
           operation = {
-            tool: 'watermark-and-number', documentId: primaryDoc.id, arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer),
+            tool: 'watermark-and-number', documentId: primaryDoc.id, arabicFontBytes: arabicFontBuffer !== null ? cloneBufferForTransfer(arabicFontBuffer) : new ArrayBuffer(0),
             ...(options.watermarkText.trim().length > 0 ? { watermark: { text: options.watermarkText, fontSize: options.watermarkFontSize, opacity: options.watermarkOpacity, position: options.watermarkPosition, colorRgb: [0.35, 0.35, 0.45] as const } } : {}),
             ...(options.enablePageNumbers ? { pageNumbers: { startAt: 1, format: options.pageNumberFormat, template: options.pageNumberTemplate, fontSize: 11, marginBottomPt: 22 } } : {}),
             outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'watermarked'),
@@ -2322,6 +2346,13 @@ export function App() {
             }
           },
         );
+        if (opResult.ocrNetworkTelemetry !== undefined && !opResult.ocrNetworkTelemetry.servedFromLocalCache) {
+          offlineGuard.recordWorkerOcrDownload(
+            opResult.ocrNetworkTelemetry.downloadedAssets.length,
+            opResult.ocrNetworkTelemetry.downloadedBytes,
+            opResult.ocrNetworkTelemetry.sourceLabel,
+          );
+        }
         setResult(opResult);
         setLastComparedDocId(SAME_PAGE_COMPARE_TOOLS.has(activeTool) ? compareCandidateId : null);
         if (opResult.artifacts.length > 0) {
@@ -2503,8 +2534,7 @@ export function App() {
     if (activeTool === 'watermark-and-number') {
       const hasWm = options.watermarkText.trim().length > 0;
       const hasNum = options.enablePageNumbers;
-      const wmNeedsFont = hasWm && /[؀-ۿ]/.test(options.watermarkText) && arabicFontBuffer === null;
-      return docs.length > 0 && (hasWm || hasNum) && !wmNeedsFont;
+      return docs.length > 0 && (hasWm || hasNum);
     }
     if (activeTool === 'merge') return workspacePages.length > 0;
     if (activeTool === 'organize') return activeGridPages.length > 0;
@@ -2559,9 +2589,6 @@ export function App() {
       if (options.watermarkText.trim().length === 0 && !options.enablePageNumbers) {
         return isAr ? 'أدخل نص العلامة المائية أو فعّل ترقيم الصفحات أولاً.' : 'Enter watermark text or enable page numbering first.';
       }
-      if (/[؀-ۿ]/.test(options.watermarkText) && arabicFontBuffer === null) {
-        return isAr ? 'أرفق ملف خط عربي (.ttf / .otf) لعرض العلامة المائية العربية بشكل سليم.' : 'Attach a local Arabic .ttf / .otf font for the Arabic watermark text.';
-      }
     }
     if (unacknowledgedSignedDocs.length > 0) {
       return isAr ? 'أكّد تنبيه التوقيع الرقمي أعلاه للمتابعة.' : 'Confirm the digital signature notice above to continue.';
@@ -2577,7 +2604,7 @@ export function App() {
       return isAr ? 'أضف ملف PDF أولاً للبدء.' : 'Add a PDF file first to begin.';
     }
     return isAr ? 'أكمل الحقول المطلوبة أعلاه لتفعيل الإجراء.' : 'Complete the required fields above to continue.';
-  }, [activeGridPages.length, activeJobId, activeTool, arabicFontBuffer, canRunPrimaryAction, docs.length, idBack, idFront, images.length, isAr, needsFileConfirm, options.confirmUserPassword, options.enablePageNumbers, options.userPassword, options.watermarkText, receipts.length, scannerFrames.length, signaturePng, targetDoc?.report.isEncrypted, unacknowledgedSignedDocs.length, workspacePages.length]);
+  }, [activeGridPages.length, activeJobId, activeTool, canRunPrimaryAction, docs.length, idBack, idFront, images.length, isAr, needsFileConfirm, options.confirmUserPassword, options.enablePageNumbers, options.userPassword, options.watermarkText, receipts.length, scannerFrames.length, signaturePng, targetDoc?.report.isEncrypted, unacknowledgedSignedDocs.length, workspacePages.length]);
 
   const multiFileZipNotice = useMemo(() => {
     if (activeTool === 'class-list-personalize') {
@@ -2651,6 +2678,36 @@ export function App() {
         </div>
 
         <div className="header-controls">
+          <input
+            ref={globalFontInputRef}
+            type="file"
+            accept=".ttf,.otf"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f !== undefined) {
+                void f.arrayBuffer().then((buf) => {
+                  setArabicFontBuffer(buf);
+                  updateOption('arabicFontName', f.name);
+                  void persistUserArabicFont(f.name, buf);
+                });
+              }
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            className="header-font-chip header-desktop-only"
+            title={isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط. اضغط لتغييره.' : 'Your PDF fonts stay untouched — click to change the Arabic font used for added text.'}
+            onClick={() => { globalFontInputRef.current?.click(); }}
+          >
+            <Icon name="pen" size={14} />
+            <span>
+              {options.arabicFontName !== null
+                ? (isAr ? `الخط: ${options.arabicFontName.slice(0, 16)}` : `Font: ${options.arabicFontName.slice(0, 16)}`)
+                : (isAr ? 'الخط العربي: مدمج' : 'Arabic Font: Built-in')}
+            </span>
+          </button>
           <span className="header-privacy-wrap">
             <PrivacyBadge guardState={guardState} capabilities={capabilities} />
           </span>
@@ -2708,7 +2765,7 @@ export function App() {
             >
               <Icon name="settings" size={18} />
               {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
-                <span className="menu-dot" aria-label={isAr ? 'تحديث جديد في 5.2' : 'New in 5.2'} />
+                <span className="menu-dot" aria-label={isAr ? `تحديث جديد في ${APP_VERSION}` : `New in ${APP_VERSION}`} />
               )}
             </button>
             {headerMenuOpen && (
@@ -2717,7 +2774,7 @@ export function App() {
                 {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
                   <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
                     <span style={{ fontSize: '0.82rem' }}>
-                      {isAr ? 'الجديد في 5.2: إصلاح جميع الأعطال الـ17 (مسح XMP الشامل، OCR دون اتصال، CCITT، خطوط Office الثنائية)، وإضافة 77 تطويراً للمستخدم اليومي والطلاب والجامعة والمعلمين والمصممين والوصول الشامل.' : 'New in 5.2: All 17 audit bug fixes (hard XMP purge, offline OCR corePath, CCITT decode, bilingual Office fonts) plus 77 Everyday, School, University, Prepress, UX & Accessibility upgrades.'}
+                      {isAr ? `الجديد في ${APP_VERSION}: نواة النص العربي الموحّدة، الخط العربي المدمج تلقائياً، كشف فروقات التواريخ في المقارنة البصرية، دعم ملفات LibreOffice، وتحصين حزمة OCR (${String(TOOL_REGISTRY.length)} أداة مسجلة).` : `New in ${APP_VERSION}: Unified Arabic text core, bundled Arabic+Latin default font, cluster Visual Diff, LibreOffice inspector fix, self-hosted OCR integrity & ${String(TOOL_REGISTRY.length)} registered tools.`}
                     </span>
                     <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
                       {isAr ? 'تم' : 'OK'}
@@ -2820,6 +2877,20 @@ export function App() {
                     ✨ {isAr ? 'إعادة عرض جولة التعريف (3 خطوات)' : 'Replay 3-Step Intro Spotlight'}
                   </button>
                 )}
+                <label className="field" style={{ marginBlockEnd: '0.55rem' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>{isAr ? 'شكل الأرقام في الواجهة' : 'Interface Digit Style'}</span>
+                  <select
+                    className="select-input"
+                    value={prefs.defaultDigits}
+                    onChange={(e) => {
+                      const val = e.target.value === 'arabic-indic' ? 'arabic-indic' : 'western';
+                      setPrefs((p) => ({ ...p, defaultDigits: val }));
+                    }}
+                  >
+                    <option value="western">{isAr ? 'أرقام غربية (1, 2, 3)' : 'Western (1, 2, 3)'}</option>
+                    <option value="arabic-indic">{isAr ? 'أرقام عربية هندية (١، ٢، ٣)' : 'Arabic-Indic (١, ٢, ٣)'}</option>
+                  </select>
+                </label>
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
                   <input
                     type="checkbox"
@@ -3134,6 +3205,7 @@ export function App() {
             onTogglePin={(toolId) => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, toolId) })); }}
             isDesktopRuntime={isDesktop}
             density={prefs.sidebarDensity}
+            digitStyle={prefs.defaultDigits}
             onToggleDensity={() => { setPrefs((p) => ({ ...p, sidebarDensity: p.sidebarDensity === 'compact' ? 'comfortable' : 'compact' })); }}
           />
         )}
@@ -3155,6 +3227,21 @@ export function App() {
             );
           })()}
           <section className="card">
+            {(() => {
+              const activePrimary = getPrimaryToolFor(activeTool);
+              const activeCur = getToolEntry(activeTool);
+              return (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBlockEnd: '0.65rem' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '1.08rem' }}>{isAr ? activePrimary.nameAr : activePrimary.nameEn}</strong>
+                      <span className="tool-io-badge">{getToolIoFlowBadge(activeTool, isAr)}</span>
+                    </div>
+                    <span className="field-hint" style={{ margin: 0 }}>{isAr ? activeCur.purposeAr : activeCur.purposeEn}</span>
+                  </div>
+                </div>
+              );
+            })()}
             {!hideDropzone && (() => {
               const hasUploadedItems = activeTool === 'images-to-pdf' ? images.length > 0 : docs.length > 0;
               const isCompactStrip = hasUploadedItems && !dropzoneExpanded;
@@ -3194,7 +3281,11 @@ export function App() {
                         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
                       >
                         <EmptyStateIllustration activeTool={activeTool} />
-                        <p style={{ margin: 0, fontWeight: 600 }}>{dict.app.dropHint}</p>
+                        <p style={{ margin: 0, fontWeight: 600 }}>
+                          {activeTool === 'images-to-pdf'
+                            ? (isAr ? 'اسحب الصور (JPG · PNG · WebP) هنا، أو اضغط للاختيار من جهازك' : 'Drag & drop image files (JPG, PNG, WebP) here, or click to select')
+                            : (isAr ? 'اسحب ملفات PDF هنا، أو اضغط للاختيار من جهازك' : 'Drag & drop PDF files here, or click to select')}
+                        </p>
                         <span className="badge-pill" style={{ fontSize: '0.76rem' }}>
                           {activeTool === 'images-to-pdf'
                             ? isAr ? 'الصيغ المقبولة: JPG · PNG · WebP' : 'Accepted: JPG · PNG · WebP'
@@ -3628,7 +3719,7 @@ export function App() {
               }}
               onUpdatePortfolioCaption={(id, caption) => { setPortfolioImages((prev) => prev.map((img) => (img.id === id ? { ...img, caption } : img))); }}
               onRemovePortfolioImage={(id) => { setPortfolioImages((prev) => prev.filter((img) => img.id !== id)); }}
-              onSelectArabicFont={(file) => { void file.arrayBuffer().then((buf) => { setArabicFontBuffer(buf); updateOption('arabicFontName', file.name); }); }}
+              onSelectArabicFont={(file) => { void file.arrayBuffer().then((buf) => { setArabicFontBuffer(buf); updateOption('arabicFontName', file.name); void persistUserArabicFont(file.name, buf); }); }}
               onSelectCoverLogo={(file) => {
                 const mime = detectSupportedImageMime(file);
                 if (mime !== 'image/jpeg' && mime !== 'image/png') { setErrorMsg(isAr ? 'شعار الجامعة يجب أن يكون PNG أو JPG.' : 'Logo must be PNG or JPG.'); return; }
@@ -3766,7 +3857,7 @@ export function App() {
               style={{ marginBlockEnd: '0.5rem' }}
               onToggle={(e) => { setWorkflowDrawerOpen(e.currentTarget.open); }}
             >
-              <summary>{isAr ? '🧭 مساعد القيود، الفروع المؤقتة وتذكرة النقل بين الأجهزة (بدون ملفات)' : '🧭 Portal Constraint Helper, In-Memory Branches & Settings-Only Job Ticket'}</summary>
+              <summary>{isAr ? 'الموقع رفض ملفك؟ احصل على حل فوري (والفروع المؤقتة وتذكرة النقل)' : 'Website rejected your file? Get a quick fix (plus branches & job ticket)'}</summary>
               <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
                 <div className="form-grid">
                   <label className="field">
@@ -3928,6 +4019,34 @@ export function App() {
               </div>
             )}
 
+            {docs.length > 0 && (() => {
+              const totalPg = activeTool === 'merge' ? workspacePages.length : (targetDoc?.report.pageCount ?? docs.reduce((s, d) => s + d.report.pageCount, 0));
+              const totalB = docs.reduce((s, d) => s + d.report.fileSizeBytes, 0);
+              const etaNote = estimateHeavyJobDuration(activeTool, totalPg, prefs.defaultDigits, isAr);
+              const memWarn = evaluateDeviceMemoryWarning({
+                totalBytes: totalB,
+                totalPages: totalPg,
+                isMobileOrConstrained: capabilities.isIOSSafari || capabilities.maxWorkers <= 1,
+                digitStyle: prefs.defaultDigits,
+                isAr,
+              });
+              return (
+                <>
+                  {etaNote !== null && (
+                    <div className="alert-banner alert-banner--info" role="status" style={{ marginBlockEnd: '0.45rem' }}>
+                      <Icon name="sliders" size={15} />
+                      <span>{etaNote}</span>
+                    </div>
+                  )}
+                  {memWarn !== null && (
+                    <div className="alert-banner alert-banner--warn" role="alert" style={{ marginBlockEnd: '0.45rem' }}>
+                      <Icon name="alert" size={15} />
+                      <span>{memWarn}</span>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             {activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
               <>
                 <p className="job-plan-summary" role="status">
@@ -3974,7 +4093,7 @@ export function App() {
             )}
 
             <div className="unified-status-area" aria-live="assertive" role="status">
-              {disabledReason !== null && activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
+              {disabledReason !== null && !(docs.length === 0 && !hideDropzone && activeTool !== 'images-to-pdf') && activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }} role="status">
                   <p className="field-hint" style={{ margin: 0 }}>ℹ {disabledReason}</p>
                   {!hideDropzone && (docs.length === 0 || ((activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && docs.length < 2)) ? (
@@ -4010,7 +4129,7 @@ export function App() {
                       <div className="progress-bar-fill" style={{ inlineSize: `${String(progress)}%`, transition: stopProgressMotion ? 'none' : undefined }} />
                     </div>
                     <p className="field-hint tabular-num">
-                      <strong>{isAr ? phaseInfo.labelAr : phaseInfo.labelEn}</strong> · {progress}%
+                      <strong>{isAr ? phaseInfo.labelAr : phaseInfo.labelEn}</strong> · {formatDisplayDigits(progress, prefs.defaultDigits)}%
                       {(() => {
                         const pgCounter = computePerPageProgressCounter(progress, targetDoc?.report.pageCount ?? workspacePages.length);
                         return pgCounter !== null ? ` · ${isAr ? pgCounter.labelAr : pgCounter.labelEn}` : '';

@@ -19,6 +19,23 @@ declare global {
   }
 }
 
+export interface DesktopApprovedScopeSummary {
+  readonly hasApprovedInput: boolean;
+  readonly hasApprovedOutput: boolean;
+  readonly inputDirName: string | null;
+  readonly outputDirName: string | null;
+}
+
+export async function getDesktopApprovedBatchScope(): Promise<DesktopApprovedScopeSummary | null> {
+  if (!isTauriDesktopRuntime()) return null;
+  return getTauriCore().invoke<DesktopApprovedScopeSummary>('get_approved_batch_scope');
+}
+
+export async function clearDesktopApprovedBatchScope(): Promise<void> {
+  if (!isTauriDesktopRuntime()) return;
+  await getTauriCore().invoke<unknown>('clear_approved_batch_scope');
+}
+
 export function isTauriDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && window.__TAURI__?.core !== undefined;
 }

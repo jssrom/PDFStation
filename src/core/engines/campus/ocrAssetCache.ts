@@ -2,12 +2,22 @@ import { PdfToolboxDomainError } from '../../errors';
 
 export const OCR_PACK_CACHE_NAME = 'pdftoolbox-ocr-pack-v1';
 
-// Pinned single-origin jsDelivr URLs matching Tesseract.js 5.1.1 & Workbox CacheFirst rule (Bugs 01 & 12)
+// Security #1: Executable OCR runtime is self-hosted under ./ocr/ with build-time SHA-256 integrity.json.
+// Remote language traineddata is pinned to immutable commit f3b43dc (never mutable @gh-pages branch).
+export const PINNED_TESSDATA_COMMIT = 'f3b43dc';
+
+export const SELF_HOSTED_OCR_PATHS = {
+  workerRel: 'ocr/worker.min.js',
+  coreJsRel: 'ocr/tesseract-core.wasm.js',
+  coreWasmRel: 'ocr/tesseract-core.wasm',
+  integrityRel: 'ocr/integrity.json',
+} as const;
+
 export const PINNED_OCR_ASSETS = {
   workerUrl: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
   coreJsUrl: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/tesseract-core.wasm.js',
   coreWasmUrl: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/tesseract-core.wasm',
-  langBaseUrl: 'https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0',
+  langBaseUrl: `https://cdn.jsdelivr.net/gh/naptha/tessdata@${PINNED_TESSDATA_COMMIT}/4.0.0`,
 } as const;
 
 export interface OcrAssetIntegritySpec {
@@ -111,6 +121,7 @@ export interface PreparedOcrWorkerConfig {
   readonly servedFromLocalCache: boolean;
   readonly downloadedAssets: readonly string[];
   readonly downloadedBytes: number;
+  readonly sourceLabel: string;
   readonly revokeBlobUrls: () => void;
 }
 
@@ -137,20 +148,30 @@ export async function getOcrCacheReadiness(language: string): Promise<OcrCacheRe
   }
   try {
     const cache = await caches.open(OCR_PACK_CACHE_NAME);
-    const runtimeUrls = [
-      PINNED_OCR_ASSETS.workerUrl,
-      PINNED_OCR_ASSETS.coreJsUrl,
-      PINNED_OCR_ASSETS.coreWasmUrl,
-    ];
-    let runtimeReady = true;
-    for (const url of runtimeUrls) {
-      if ((await cache.match(url)) === undefined) {
-        runtimeReady = false;
-        break;
+    const selfHosted = await resolveSelfHostedOcrRuntime();
+    let runtimeReady = selfHosted !== null;
+    if (!runtimeReady) {
+      const runtimeUrls = [
+        PINNED_OCR_ASSETS.workerUrl,
+        PINNED_OCR_ASSETS.coreJsUrl,
+        PINNED_OCR_ASSETS.coreWasmUrl,
+      ];
+      runtimeReady = true;
+      for (const url of runtimeUrls) {
+        if ((await cache.match(url)) === undefined) {
+          runtimeReady = false;
+          break;
+        }
       }
     }
     const missingLanguages: string[] = [];
     for (const code of langs) {
+      const hasBundledLang =
+        selfHosted?.langBaseUrl !== null &&
+        selfHosted?.langBaseUrl !== undefined &&
+        typeof selfHosted.hashes[`${code}.traineddata.gz`] === 'string' &&
+        selfHosted.hashes[`${code}.traineddata.gz`]?.length === 64;
+      if (hasBundledLang) continue;
       if ((await cache.match(getPinnedTrainedDataUrl(code))) === undefined) {
         missingLanguages.push(code);
       }
@@ -175,7 +196,12 @@ async function fetchAndValidateAsset(
   url: string,
   spec: OcrAssetIntegritySpec,
 ): Promise<{ readonly response: Response; readonly bytes: Uint8Array }> {
-  const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  const isSameOrigin =
+    typeof self !== 'undefined' &&
+    'location' in self &&
+    self.location.origin !== 'null' &&
+    url.startsWith(self.location.origin);
+  const resp = await fetch(url, isSameOrigin ? { credentials: 'same-origin' } : { mode: 'cors', credentials: 'omit' });
   if (!resp.ok) {
     throw new PdfToolboxDomainError(
       'OCR_MODELS_NOT_INSTALLED',
@@ -215,6 +241,57 @@ async function fetchAndValidateAsset(
  *   pre-cached & verified in `pdftoolbox-ocr-pack-v1` and served offline via Workbox CacheFirst.
  * - Rolls back staged entries if any download is interrupted or fails integrity validation.
  */
+interface SelfHostedOcrIntegrityManifest {
+  readonly selfContainedNativeBundle?: boolean;
+  readonly files?: Readonly<Record<string, string>>;
+}
+
+async function resolveSelfHostedOcrRuntime(): Promise<{
+  readonly workerUrl: string;
+  readonly coreJsUrl: string;
+  readonly coreWasmUrl: string;
+  readonly langBaseUrl: string | null;
+  readonly hashes: Readonly<Record<string, string>>;
+} | null> {
+  if (typeof globalThis.fetch === 'undefined' || typeof self === 'undefined' || !('location' in self) || !self.location.href.startsWith('http')) {
+    return null;
+  }
+  const baseCandidates = [
+    new URL(`../${SELF_HOSTED_OCR_PATHS.integrityRel}`, self.location.href).href,
+    new URL(`/${SELF_HOSTED_OCR_PATHS.integrityRel}`, self.location.origin).href,
+  ];
+  for (const manifestUrl of Array.from(new Set(baseCandidates))) {
+    if (!manifestUrl.startsWith(self.location.origin)) continue;
+    try {
+      const resp = await fetch(manifestUrl, { credentials: 'same-origin' });
+      if (!resp.ok) continue;
+      const manifest = (await resp.json()) as SelfHostedOcrIntegrityManifest;
+      const hashes = manifest.files ?? {};
+      const baseDir = manifestUrl.replace(/integrity\.json$/, '');
+      if (
+        typeof hashes['worker.min.js'] === 'string' &&
+        hashes['worker.min.js'].length === 64 &&
+        typeof hashes['tesseract-core.wasm.js'] === 'string' &&
+        hashes['tesseract-core.wasm.js'].length === 64 &&
+        typeof hashes['tesseract-core.wasm'] === 'string' &&
+        hashes['tesseract-core.wasm'].length === 64
+      ) {
+        const hasBundledLangs = Object.keys(hashes).some((k) => k.endsWith('.traineddata.gz'));
+        return {
+          workerUrl: `${baseDir}worker.min.js`,
+          coreJsUrl: `${baseDir}tesseract-core.wasm.js`,
+          coreWasmUrl: `${baseDir}tesseract-core.wasm`,
+          langBaseUrl: hasBundledLangs ? baseDir.replace(/\/$/, '') : null,
+          hashes,
+        };
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
 export async function prepareLocalOcrWorkerOptions(
   language: string,
   allowRemoteModelDownload: boolean,
@@ -222,18 +299,69 @@ export async function prepareLocalOcrWorkerOptions(
   const langs = parseOcrLanguageCodes(language);
   const downloadedAssets: string[] = [];
   let downloadedBytes = 0;
+  const selfHosted = await resolveSelfHostedOcrRuntime();
+  const activeWorkerUrl = selfHosted?.workerUrl ?? PINNED_OCR_ASSETS.workerUrl;
+  const activeCoreJsUrl = selfHosted?.coreJsUrl ?? PINNED_OCR_ASSETS.coreJsUrl;
+  const activeCoreWasmUrl = selfHosted?.coreWasmUrl ?? PINNED_OCR_ASSETS.coreWasmUrl;
+  const bundledLangBaseUrl =
+    selfHosted !== null &&
+    selfHosted.langBaseUrl !== null &&
+    langs.every((code) => {
+      const h = selfHosted.hashes[`${code}.traineddata.gz`];
+      return typeof h === 'string' && h.length === 64;
+    })
+      ? selfHosted.langBaseUrl
+      : null;
+  const allLangsBundledLocally = bundledLangBaseUrl !== null;
+  const activeLangBaseUrl = bundledLangBaseUrl ?? PINNED_OCR_ASSETS.langBaseUrl;
+  const sourceLabel = allLangsBundledLocally
+    ? 'bundled in-app OCR pack (0 external requests)'
+    : selfHosted !== null
+      ? 'self-hosted runtime + jsDelivr tessdata (commit f3b43dc)'
+      : 'jsDelivr (pinned commit f3b43dc)';
 
   if (typeof caches !== 'undefined') {
     const cache = await caches.open(OCR_PACK_CACHE_NAME);
     const required: { readonly label: string; readonly url: string; readonly spec: OcrAssetIntegritySpec }[] = [
-      { label: 'worker.min.js', url: PINNED_OCR_ASSETS.workerUrl, spec: PINNED_OCR_INTEGRITY[PINNED_OCR_ASSETS.workerUrl] ?? { kind: 'js', minBytes: 5_000 } },
-      { label: 'tesseract-core.wasm.js', url: PINNED_OCR_ASSETS.coreJsUrl, spec: PINNED_OCR_INTEGRITY[PINNED_OCR_ASSETS.coreJsUrl] ?? { kind: 'js', minBytes: 10_000 } },
-      { label: 'tesseract-core.wasm', url: PINNED_OCR_ASSETS.coreWasmUrl, spec: PINNED_OCR_INTEGRITY[PINNED_OCR_ASSETS.coreWasmUrl] ?? { kind: 'wasm', minBytes: 100_000 } },
-      ...langs.map((code) => ({
-        label: `${code}.traineddata.gz`,
-        url: getPinnedTrainedDataUrl(code),
-        spec: { kind: 'gzip' as const, minBytes: 50_000 },
-      })),
+      {
+        label: 'worker.min.js',
+        url: activeWorkerUrl,
+        spec: {
+          kind: 'js',
+          minBytes: 5_000,
+          ...(selfHosted?.hashes['worker.min.js'] !== undefined ? { expectedSha256: selfHosted.hashes['worker.min.js'] } : {}),
+        },
+      },
+      {
+        label: 'tesseract-core.wasm.js',
+        url: activeCoreJsUrl,
+        spec: {
+          kind: 'js',
+          minBytes: 10_000,
+          ...(selfHosted?.hashes['tesseract-core.wasm.js'] !== undefined ? { expectedSha256: selfHosted.hashes['tesseract-core.wasm.js'] } : {}),
+        },
+      },
+      {
+        label: 'tesseract-core.wasm',
+        url: activeCoreWasmUrl,
+        spec: {
+          kind: 'wasm',
+          minBytes: 100_000,
+          ...(selfHosted?.hashes['tesseract-core.wasm'] !== undefined ? { expectedSha256: selfHosted.hashes['tesseract-core.wasm'] } : {}),
+        },
+      },
+      ...langs.map((code) => {
+        const bundledHash = allLangsBundledLocally ? selfHosted?.hashes[`${code}.traineddata.gz`] : undefined;
+        return {
+          label: `${code}.traineddata.gz`,
+          url: `${activeLangBaseUrl}/${code}.traineddata.gz`,
+          spec: {
+            kind: 'gzip' as const,
+            minBytes: 50_000,
+            ...(bundledHash !== undefined ? { expectedSha256: bundledHash } : {}),
+          },
+        };
+      }),
     ];
 
     const staged: { readonly url: string; readonly response: Response }[] = [];
@@ -247,26 +375,31 @@ export async function prepareLocalOcrWorkerOptions(
           const actualDigest = await computeBytesSha256Hex(cachedBytes);
           if (actualDigest.length === 64 && actualDigest !== pinnedDigest.toLowerCase()) {
             await cache.delete(item.url);
-            if (!allowRemoteModelDownload) {
+            if (!allowRemoteModelDownload && !allLangsBundledLocally) {
               throw new PdfToolboxDomainError(
                 'OCR_MODELS_NOT_INSTALLED',
                 `Cached OCR asset failed SHA-256 integrity re-verification (${item.label}). Re-download while online.`,
               );
             }
           } else {
-            if (item.url === PINNED_OCR_ASSETS.workerUrl) {
+            if (item.url === activeWorkerUrl) {
               cachedWorkerBlob = new Blob([cachedBytes], { type: 'application/javascript' });
             }
             continue;
           }
         } else {
-          if (item.url === PINNED_OCR_ASSETS.workerUrl) {
+          if (item.url === activeWorkerUrl) {
             cachedWorkerBlob = new Blob([cachedBytes], { type: 'application/javascript' });
           }
           continue;
         }
       }
-      if (!allowRemoteModelDownload) {
+      const isSameOriginAsset =
+        typeof self !== 'undefined' &&
+        'location' in self &&
+        self.location.origin !== 'null' &&
+        item.url.startsWith(self.location.origin);
+      if (!allowRemoteModelDownload && !isSameOriginAsset) {
         throw new PdfToolboxDomainError(
           'OCR_MODELS_NOT_INSTALLED',
           'Local OCR language pack is not installed yet. Enable the one-time download option while online to cache it for offline use.',
@@ -303,15 +436,16 @@ export async function prepareLocalOcrWorkerOptions(
 
     return {
       workerOptions: {
-        workerPath: workerBlobUrl ?? PINNED_OCR_ASSETS.workerUrl,
-        corePath: PINNED_OCR_ASSETS.coreJsUrl,
-        langPath: PINNED_OCR_ASSETS.langBaseUrl,
+        workerPath: workerBlobUrl ?? activeWorkerUrl,
+        corePath: activeCoreJsUrl,
+        langPath: activeLangBaseUrl,
         workerBlobURL: workerBlobUrl === null,
         cacheMethod: downloadedAssets.length > 0 ? 'write' : 'readOnly',
       },
-      servedFromLocalCache: downloadedAssets.length === 0,
+      servedFromLocalCache: downloadedAssets.length === 0 || allLangsBundledLocally,
       downloadedAssets,
       downloadedBytes,
+      sourceLabel,
       revokeBlobUrls: () => {
         if (workerBlobUrl !== null) URL.revokeObjectURL(workerBlobUrl);
       },
@@ -326,15 +460,16 @@ export async function prepareLocalOcrWorkerOptions(
   }
   return {
     workerOptions: {
-      workerPath: PINNED_OCR_ASSETS.workerUrl,
-      corePath: PINNED_OCR_ASSETS.coreJsUrl,
-      langPath: PINNED_OCR_ASSETS.langBaseUrl,
+      workerPath: activeWorkerUrl,
+      corePath: activeCoreJsUrl,
+      langPath: activeLangBaseUrl,
       workerBlobURL: true,
       cacheMethod: 'write',
     },
-    servedFromLocalCache: false,
+    servedFromLocalCache: allLangsBundledLocally,
     downloadedAssets: ['worker.min.js', 'tesseract-core.wasm.js', ...langs.map((c) => `${c}.traineddata.gz`)],
     downloadedBytes: 0,
+    sourceLabel,
     revokeBlobUrls: () => {},
   };
 }

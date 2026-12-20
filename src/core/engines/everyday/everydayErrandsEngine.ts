@@ -1,5 +1,6 @@
 import fontkit from '@pdf-lib/fontkit';
-import { unzlibSync, zipSync, type Zippable } from 'fflate';
+import { zipSync, type Zippable } from 'fflate';
+import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
   PDFArray,
   PDFDict,
@@ -485,7 +486,7 @@ function collectEmbeddedFilesFromNameTree(doc: PDFDocument, node: PDFDict, out: 
       if (!(streamObj instanceof PDFRawStream)) continue;
       let decoded = streamObj.contents;
       if (streamObj.dict.get(PDFName.of('Filter')) === PDFName.of('FlateDecode')) {
-        try { decoded = unzlibSync(streamObj.contents); } catch { decoded = streamObj.contents; }
+        try { decoded = safeUnzlibSync(streamObj.contents); } catch { decoded = streamObj.contents; }
       }
       out.push({ fileName: rawName, bytes: decoded });
     }

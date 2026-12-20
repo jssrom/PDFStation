@@ -1,7 +1,12 @@
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface LiveLayoutDiagramProps {
-  readonly kind: 'nup' | 'id-card' | 'stamp' | 'step-repeat';
+  readonly kind: 'nup' | 'id-card' | 'stamp' | 'step-repeat' | 'watermark';
+  readonly watermarkText?: string;
+  readonly watermarkPosition?: 'diagonal' | 'center' | 'top-start' | 'bottom-end';
+  readonly watermarkOpacity?: number;
+  readonly watermarkFontSize?: number;
+  readonly pageNumberPreview?: string;
   readonly slidesPerPage?: 2 | 4 | 6;
   readonly orientation?: 'portrait' | 'landscape';
   readonly includeNotes?: boolean;
@@ -25,6 +30,11 @@ export function LiveLayoutDiagram({
   stampYRatio = 0.84,
   stampLabel = 'STAMP',
   cutGuides = true,
+  watermarkText = '',
+  watermarkPosition = 'diagonal',
+  watermarkOpacity = 0.25,
+  watermarkFontSize = 42,
+  pageNumberPreview = '',
 }: LiveLayoutDiagramProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -91,6 +101,40 @@ export function LiveLayoutDiagram({
           </>
         )}
 
+        {kind === 'watermark' && (() => {
+          const previewLabel = watermarkText.trim() || (isAr ? 'علامة مائية' : 'WATERMARK');
+          const fontPx = Math.max(8, Math.min(18, Math.round(watermarkFontSize * 0.28)));
+          const tx = watermarkPosition === 'top-start' ? 20 : watermarkPosition === 'bottom-end' ? vbW - 20 : vbW / 2;
+          const ty = watermarkPosition === 'top-start' ? 28 : watermarkPosition === 'bottom-end' ? vbH - 26 : vbH / 2;
+          const anchor = watermarkPosition === 'top-start' ? 'start' : watermarkPosition === 'bottom-end' ? 'end' : 'middle';
+          const rotAttr = watermarkPosition === 'diagonal' ? `rotate(-45 ${String(vbW / 2)} ${String(vbH / 2)})` : undefined;
+          return (
+            <>
+              <line x1="16" y1="26" x2={vbW - 16} y2="26" stroke="#e2e8f0" strokeWidth="3" />
+              <line x1="16" y1="44" x2={vbW - 30} y2="44" stroke="#e2e8f0" strokeWidth="2.5" />
+              <line x1="16" y1="62" x2={vbW - 20} y2="62" stroke="#e2e8f0" strokeWidth="2.5" />
+              <line x1="16" y1="80" x2={vbW - 26} y2="80" stroke="#e2e8f0" strokeWidth="2.5" />
+              <text
+                x={tx}
+                y={ty}
+                textAnchor={anchor}
+                fontSize={fontPx}
+                fontWeight="700"
+                fill="#6835df"
+                fillOpacity={Math.max(0.12, Math.min(0.9, watermarkOpacity))}
+                {...(rotAttr !== undefined ? { transform: rotAttr } : {})}
+              >
+                {previewLabel.slice(0, 18)}
+              </text>
+              {pageNumberPreview.trim().length > 0 && (
+                <text x={vbW / 2} y={vbH - 12} textAnchor="middle" fontSize="8" fontWeight="600" fill="#334155">
+                  {pageNumberPreview.slice(0, 22)}
+                </text>
+              )}
+            </>
+          );
+        })()}
+
         {kind === 'step-repeat' && (() => {
           const tiles = [0, 1, 2, 3, 4, 5];
           return tiles.map((idx) => {
@@ -124,7 +168,9 @@ export function LiveLayoutDiagram({
               ? (isAr ? 'الوجهان على صفحة A4 واحدة بمقاس بطاقة حقيقي' : 'Front + Back aligned on one A4 sheet')
               : kind === 'stamp'
                 ? (isAr ? `موضع العلامة: (${String(Math.round(stampXRatio * 100))}%، ${String(Math.round(stampYRatio * 100))}%)` : `Stamp anchor: (${String(Math.round(stampXRatio * 100))}%, ${String(Math.round(stampYRatio * 100))}%)`)
-                : (isAr ? 'تكرار متساوٍ للبطاقات مع علامات قص' : 'Tiled press sheet layout with cut marks')}
+                : kind === 'watermark'
+                  ? (isAr ? `معاينة حية لموضع العلامة (${watermarkPosition === 'diagonal' ? 'قطري 45° متمركز' : watermarkPosition}) وترقيم الصفحة` : `Live placement preview (${watermarkPosition}) & footer page number`)
+                  : (isAr ? 'تكرار متساوٍ للبطاقات مع علامات قص' : 'Tiled press sheet layout with cut marks')}
         </small>
       </div>
     </div>

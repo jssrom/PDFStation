@@ -1,10 +1,12 @@
-import { unzlibSync, zipSync, type Zippable } from 'fflate';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { zipSync, type Zippable } from 'fflate';
+import { MAX_SAFE_IMAGE_DEFLATE_BYTES, safeUnzlibSync } from '../../utils/safeInflate';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+import { cleanArabicExtractedText, stripControlAndInvisibleChars } from '../arabic/arabicTextCore';
 import {
   clampCanvasDimensions,
   containsArabicScript,
@@ -71,10 +73,9 @@ function resolveColorChannels(doc: PDFDocument, dict: PDFDict): 1 | 3 | 4 | null
   if (cs === PDFName.of('DeviceRGB')) return 3;
   if (cs === PDFName.of('DeviceCMYK')) return 4;
 
-  // Handle [/ICCBased streamRef] arrays commonly produced by Word, Acrobat, and macOS Preview
-  const csArr = dict.lookupMaybe(PDFName.of('ColorSpace'), PDFArray);
-  if (csArr !== undefined && csArr.size() >= 2 && csArr.get(0) === PDFName.of('ICCBased')) {
-    const iccRef = csArr.get(1);
+  const csResolved = cs !== undefined ? doc.context.lookup(cs) : undefined;
+  if (csResolved instanceof PDFArray && csResolved.size() >= 2 && csResolved.get(0) === PDFName.of('ICCBased')) {
+    const iccRef = csResolved.get(1);
     const iccObj = doc.context.lookup(iccRef);
     if (iccObj instanceof PDFRawStream) {
       const nObj = iccObj.dict.get(PDFName.of('N'));
@@ -85,18 +86,76 @@ function resolveColorChannels(doc: PDFDocument, dict: PDFDict): 1 | 3 | 4 | null
   return null;
 }
 
+function safeResolveDecodePredictor(doc: PDFDocument, dict: PDFDict): number {
+  const dpRaw = dict.get(PDFName.of('DecodeParms'));
+  if (dpRaw === undefined) return 1;
+  const resolved = doc.context.lookup(dpRaw);
+  let dpDict: PDFDict | undefined;
+  if (resolved instanceof PDFDict) dpDict = resolved;
+  else if (resolved instanceof PDFArray && resolved.size() > 0) {
+    const first = resolved.get(0);
+    const val = first !== undefined ? doc.context.lookup(first) : undefined;
+    if (val instanceof PDFDict) dpDict = val;
+  }
+  const predObj = dpDict?.get(PDFName.of('Predictor'));
+  return predObj instanceof PDFNumber ? predObj.asNumber() : 1;
+}
+
+function resolveSingleImageFilter(doc: PDFDocument, dict: PDFDict): PDFName | null {
+  const raw = dict.get(PDFName.of('Filter'));
+  const resolved = raw !== undefined ? doc.context.lookup(raw) : undefined;
+  if (resolved instanceof PDFName) return resolved;
+  if (resolved instanceof PDFArray && resolved.size() === 1) {
+    const first = resolved.get(0);
+    if (first instanceof PDFName) return first;
+  }
+  return null;
+}
+
+function decodeSoftMaskAlphaChannel(
+  doc: PDFDocument,
+  dict: PDFDict,
+  expectedWidth: number,
+  expectedHeight: number,
+): Uint8Array | null {
+  const smRaw = dict.get(PDFName.of('SMask'));
+  if (smRaw === undefined) return null;
+  const smObj = doc.context.lookup(smRaw);
+  if (!(smObj instanceof PDFRawStream)) return null;
+  const smFilter = resolveSingleImageFilter(doc, smObj.dict);
+  if (smFilter !== PDFName.of('FlateDecode')) return null;
+  const swObj = smObj.dict.get(PDFName.of('Width'));
+  const shObj = smObj.dict.get(PDFName.of('Height'));
+  const sw = swObj instanceof PDFNumber ? swObj.asNumber() : 0;
+  const sh = shObj instanceof PDFNumber ? shObj.asNumber() : 0;
+  if (sw !== expectedWidth || sh !== expectedHeight) return null;
+  try {
+    let raw: Uint8Array = safeUnzlibSync(smObj.contents, MAX_SAFE_IMAGE_DEFLATE_BYTES);
+    const pred = safeResolveDecodePredictor(doc, smObj.dict);
+    if (pred >= 10) {
+      const unf = unfilterPngPredictor(raw, sw, sh, 1);
+      if (unf === null) return null;
+      raw = unf;
+    }
+    return raw.byteLength >= sw * sh ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 async function decodeFlateImageToPng(
   rawCompressed: Uint8Array,
   width: number,
   height: number,
   channels: 1 | 3 | 4,
   predictor: number,
+  alphaMask: Uint8Array | null = null,
 ): Promise<Uint8Array | null> {
   if (typeof OffscreenCanvas === 'undefined') return null;
   if (width <= 0 || height <= 0 || width * height > 16_777_216) return null;
 
   try {
-    let raw: Uint8Array = unzlibSync(rawCompressed);
+    let raw: Uint8Array = safeUnzlibSync(rawCompressed, MAX_SAFE_IMAGE_DEFLATE_BYTES);
     if (predictor >= 10) {
       const unfiltered = unfilterPngPredictor(raw, width, height, channels);
       if (unfiltered === null) return null;
@@ -115,19 +174,20 @@ async function decodeFlateImageToPng(
 
     for (let p = 0; p < totalPixels; p += 1) {
       const dstIdx = p * 4;
+      const alpha = alphaMask !== null ? (alphaMask[p] ?? 255) : 255;
       if (channels === 1) {
         const g = raw[p] ?? 0;
-        dst[dstIdx] = g; dst[dstIdx + 1] = g; dst[dstIdx + 2] = g; dst[dstIdx + 3] = 255;
+        dst[dstIdx] = g; dst[dstIdx + 1] = g; dst[dstIdx + 2] = g; dst[dstIdx + 3] = alpha;
       } else if (channels === 3) {
         const s = p * 3;
-        dst[dstIdx] = raw[s] ?? 0; dst[dstIdx + 1] = raw[s + 1] ?? 0; dst[dstIdx + 2] = raw[s + 2] ?? 0; dst[dstIdx + 3] = 255;
+        dst[dstIdx] = raw[s] ?? 0; dst[dstIdx + 1] = raw[s + 1] ?? 0; dst[dstIdx + 2] = raw[s + 2] ?? 0; dst[dstIdx + 3] = alpha;
       } else {
         const s = p * 4;
         const c = (raw[s] ?? 0) / 255; const m = (raw[s + 1] ?? 0) / 255; const y = (raw[s + 2] ?? 0) / 255; const k = (raw[s + 3] ?? 0) / 255;
         dst[dstIdx] = Math.round(255 * (1 - c) * (1 - k));
         dst[dstIdx + 1] = Math.round(255 * (1 - m) * (1 - k));
         dst[dstIdx + 2] = Math.round(255 * (1 - y) * (1 - k));
-        dst[dstIdx + 3] = 255;
+        dst[dstIdx + 3] = alpha;
       }
     }
 
@@ -179,23 +239,38 @@ export async function executeExtractImages(
   const zipInput: Zippable = {};
   let foundCount = 0;
   const fallbackFilterCounts = new Map<string, number>();
+  const allObjects = doc.context.enumerateIndirectObjects();
 
-  for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+  // First pass: collect all /SMask and /Mask indirect refs so alpha masks are composited onto parent PNGs
+  // instead of being dumped as standalone grayscale ghost images!
+  const maskRefTags = new Set<string>();
+  for (const [, obj] of allObjects) {
     if (!(obj instanceof PDFRawStream)) continue;
+    if (obj.dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
+    const smRef = obj.dict.get(PDFName.of('SMask'));
+    if (smRef instanceof PDFRef) maskRefTags.add(smRef.toString());
+    const mRef = obj.dict.get(PDFName.of('Mask'));
+    if (mRef instanceof PDFRef) maskRefTags.add(mRef.toString());
+  }
+
+  for (const [ref, obj] of allObjects) {
+    if (!(obj instanceof PDFRawStream)) continue;
+    if (maskRefTags.has(ref.toString())) continue;
     const dict = obj.dict;
     if (dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
 
-    const filter = dict.get(PDFName.of('Filter'));
-    const filterName = describePdfFilter(filter);
-    if (filter === PDFName.of('DCTDecode')) {
+    const rawFilter = dict.get(PDFName.of('Filter'));
+    const singleFilter = resolveSingleImageFilter(doc, dict);
+    const filterName = describePdfFilter(rawFilter);
+    if (singleFilter === PDFName.of('DCTDecode')) {
       foundCount += 1;
       const idxLabel = String(foundCount).padStart(3, '0');
       zipInput[sanitizeZipEntryName(`${op.outputBaseName}_img_${idxLabel}.jpg`)] = [obj.contents, { level: 0 }];
-    } else if (filter === PDFName.of('JPXDecode')) {
+    } else if (singleFilter === PDFName.of('JPXDecode')) {
       foundCount += 1;
       const idxLabel = String(foundCount).padStart(3, '0');
       zipInput[sanitizeZipEntryName(`${op.outputBaseName}_img_${idxLabel}.jp2`)] = [obj.contents, { level: 0 }];
-    } else if (filter === PDFName.of('FlateDecode')) {
+    } else if (singleFilter === PDFName.of('FlateDecode')) {
       const wObj = dict.get(PDFName.of('Width'));
       const hObj = dict.get(PDFName.of('Height'));
       const bpcObj = dict.get(PDFName.of('BitsPerComponent'));
@@ -203,12 +278,11 @@ export async function executeExtractImages(
       const h = hObj instanceof PDFNumber ? hObj.asNumber() : 0;
       const bpc = bpcObj instanceof PDFNumber ? bpcObj.asNumber() : 8;
       const channels = resolveColorChannels(doc, dict);
-      const decodeParms = dict.lookupMaybe(PDFName.of('DecodeParms'), PDFDict);
-      const predObj = decodeParms?.get(PDFName.of('Predictor'));
-      const predictor = predObj instanceof PDFNumber ? predObj.asNumber() : 1;
+      const predictor = safeResolveDecodePredictor(doc, dict);
 
       if (bpc === 8 && channels !== null && w > 0 && h > 0) {
-        const pngBytes = await decodeFlateImageToPng(obj.contents, w, h, channels, predictor);
+        const alphaMask = decodeSoftMaskAlphaChannel(doc, dict, w, h);
+        const pngBytes = await decodeFlateImageToPng(obj.contents, w, h, channels, predictor, alphaMask);
         if (pngBytes !== null) {
           foundCount += 1;
           const idxLabel = String(foundCount).padStart(3, '0');
@@ -298,21 +372,52 @@ export function clusterTextItemsToCsvRows(
   return rows.map((row) => {
     row.sort((a, b) => a.x - b.x);
     const cols: string[] = [];
-    let currentCol = '';
+    let currentItems: PositionedTextCell[] = [];
     let prevRightEdge: number | null = null;
-    for (const item of row) {
-      if (prevRightEdge !== null && item.x - prevRightEdge > colGapPt) {
-        cols.push(currentCol.trim());
-        currentCol = item.text;
-      } else {
-        currentCol = currentCol.length > 0 ? `${currentCol} ${item.text}` : item.text;
+
+    const flushCol = (items: readonly PositionedTextCell[]): string => {
+      if (items.length === 0) return '';
+      const rawJoined = items.map((it) => stripControlAndInvisibleChars(it.text)).join(' ');
+      const hasArabic = containsArabicScript(rawJoined);
+      if (!hasArabic) {
+        return cleanArabicExtractedText(rawJoined, { autoFixOrder: false, preserveLineBreaks: false });
       }
-      const itemWidth = item.width !== undefined && item.width > 0 ? item.width : item.text.length * 4.8;
+      const rtlOrdered = [...items].sort((a, b) => b.x - a.x);
+      let assembled = '';
+      for (let k = 0; k < rtlOrdered.length; k += 1) {
+        const cur = rtlOrdered[k];
+        if (cur === undefined) continue;
+        const txt = stripControlAndInvisibleChars(cur.text);
+        if (txt.length === 0) continue;
+        const prev = k > 0 ? rtlOrdered[k - 1] : undefined;
+        if (prev !== undefined) {
+          const curW = cur.width !== undefined && cur.width > 0 ? cur.width : txt.length * 4.8;
+          const gap = prev.x - (cur.x + curW);
+          if (gap >= 1.8 && !assembled.endsWith(' ') && !txt.startsWith(' ')) {
+            assembled += ' ';
+          }
+        }
+        assembled += txt;
+      }
+      return cleanArabicExtractedText(assembled, { autoFixOrder: true, preserveLineBreaks: false });
+    };
+
+    for (const item of row) {
+      const cleanRaw = stripControlAndInvisibleChars(item.text);
+      if (cleanRaw.trim().length === 0) continue;
+      if (prevRightEdge !== null && item.x - prevRightEdge > colGapPt) {
+        const colStr = flushCol(currentItems);
+        if (colStr.length > 0) cols.push(colStr);
+        currentItems = [{ ...item, text: cleanRaw }];
+      } else {
+        currentItems.push({ ...item, text: cleanRaw });
+      }
+      const itemWidth = item.width !== undefined && item.width > 0 ? item.width : cleanRaw.length * 4.8;
       prevRightEdge = item.x + itemWidth;
     }
-    if (currentCol.trim().length > 0) cols.push(currentCol.trim());
+    const lastColStr = flushCol(currentItems);
+    if (lastColStr.length > 0) cols.push(lastColStr);
 
-    // B20: For predominantly Arabic RTL table rows, reverse column order so column 1 is on the right
     const arabicCols = cols.filter((c) => containsArabicScript(c)).length;
     if (cols.length > 1 && arabicCols >= Math.ceil(cols.length / 2)) {
       return [...cols].reverse();
@@ -339,7 +444,7 @@ export async function executeExtractTablesCsv(
         const content = await page.getTextContent();
         const cells: PositionedTextCell[] = [];
         for (const item of content.items) {
-          const text = item.str?.trim() ?? '';
+          const text = stripControlAndInvisibleChars(item.str ?? '').trim();
           const transform = item.transform;
           if (text.length === 0 || transform === undefined) continue;
           cells.push({

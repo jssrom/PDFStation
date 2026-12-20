@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -6,7 +8,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 const OCR_CDN_PATHS = [
   'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/',
   'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/',
-  'https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0/',
+  'https://cdn.jsdelivr.net/gh/naptha/tessdata@f3b43dc/4.0.0/',
 ].join(' ');
 
 const PROD_CSP = [
@@ -34,17 +36,65 @@ function strictProductionCspPlugin(): Plugin {
   };
 }
 
+/**
+ * Security #1: Copies Tesseract worker + WASM core from node_modules into dist/ocr/
+ * and generates dist/ocr/integrity.json with build-time SHA-256 hashes so executable
+ * OCR code is served same-origin and hash-verified before execution.
+ */
+function selfHostOcrRuntimePlugin(): Plugin {
+  return {
+    name: 'pdftoolbox-self-host-ocr',
+    apply: 'build',
+    closeBundle(): void {
+      const outDir = resolve(__dirname, 'dist/ocr');
+      const sources: readonly (readonly [string, string])[] = [
+        ['worker.min.js', resolve(__dirname, 'node_modules/tesseract.js/dist/worker.min.js')],
+        ['tesseract-core.wasm.js', resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core.wasm.js')],
+        ['tesseract-core.wasm', resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core.wasm')],
+      ];
+      if (!sources.every(([, src]) => existsSync(src))) return;
+      mkdirSync(outDir, { recursive: true });
+      const files: Record<string, string> = {};
+      for (const [name, src] of sources) {
+        const dest = resolve(outDir, name);
+        copyFileSync(src, dest);
+        files[name] = createHash('sha256').update(readFileSync(dest)).digest('hex');
+      }
+      // Phase 6 (Guideline 2.5.2): Also hash any bundled native language packs placed in public/ocr/
+      let hasBundledArabic = false;
+      for (const langFile of ['ara.traineddata.gz', 'eng.traineddata.gz']) {
+        const bundledLang = resolve(outDir, langFile);
+        if (existsSync(bundledLang)) {
+          files[langFile] = createHash('sha256').update(readFileSync(bundledLang)).digest('hex');
+          if (langFile === 'ara.traineddata.gz') hasBundledArabic = true;
+        }
+      }
+      writeFileSync(
+        resolve(outDir, 'integrity.json'),
+        `${JSON.stringify({ pinnedCommit: 'f3b43dc', selfContainedNativeBundle: hasBundledArabic, files }, null, 2)}\n`,
+      );
+    },
+  };
+}
+
+const PKG_VERSION = (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { readonly version: string }).version;
+
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(PKG_VERSION),
+  },
   base: process.env.VITE_BASE_PATH ?? '/',
   plugins: [
     react(),
     strictProductionCspPlugin(),
+    selfHostOcrRuntimePlugin(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,wasm,mjs}'],
-        globIgnores: ['**/engine-ocr*'],
+        importScripts: ['./sw-worker-csp.js'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf,wasm,mjs}'],
+        globIgnores: ['**/engine-ocr*', '**/ocr/**'],
         maximumFileSizeToCacheInBytes: 35 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',

@@ -298,10 +298,22 @@ export async function executeSplitByBookmarks(
   onProgress(15, 'reading-bookmarks');
   const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
   const totalPages = srcDoc.getPageCount();
-  const outlines = extractRootOutlines(srcDoc)
-    .map((o) => ({ title: o.title, pageNumber: o.targetPageIndex + 1 }))
-    .filter((o) => o.pageNumber >= 1 && o.pageNumber <= totalPages)
-    .sort((a, b) => a.pageNumber - b.pageNumber);
+  const rawRoots = extractRootOutlines(srcDoc);
+  // If a PDF wraps all chapters under a single root bookmark (common in LaTeX/Word/Acrobat), descend one level automatically
+  const effectiveEntries =
+    rawRoots.length === 1 && rawRoots[0]?.children !== undefined && rawRoots[0].children.length >= 2
+      ? rawRoots[0].children
+      : rawRoots;
+  const dedupedByPage = new Map<number, string>();
+  for (const o of effectiveEntries) {
+    const p1 = o.targetPageIndex + 1;
+    if (p1 >= 1 && p1 <= totalPages && !dedupedByPage.has(p1)) {
+      dedupedByPage.set(p1, o.title);
+    }
+  }
+  const outlines = Array.from(dedupedByPage.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([pageNumber, title]) => ({ title, pageNumber }));
 
   if (outlines.length === 0) {
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No top-level bookmarks were found in this PDF.');

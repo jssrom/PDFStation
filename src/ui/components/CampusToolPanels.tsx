@@ -28,6 +28,7 @@ import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { computeBeforeYouPrintSummary } from '@core/utils/uxPolishBatch2Utils';
 import { DateQuickPicker } from './DateQuickPicker';
 import { BookmarkVisualEditor } from './BookmarkVisualEditor';
+import { Phase5CampusDrawers } from './Phase5CampusDrawers';
 import { LiveLayoutDiagram } from './LiveLayoutDiagram';
 import { VisualCropHandles } from './VisualCropHandles';
 import { SignaturePad } from './SignaturePad';
@@ -571,8 +572,8 @@ export function CampusToolPanels({
           <input type="checkbox" checked={campus.ocrAllowDownload} onChange={(e) => { onChange('ocrAllowDownload', e.target.checked); }} />
           <span>
             {isAr
-              ? 'تنزيل وحفظ محرك OCR وحزمة اللغة لمرة واحدة (~12 MB) في الذاكرة المحلية للعمل لاحقاً دون إنترنت'
-              : 'Allow one-time download & local cache of OCR worker, WASM & language pack (~12 MB) for offline use'}
+              ? 'تنزيل وحفظ حزمة اللغة لـ OCR لمرة واحدة (حتى 20.9 MB من jsDelivr — يُنصح بـ Wi-Fi) للعمل لاحقاً دون إنترنت'
+              : 'Allow one-time download & local cache of OCR language pack (up to 20.9 MB from jsDelivr — Wi-Fi recommended) for offline use'}
           </span>
         </label>
       </div>
@@ -761,6 +762,11 @@ export function CampusToolPanels({
           </div>
           {cleanroomMsg !== null && <small className="text-safe">{cleanroomMsg}</small>}
         </div>
+        <Phase5CampusDrawers
+          scope="safety-search"
+          activeDocKey={activeDocKey}
+          loadActivePdfBuffer={loadActivePdfBuffer}
+        />
       </div>
     );
   }

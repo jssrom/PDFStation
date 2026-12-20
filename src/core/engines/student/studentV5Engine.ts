@@ -18,6 +18,7 @@ import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { GlossaryTermEntry, Stage5ToolOperation } from '../../types.student';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import {
   containsArabicScript,
   getLocalIsoDate,
@@ -586,7 +587,7 @@ export async function executeArabicTechGlossary(
     try {
       const jsDoc = await openLocalPdfJsDocument(getBytes(sourceBuffers, op.documentId));
       try {
-        for (let i = 0; i < Math.min(jsDoc.numPages, 40); i += 1) {
+        for (let i = 0; i < Math.min(jsDoc.numPages, 250); i += 1) {
           const p = await jsDoc.getPage(i + 1);
           try {
             const tc = await p.getTextContent();
@@ -613,7 +614,8 @@ export async function executeArabicTechGlossary(
   }
 
   const needsAr = containsArabicScript(op.title) || combined.some((e) => containsArabicScript(e.arabicTerm));
-  const hasFont = op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0;
+  const resolvedFontBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
+  const hasFont = resolvedFontBytes !== null && resolvedFontBytes.byteLength > 0;
   if (needsAr && !hasFont) {
     throw new PdfToolboxDomainError('ARABIC_FONT_REQUIRED', 'Arabic glossary terms require attaching an Arabic TTF/OTF font.');
   }
@@ -621,9 +623,9 @@ export async function executeArabicTechGlossary(
   const doc = await PDFDocument.create();
   let regular: PDFFont;
   let bold: PDFFont;
-  if (op.arabicFontBytes !== undefined && op.arabicFontBytes.byteLength > 0) {
+  if (resolvedFontBytes !== null && resolvedFontBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
-    regular = await doc.embedFont(new Uint8Array(op.arabicFontBytes), {
+    regular = await doc.embedFont(new Uint8Array(resolvedFontBytes), {
       subset: false,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });

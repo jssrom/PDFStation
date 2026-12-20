@@ -19,11 +19,19 @@ async function assertDesignTokensLoaded(page: Page, expectedTheme: 'dark' | 'lig
   expect(styles.bodyBg).not.toBe('rgba(0, 0, 0, 0)');
 }
 
+async function setThemeViaSettingsMenu(page: Page, mode: 'light' | 'dark'): Promise<void> {
+  const menuBtn = page.getByRole('button', { name: /Privacy & Session Menu|إعدادات الخصوصية/i });
+  await menuBtn.click();
+  await page.getByLabel(/Theme mode|المظهر/i).selectOption(mode);
+  await menuBtn.click();
+}
+
 test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', () => {
   test('verifies computed CSS tokens and captures home screenshots across all 4 theme/language combinations', async ({ page }) => {
     await page.addInitScript(() => {
       window.localStorage.setItem('pdftoolbox.locale', 'ar');
       window.localStorage.setItem('pdftoolbox.theme.mode.v1', 'dark');
+      window.localStorage.setItem('pdfstation.spotlight.v55.dismissed', '1');
     });
 
     await page.goto('/');
@@ -34,7 +42,7 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
     await assertDesignTokensLoaded(page, 'dark');
     await page.screenshot({ path: 'test-results/visual-snapshots/home-ar-dark.png', fullPage: true });
 
-    await page.getByRole('button', { name: /Toggle theme|تبديل المظهر/i }).click();
+    await setThemeViaSettingsMenu(page, 'light');
     await assertDesignTokensLoaded(page, 'light');
     await page.screenshot({ path: 'test-results/visual-snapshots/home-ar-light.png', fullPage: true });
 
@@ -44,9 +52,7 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
     await assertDesignTokensLoaded(page, 'light');
     await page.screenshot({ path: 'test-results/visual-snapshots/home-en-light.png', fullPage: true });
 
-    await page.getByRole('button', { name: /Privacy & Session Menu|إعدادات الخصوصية/i }).click();
-    await page.getByLabel(/Theme mode|المظهر/i).selectOption('dark');
-    await page.getByRole('button', { name: /Privacy & Session Menu|إعدادات الخصوصية/i }).click();
+    await setThemeViaSettingsMenu(page, 'dark');
     await assertDesignTokensLoaded(page, 'dark');
     await page.screenshot({ path: 'test-results/visual-snapshots/home-en-dark.png', fullPage: true });
   });
@@ -56,7 +62,7 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
     await expect(page.getByText(/Style Guide|دليل التصميم/i)).toBeVisible();
 
     await page.getByRole('button', { name: /Back to App|العودة للتطبيق/i }).click();
-    await page.getByRole('button', { name: /All Tools|كل الأدوات/i }).click();
+    await page.getByRole('button', { name: /All Tools|كل الأدوات/i }).first().click();
     await expect(page.getByRole('tab', { name: /Student|طالب/i })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Teacher|معلم/i })).toBeVisible();
   });
@@ -75,6 +81,7 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
           ({ loc, thm }) => {
             window.localStorage.setItem('pdftoolbox.locale', loc);
             window.localStorage.setItem('pdftoolbox.theme.mode.v1', thm);
+            window.localStorage.setItem('pdfstation.spotlight.v55.dismissed', '1');
           },
           { loc: locale, thm: theme },
         );

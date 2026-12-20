@@ -24,7 +24,7 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
       guideline42NativeValue: { shareSheetTwoFileMerge: boolean; worksFullyOffline: boolean };
       shortcutsActions: readonly { identifier: string; chainsToNextShortcutStep: boolean }[];
     };
-    expect(intents.version).toBe('5.5.0');
+    expect(intents.version).toBe('5.8.3');
     expect(intents.appBundleId).toBe('org.pdfstation.app');
     expect(intents.guideline42NativeValue.shareSheetTwoFileMerge).toBe(true);
     expect(intents.shortcutsActions.every((a) => a.chainsToNextShortcutStep)).toBe(true);
@@ -36,7 +36,7 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
       privacyAudit: { documentProcessingNetworkRequests: number; ocrModelDownloadSeparateFromDocs: boolean };
       screenshots: { iphone69: { arabicThreeStepStory: readonly string[] } };
     };
-    expect(storeMeta.version).toBe('5.5.0');
+    expect(storeMeta.version).toBe('5.8.3');
     expect(storeMeta.privacyAudit.documentProcessingNetworkRequests).toBe(0);
     expect(storeMeta.privacyAudit.ocrModelDownloadSeparateFromDocs).toBe(true);
     expect(storeMeta.screenshots.iphone69.arabicThreeStepStory).toHaveLength(3);
@@ -46,10 +46,10 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
       appVersionCode: number;
       targetSdkVersion: number;
     };
-    expect(twa.appVersionName).toBe('5.5.0');
-    expect(twa.appVersionCode).toBe(50500);
+    expect(twa.appVersionName).toBe('5.8.3');
+    expect(twa.appVersionCode).toBe(50803);
     expect(twa.targetSdkVersion).toBe(36);
-    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.5.0');
+    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.8.3');
   });
 
   it('Suggestions 72, 73, 74, 75, 76: provides two-tier tool counts, A3/A4 paper badges, distinct edge patterns, exact byte diffs & quality map', () => {
@@ -92,8 +92,8 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
   it('Suggestions 65, 69, 70, 71, 77, 78, 79: ships non-brand layout polish while preserving locked Navy/Teal identity tokens', () => {
     const tokensCss = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/styles/tokens.css'), 'utf8');
     expect(tokensCss).toContain('--bg-app: #090f1d');
-    expect(tokensCss).toContain('--accent-primary: #69decf');
-    expect(tokensCss).toContain('--accent-primary: #00695f');
+    expect(tokensCss).toContain('--accent-primary: #b69bff');
+    expect(tokensCss).toContain('--accent-primary: #6835df');
 
     const utilCss = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/styles/utilities.css'), 'utf8');
     expect(utilCss).toContain('ar-unit-nowrap');
@@ -136,6 +136,6 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
 
     const viteCfg = fs.readFileSync(path.join(REPO_ROOT, 'vite.config.ts'), 'utf8');
     expect(viteCfg).toContain('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/');
-    expect(viteCfg).toContain('https://cdn.jsdelivr.net/gh/naptha/tessdata@gh-pages/4.0.0/');
+    expect(viteCfg).toContain('https://cdn.jsdelivr.net/gh/naptha/tessdata@f3b43dc/4.0.0/');
   });
 });

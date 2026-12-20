@@ -1,4 +1,5 @@
-import { unzlibSync, zipSync, type Zippable } from 'fflate';
+import { zipSync, type Zippable } from 'fflate';
+import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
   PDFArray,
   PDFDict,
@@ -53,7 +54,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 function decodeStreamLatin1(stream: PDFRawStream): string {
   try {
     const filter = stream.dict.get(PDFName.of('Filter'));
-    const raw = filter === PDFName.of('FlateDecode') ? unzlibSync(stream.contents) : stream.contents;
+    const raw = filter === PDFName.of('FlateDecode') ? safeUnzlibSync(stream.contents) : stream.contents;
     return new TextDecoder('latin1').decode(raw);
   } catch {
     return '';

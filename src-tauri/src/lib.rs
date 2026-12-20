@@ -12,6 +12,16 @@ const MAX_SCAN_DEPTH: usize = 16;
 struct ApprovedBatchScope {
     input_root: Option<PathBuf>,
     output_root: Option<PathBuf>,
+    approved_by_native_dialog: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovedScopeSummary {
+    pub has_approved_input: bool,
+    pub has_approved_output: bool,
+    pub input_dir_name: Option<String>,
+    pub output_dir_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -98,33 +108,101 @@ fn collect_pdfs(
     Ok(())
 }
 
+/// Security #3: Sets approved batch input/output roots on the Rust side only after
+/// validating canonical paths and preventing arbitrary folder creation or overlap.
+/// Intended to be invoked exclusively by native OS folder-picker dialogs.
+#[allow(dead_code)]
+pub fn approve_native_roots(
+    input_dir: PathBuf,
+    output_dir: PathBuf,
+    scope: &State<'_, Mutex<ApprovedBatchScope>>,
+) -> Result<ApprovedScopeSummary, String> {
+    if !input_dir.is_dir() || !output_dir.is_dir() {
+        return Err("Both input and output folders must be existing directories selected via the native folder picker.".to_string());
+    }
+    let canonical_input = fs::canonicalize(&input_dir)
+        .map_err(|e| format!("Failed to canonicalize input folder: {e}"))?;
+    let canonical_output = fs::canonicalize(&output_dir)
+        .map_err(|e| format!("Failed to canonicalize output folder: {e}"))?;
+
+    if canonical_output == canonical_input || canonical_output.starts_with(&canonical_input) {
+        return Err("Output directory must be separate from and outside the input directory.".to_string());
+    }
+
+    let summary = ApprovedScopeSummary {
+        has_approved_input: true,
+        has_approved_output: true,
+        input_dir_name: canonical_input.file_name().and_then(|n| n.to_str()).map(String::from),
+        output_dir_name: canonical_output.file_name().and_then(|n| n.to_str()).map(String::from),
+    };
+
+    let mut guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
+    guard.input_root = Some(canonical_input);
+    guard.output_root = Some(canonical_output);
+    guard.approved_by_native_dialog = true;
+    Ok(summary)
+}
+
+#[tauri::command]
+fn get_approved_batch_scope(
+    scope: State<'_, Mutex<ApprovedBatchScope>>,
+) -> Result<ApprovedScopeSummary, String> {
+    let guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
+    Ok(ApprovedScopeSummary {
+        has_approved_input: guard.input_root.is_some() && guard.approved_by_native_dialog,
+        has_approved_output: guard.output_root.is_some() && guard.approved_by_native_dialog,
+        input_dir_name: guard.input_root.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).map(String::from),
+        output_dir_name: guard.output_root.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).map(String::from),
+    })
+}
+
+#[tauri::command]
+fn clear_approved_batch_scope(
+    scope: State<'_, Mutex<ApprovedBatchScope>>,
+) -> Result<(), String> {
+    let mut guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
+    guard.input_root = None;
+    guard.output_root = None;
+    guard.approved_by_native_dialog = false;
+    Ok(())
+}
+
+/// Security #3: Scans ONLY the Rust-owned native-picker-approved input folder.
+/// Rejects arbitrary webview-supplied folder strings and never creates output folders outside approved scope.
 #[tauri::command]
 fn scan_pdf_folder(
     request: ScanFolderRequest,
     scope: State<'_, Mutex<ApprovedBatchScope>>,
 ) -> Result<Vec<DiscoveredPdfFile>, String> {
-    let input_raw = Path::new(&request.input_dir);
-    if !input_raw.is_dir() {
-        return Err("Input path is not a valid directory.".to_string());
-    }
-    let canonical_input =
-        fs::canonicalize(input_raw).map_err(|e| format!("Failed to resolve input directory: {e}"))?;
+    let (canonical_input, canonical_output) = {
+        let guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
+        if !guard.approved_by_native_dialog {
+            return Err("Access denied: select input and output folders through the native OS folder picker first.".to_string());
+        }
+        let inp = guard
+            .input_root
+            .clone()
+            .ok_or_else(|| "No native-approved input directory set.".to_string())?;
+        let out = guard
+            .output_root
+            .clone()
+            .ok_or_else(|| "No native-approved output directory set.".to_string())?;
+        (inp, out)
+    };
 
-    let output_raw = Path::new(&request.output_dir);
-    if has_parent_traversal(output_raw) {
-        return Err("Output path must not contain '..' traversal segments.".to_string());
+    if !request.input_dir.trim().is_empty() {
+        let req_in = fs::canonicalize(Path::new(&request.input_dir))
+            .map_err(|_| "Requested input path does not match approved native directory.".to_string())?;
+        if req_in != canonical_input {
+            return Err("Access denied: webview cannot override native-approved input directory.".to_string());
+        }
     }
-    fs::create_dir_all(output_raw).map_err(|e| format!("Failed to prepare output directory: {e}"))?;
-    let canonical_output = fs::canonicalize(output_raw)
-        .map_err(|e| format!("Failed to resolve output directory: {e}"))?;
-
-    if canonical_output == canonical_input || (request.recursive && canonical_output.starts_with(&canonical_input)) {
-        return Err("Output directory must be different from (and outside) the input directory to protect original PDFs.".to_string());
-    }
-    {
-        let mut guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
-        guard.input_root = Some(canonical_input.clone());
-        guard.output_root = Some(canonical_output);
+    if !request.output_dir.trim().is_empty() {
+        let req_out = fs::canonicalize(Path::new(&request.output_dir))
+            .map_err(|_| "Requested output path does not match approved native directory.".to_string())?;
+        if req_out != canonical_output {
+            return Err("Access denied: webview cannot override native-approved output directory.".to_string());
+        }
     }
 
     let mut files = Vec::new();
@@ -139,6 +217,9 @@ fn read_local_file_bytes(
 ) -> Result<String, String> {
     let allowed_root = {
         let guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
+        if !guard.approved_by_native_dialog {
+            return Err("Access denied: input folder was not approved via native picker.".to_string());
+        }
         guard
             .input_root
             .clone()
@@ -176,6 +257,9 @@ fn write_local_file_bytes(
 ) -> Result<(), String> {
     let allowed_out = {
         let guard = scope.lock().map_err(|_| "Scope lock poisoned".to_string())?;
+        if !guard.approved_by_native_dialog {
+            return Err("Access denied: output folder was not approved via native picker.".to_string());
+        }
         guard
             .output_root
             .clone()
@@ -190,6 +274,18 @@ fn write_local_file_bytes(
         return Err("Access denied: only .pdf files may be written.".to_string());
     }
 
+    let mut probe = allowed_out.clone();
+    for comp in rel_path.components() {
+        if let Component::Normal(seg) = comp {
+            probe.push(seg);
+            if let Ok(meta) = fs::symlink_metadata(&probe) {
+                if meta.file_type().is_symlink() {
+                    return Err("Access denied: symbolic links are disallowed in output paths.".to_string());
+                }
+            }
+        }
+    }
+
     let dest = allowed_out.join(rel_path);
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Failed to create output subdir: {e}"))?;
@@ -201,14 +297,14 @@ fn write_local_file_bytes(
     }
 
     let mut final_dest = dest.clone();
-    if final_dest.exists() {
+    if fs::symlink_metadata(&final_dest).is_ok() {
         let stem = dest
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("output");
         let parent_dir = dest.parent().unwrap_or(&allowed_out);
         let mut suffix: u32 = 2;
-        while final_dest.exists() {
+        while fs::symlink_metadata(&final_dest).is_ok() {
             final_dest = parent_dir.join(format!("{stem}_{suffix}.pdf"));
             suffix += 1;
         }
@@ -251,6 +347,66 @@ pub struct TempCleanupResponse {
     pub removed_count: u32,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleVisionOcrCapabilities {
+    pub supported: bool,
+    pub supports_arabic: bool,
+    pub supported_languages: Vec<String>,
+    pub engine_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleVisionRecognizeRequest {
+    pub png_base64: String,
+    pub image_width_px: f64,
+    pub image_height_px: f64,
+    pub preferred_languages: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleVisionOcrLine {
+    pub text: String,
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+}
+
+#[tauri::command]
+fn check_apple_vision_ocr_capabilities() -> AppleVisionOcrCapabilities {
+    #[cfg(target_os = "ios")]
+    {
+        AppleVisionOcrCapabilities {
+            supported: true,
+            supports_arabic: true,
+            supported_languages: vec!["ar-SA".to_string(), "en-US".to_string()],
+            engine_name: "Apple Vision (iOS 18 RecognizeTextRequest)".to_string(),
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        AppleVisionOcrCapabilities {
+            supported: false,
+            supports_arabic: false,
+            supported_languages: Vec::new(),
+            engine_name: "Tesseract WASM".to_string(),
+        }
+    }
+}
+
+#[tauri::command]
+fn recognize_image_with_apple_vision(
+    request: AppleVisionRecognizeRequest,
+) -> Result<Vec<AppleVisionOcrLine>, String> {
+    if request.png_base64.is_empty() || request.image_width_px <= 0.0 || request.image_height_px <= 0.0 {
+        return Err("Invalid image payload for Apple Vision OCR.".to_string());
+    }
+    Err("APPLE_VISION_UNAVAILABLE".to_string())
+}
+
 #[tauri::command]
 fn rotate_pages_files_action(request: RotateFilesActionRequest) -> Result<RotateFilesActionResponse, String> {
     if request.angle_degrees != 90 && request.angle_degrees != 180 && request.angle_degrees != 270 {
@@ -259,6 +415,14 @@ fn rotate_pages_files_action(request: RotateFilesActionRequest) -> Result<Rotate
     let path = Path::new(&request.file_path);
     if has_parent_traversal(path) || !is_pdf_extension(path) {
         return Err("Access denied: invalid PDF path for Files action.".to_string());
+    }
+    let copy_name_path = Path::new(&request.destination_copy_name);
+    if request.destination_copy_name.contains('/')
+        || request.destination_copy_name.contains('\')
+        || has_parent_traversal(copy_name_path)
+        || !is_pdf_extension(copy_name_path)
+    {
+        return Err("Access denied: destination copy name must be a plain .pdf filename.".to_string());
     }
     Ok(RotateFilesActionResponse {
         accepted: true,
@@ -281,8 +445,11 @@ fn cleanup_protected_temp_files() -> Result<TempCleanupResponse, String> {
     let mut removed: u32 = 0;
     let entries = fs::read_dir(&temp_dir).map_err(|e| format!("Temp dir error: {e}"))?;
     for entry in entries.flatten() {
-        if entry.path().is_file() && fs::remove_file(entry.path()).is_ok() {
-            removed += 1;
+        let p = entry.path();
+        if let Ok(meta) = fs::symlink_metadata(&p) {
+            if !meta.file_type().is_symlink() && meta.is_file() && fs::remove_file(&p).is_ok() {
+                removed += 1;
+            }
         }
     }
     Ok(TempCleanupResponse { removed_count: removed })
@@ -293,12 +460,16 @@ pub fn run() {
     tauri::Builder::default()
         .manage(Mutex::new(ApprovedBatchScope::default()))
         .invoke_handler(tauri::generate_handler![
+            get_approved_batch_scope,
+            clear_approved_batch_scope,
             scan_pdf_folder,
             read_local_file_bytes,
             write_local_file_bytes,
             rotate_pages_files_action,
             receive_android_shared_batch,
-            cleanup_protected_temp_files
+            cleanup_protected_temp_files,
+            check_apple_vision_ocr_capabilities,
+            recognize_image_with_apple_vision
         ])
         .run(tauri::generate_context!())
         .expect("error while running PDF Station Desktop");

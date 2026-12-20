@@ -8,7 +8,14 @@ import {
   computeWorkspaceProgressStep,
   shouldShowOriginalSafeNote,
 } from '@core/utils/uxPolishBatch1Utils';
+import type { PreferredDigitStyle } from '@core/utils/preferencesStore';
+import {
+  formatDisplayDigits,
+  getToolCapabilityFacts,
+  getToolIoFlowBadge,
+} from '@core/utils/uiFriendlinessPhase4Utils';
 import { useI18n } from '@i18n/I18nProvider';
+import { Icon } from './Icon';
 
 export interface UnifiedToolFrameProps {
   readonly activeTool: ActiveWorkspaceTool;
@@ -20,6 +27,7 @@ export interface UnifiedToolFrameProps {
   readonly canRun?: boolean;
   readonly hasResult?: boolean;
   readonly plainLanguageMode?: boolean;
+  readonly digitStyle?: PreferredDigitStyle;
   readonly children: ReactNode;
 }
 
@@ -33,6 +41,7 @@ export function UnifiedToolFrame({
   canRun = false,
   hasResult = false,
   plainLanguageMode = false,
+  digitStyle = 'western',
   children,
 }: UnifiedToolFrameProps) {
   const { locale, dict } = useI18n();
@@ -88,32 +97,47 @@ export function UnifiedToolFrame({
     <div className="unified-tool-frame">
       <header className="unified-frame-header" style={headerTintStyle}>
         <div className="unified-frame-title-row">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <h2 className="unified-frame-title">
               {isAr ? primaryEntry.nameAr : primaryEntry.nameEn}
             </h2>
+            <span className="tool-io-badge">{getToolIoFlowBadge(activeTool, isAr)}</span>
             <button
               type="button"
               className={readingHelp ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
               aria-label={isAr ? 'قراءة شرح الأداة بصوت عالٍ' : 'Read tool instructions aloud'}
               onClick={handleToggleReadInstructions}
             >
-              {readingHelp ? '⏹' : '🔊'}
+              <Icon name={readingHelp ? 'close' : 'help'} size={14} />
             </button>
           </div>
           {activeDocName !== null && currentEntry.isGenerator !== true && (
             <span className="working-on-chip">
               <span>{dict.workspace.workingOn}</span>
               <strong><bdi>{activeDocName}</bdi></strong>
-              {totalDocsCount > 1 && <span className="badge-pill">+{String(totalDocsCount - 1)}</span>}
+              {totalDocsCount > 1 && <span className="badge-pill">+{formatDisplayDigits(totalDocsCount - 1, digitStyle)}</span>}
             </span>
           )}
+        </div>
+
+        <div className="tool-facts-row" role="list" aria-label={isAr ? 'خصائص الأداة' : 'Tool facts'}>
+          {getToolCapabilityFacts(activeTool).map((fact) => (
+            <span
+              key={fact.id}
+              role="listitem"
+              className={fact.tone === 'safe' ? 'badge-pill send-badge--ok' : fact.tone === 'warn' ? 'badge-pill send-badge--over' : 'badge-pill'}
+            >
+              {isAr ? fact.labelAr : fact.labelEn}
+            </span>
+          ))}
         </div>
 
         <ol className="progress-step-rail" aria-label={isAr ? 'مراحل المهمة' : 'Workflow steps'}>
           {progressSteps.steps.map((st) => (
             <li key={st.num} className={`progress-step-item progress-step-item--${st.state}`} {...(st.state === 'active' ? { 'aria-current': 'step' as const } : {})}>
-              <span className="progress-step-num" aria-hidden="true">{st.state === 'done' ? '✓' : String(st.num)}</span>
+              <span className="progress-step-num" aria-hidden="true">
+                {st.state === 'done' ? <Icon name="check" size={12} /> : formatDisplayDigits(st.num, digitStyle)}
+              </span>
               <span>{isAr ? st.labelAr : st.labelEn}</span>
             </li>
           ))}
@@ -123,13 +147,15 @@ export function UnifiedToolFrame({
           {purposeText}
         </p>
         {shouldShowOriginalSafeNote(activeTool) && (
-          <p className="field-hint text-safe" style={{ margin: 0 }}>
-            🛡 {isAr ? 'ملفك الأصلي يبقى آمناً دون تعديل — هذه الأداة تنشئ نسخة جديدة.' : 'Your original file is never modified — this creates a new copy.'}
+          <p className="field-hint text-safe" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            <Icon name="shield" size={14} />
+            <span>{isAr ? 'ملفك الأصلي يبقى آمناً دون تعديل — هذه الأداة تنشئ نسخة جديدة.' : 'Your original file is never modified — this creates a new copy.'}</span>
           </p>
         )}
         {honestLimit !== undefined && (
-          <p className="field-hint" style={{ margin: 0, color: 'var(--status-warn)' }}>
-            ℹ {applyPlainLanguageText(isAr ? honestLimit.ar : honestLimit.en, plainLanguageMode, isAr)}
+          <p className="field-hint" style={{ margin: 0, color: 'var(--status-warn)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+            <Icon name="alert" size={14} />
+            <span>{applyPlainLanguageText(isAr ? honestLimit.ar : honestLimit.en, plainLanguageMode, isAr)}</span>
           </p>
         )}
 

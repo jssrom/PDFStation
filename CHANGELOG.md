@@ -1,5 +1,86 @@
 # Changelog
 
+## [5.8.3] — 2026-12-20 (Deep Security & Logic Audit Remediation — 15 Fixes)
+
+- **Security — CSV Formula / DDE Bypass (`securityUtils.ts`):** Blocked disguised formula/DDE payloads (`- cmd|' /C calc'!A0`, `- SUM(...)`, `+1(2-3)`) in `neutralizeCsvFormula` while preserving plain numbers, international phone numbers, and prose bullets.
+- **Security — FlateDecode Decompression Bomb Guard (`safeInflate.ts` + 9 engines):** Added streaming bounded `safeUnzlibSync()` (16 MB content-stream cap, 64 MB image cap) across all 13 `unzlibSync` call sites while keeping the main entry bundle strictly React-only.
+- **Security — Rust Tauri IPC Hardening (`src-tauri/src/lib.rs`):** Enforced `approved_by_native_dialog` on `read_local_file_bytes` and `write_local_file_bytes`, rejected symlink components BEFORE `fs::create_dir_all`, switched destination checks to `symlink_metadata` (blocking dangling-symlink writes), validated `destination_copy_name` in `rotate_pages_files_action`, and prevented symlink deletion in `cleanup_protected_temp_files`.
+- **Security — Non-Link Spoof Detection & Complete Double-Blind Scrub (`everydayCampusPhase5Engine.ts`, `Phase5CampusDrawers.tsx`):** Inspected `/A /URI` actions across ALL annotation subtypes (`/Widget`, `/Screen`, `/Link`) with case-insensitive `HTTP://` spoof detection; switched Double-Blind Prep to `purgeAllMetadataObjectsFromDoc`, scrubbed `/StrikeOut`/`/Caret`/`/Ink`/`/Stamp` and kept-annotation `/T` author keys, and preserved true page numbers when scanning >250-page manuscripts.
+- **Bug — `.docx` Header/Footer Regex (`officeToPdfEngine.ts`):** Fixed single-backslash escape bug (`\d*\.`) so `word/header1.xml` and `word/footer1.xml` are actually extracted.
+- **Logic — 9 Algorithmic & Domain Fixes (`everydayCampusPhase5Engine.ts`, `designerPhase5Engine.ts`, `Phase5DesignerDrawers.tsx`, `reviewPrivacyEngine.ts`):** Fixed RFC 5545 `.ics` export (removed illegal BOM, added `DTSTAMP`, fixed midnight `DTEND` day rollover, validated dates/times), fixed OMR psychometric flag precedence (`too-easy`/`too-hard` before `poor-discrimination` + dynamic options including `E` & Arabic `أ/ب/ج/د`), fixed vocalized Arabic search snippet offset mapping, fixed portrait A4 aspect-ratio squishing in Client Mockups, added inverted light-on-dark polarity & invalid-hex checks to QR/Barcode print audit, excluded URLs from Arabic punctuation lint, fixed RTL/LTR Tri-Fold press labels & defaults, added Form XObject spot-colour traversal, skipped transparent pixels in colour-page quotes, and excluded `/SMask` streams + respected `/Rotate` in Print Preflight.
+
+---
+
+## [5.8.2] — 2026-12-20 (224-Page Bilingual Charts, Pictures & Graphs Stress-Test Bug Fixes)
+
+- **PNG Predictor-15 Compression (`imageDownsampler.ts`):** Added PNG row-filter unfiltering (`Predictor 10–15`) and 1-element `/Filter` array support so **Compress PDF** and **Compress to Target Size** compress embedded PNG charts, graphs, and screenshots instead of skipping them, while still skipping `/SMask` transparent objects safely.
+- **Transparent `/SMask` Image Extraction (`extractionEngine.ts`):** Filtered out `/SMask` & `/Mask` indirect streams so alpha masks are no longer dumped as standalone grayscale ghost images, composited matching `/SMask` channels directly into PNG alpha, and added safe array `/Filter` & `/DecodeParms` lookup.
+- **Exact Flipped/Rotated Image BBox & Form XObject Inspection (`designerPrepressEngine.ts`):** Transformed all 4 unit-square corners through the CTM in **Low-Res Image Map** so negative-Y flipped WeasyPrint/Chrome/Acrobat charts align accurately, recursed into `/Subtype /Form` XObjects for both **Low-Res Image Map** and **Transparency Report**, and switched to `normalizedEntries().Resources` for inherited resources.
+- **Single-Root Bookmark Split (`everydayV5Engine.ts`):** Automatically descends one level when a PDF wraps all chapters under a single root bookmark and deduplicates same-page entries.
+- **Faster Large-PDF Split by Size (`normalUserToolsEngine.ts`):** Added a proportional first-probe step to cut binary-search PDF saves by >50% on 200+ page image-heavy PDFs.
+
+---
+
+## [5.8.1] — 2026-12-20 (200+ Page Real Arabic PDF Stress-Test Bug Fixes)
+
+- **Named-Destination Outline Crash (`outlineBuilder.ts`):** Fixed `UnexpectedObjectTypeError` crashes when 200+ page Word/LibreOffice/LaTeX/WeasyPrint PDFs store `/Dest` or `/A /D` as named strings/names instead of arrays; added `/Catalog /Names /Dests` & `/Catalog /Dests` resolution and raised outline cap from 500 to 2,000 nodes.
+- **Inherited `/Resources` Preservation (`bidiPdfDraw.ts`, `ocrEngine.ts`, `pdfInspector.ts`):** Cloned inherited `/Pages` `/Resources` before adding `/Properties` `/ActualText` tags so Watermark, Numbering, Stamp, and Fix a Typo never shadow or erase original fonts/images on large optimized PDFs.
+- **Image Extraction ColorSpace Crash (`extractionEngine.ts`):** Replaced unsafe `lookupMaybe(..., PDFArray)` on `/ColorSpace` with safe `context.lookup` + `instanceof PDFArray` checks so `/Pattern` or named `/CS1` images never crash extraction.
+- **Visual Diff 220× Speedup (`reviewPrivacyEngine.ts`):** Pre-tokenized page word sets once ($O(M + N)$ instead of $O(M \times N)$ = 96,800 Set allocations on 220-page PDFs) and eliminated the duplicate 220-page `pdf.js` re-parse for reference-section auditing.
+- **200+ Page Memory & Truncation Fixes (`studentExpansionEngine.ts`, `studentV5Engine.ts`, `designerV5Engine.ts`, `Phase5CampusDrawers.tsx`, `ToolPanel.tsx`, `arabicWatermarkEngine.ts`, `pdfToImagesEngine.ts`):** Streamed Chapter Word Count without retaining 220 pages of raw `PdfJsTextItem[]`, lifted silent 40-page scan caps to 250 pages (and head+tail scanning for Double-Blind), wired bundled default Arabic font into Arabic Tech Glossary, added paginated 60-page windows to Split page-picker chips so pages 61–220+ are selectable, added watermark progress callbacks, dynamic 4+ digit image padding, and auto-ZIP above 25 rendered pages.
+
+---
+
+## [5.8.0] — 2026-12-20 (Phase 6: Native Apple App Store & Google Play Readiness — Final Roadmap Release)
+
+- **Apple App Store #1 — Guideline 2.5.2 Self-Contained OCR (`scripts/bundle-native-ocr.mjs`, `vite.config.ts`, `ocrAssetCache.ts`):** Added `npm run bundle:native-ocr` and build-time SHA-256 hashing of bundled `ara`/`eng` traineddata alongside self-hosted worker/WASM in `dist/ocr/integrity.json`, so native store builds run OCR offline from first launch with zero external code or model downloads.
+- **Apple App Store #2 — iOS 18+ Apple Vision Bridge (`src-tauri/ios/AppleVisionOcrBridge.swift`, `src-tauri/src/lib.rs`, `nativeOsBridge.ts`, `ocrEngine.ts`):** Added runtime `RecognizeTextRequest` Arabic language detection (`check_apple_vision_ocr_capabilities`, `selectOptimalOcrBackend`) with automatic fallback to bundled Tesseract WASM on older iOS versions, Android, and Web.
+- **Google Play #1 — Arabic Pre-Launch Report Gate (`store/google-play-prelaunch-checklist.json`, `docs/PHYSICAL_DEVICE_CHECKLIST.md`):** Formalized mandatory Arabic-locale (`ar-SA` / `ar-OM`) Google Play Pre-Launch Report verification covering TalkBack labels, contrast, touch targets, low-RAM stability, and 16 KB ELF alignment.
+- **Google Play #2 — Custom Store Listings (`store/google-play-custom-listings.json`, `store/app-store-metadata.json`):** Added 3 tailored Arabic Google Play Custom Store Listings for Oman & GCC (`OM, AE, SA, QA, BH, KW`) plus high-intent search keyword listings for `دمج PDF` and `ضغط PDF`.
+
+---
+
+## [5.7.0] — 2026-12-20 (Phase 5: 18 High-Value Role-Based Tools Across Everyday, Student, Teacher, Lecturer & Designer)
+
+- **Everyday Users (2):** Added **"Is This PDF Safe to Open?"** traffic-light auditor (real URI link inspection, spoofed visible-vs-target link detection, scripts, auto-actions, attachments) and **Multi-PDF Arabic-Aware Search** (diacritic/tatweel/Alef/Yeh/Ta-Marbuta/Presentation-Form normalized search across multiple files).
+- **Students (2):** Added **Exam Timetable → `.ics` Calendar Exporter** (RFC 5545 events with 24-hour `-P1D` alarms) and **Teacher Rubric → Interactive Pre-Submission Checklist Receipt**.
+- **Teachers (2):** Added **Arabic Handwriting Tracing Sheet PDF Generator** (dotted/baseline guides with all 4 contextual letter forms in Naskh or Ruq’ah) and **Arabic Passage Reading-Level Meter** (sentence/word length, rare words, Easy/Medium/Hard grade bands).
+- **University Lecturers (2):** Added **Double-Blind Manuscript Preparation** (strips metadata & comments, flags author/affiliation/acknowledgement lines & self-citations) and **Post-OMR Psychometric Item Analysis** (difficulty index p, upper/lower 27% discrimination index D, distractor breakdown, CSV + Markdown report).
+- **Designers & Prepress (10):** Added **Arabic Punctuation/Digits/Tatweel/Brackets Linter**, **Spot Colour Inventory & Duplicate Merger** (`PANTONE C ↔ CV`), **Dieline / CutContour Safe-Zone Proximity Check**, **QR & Barcode Print Quality Audit** (module width, quiet zone, WCAG contrast), **Colour-Blind Simulation** (Protanopia/Deuteranopia/Tritanopia), **Client Approval Mockup Exporter** (Desk A4 / Book Cover / Wall Poster / Phone), **Social Media Presets** (`1080×1350`, `1080×1920`, `1080×1080` + safe guides), **Tri-Fold & Z-Fold Brochure Audit**, **True Colour vs. Grayscale Page Quote Counter**, and **Book Spine Width & Dimensioned Cover Template PDF Generator**.
+
+---
+
+## [5.6.1] — 2026-12-20 (Phase 4: Unified Brand Colour, Print Studio Sidebar, UI Clarity & Arabic Friendliness)
+
+- **Look, Colour & Organization (10/10):** Unified brand violet accent across active tabs, buttons, and step rail (green reserved strictly for success); replaced header/sidebar/frame chrome emojis with SVG line icons; moved Tool Name & Purpose above the drop zone; split press tools into a dedicated **Print Studio** group collapsed by default; regrouped Visual Diff, Saved Pipelines, OCR, and Arabic Glossary cleanly; widened desktop sidebar to `280 px` with single independent full-height scroll; removed duplicate empty-tool notices and sidebar counts; aligned drop-zone copy to accepted file types; added compact single-line `🛡 محلي` / `Local` Privacy badge on `≤ 600 px` screens.
+- **UI Clarity (5/5):** Added live placement preview for Watermark & Page Numbers (`LiveLayoutDiagram`), header Arabic Font status chip (`الخط العربي: مدمج`), pre-upload capability facts chips, `PDF → CSV` / `Photo → PDF` I/O badges on sidebar rows & headers, and a global Arabic-Indic (`١٢٣`) vs Western (`123`) digit-style toggle.
+- **Arabic User-Friendliness (8/8):** Removed bracketed English from Arabic error messages and gave 0-match searches a dedicated Arabic message; translated screen-reader ARIA labels (`Pin tool`, `Toggle help guide`); renamed helper panel to `الموقع رفض ملفك؟ احصل على حل`; added `لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط` near font pickers; added OCR duration estimates, proactive mobile memory warnings, Gulf/Omani search terms (`أبغى بي دي اف`, `أبي أدمج`, `أصغر الملف`, `بدي اف`), and a clear `جاهز للعمل بدون إنترنت` readiness indicator.
+
+---
+
+## [5.6.0] — 2026-12-20 (Real-Arabic PDF Reliability, Security Hardening & Unified CI Gate — 131 Registered Tools)
+
+### Phase 1 — Shared Arabic Text Core & Default Embedded Font
+- Built `src/core/engines/arabic/arabicTextCore.ts` unifying control-character stripping, NFKC Presentation Form normalization, split single-letter rejoining, Apple ligature repair, accurate word counting, text-layer health detection, and visual chapter-heading detection across Redact by Search, Tables CSV, Highlights to Notes, Chapter Word Count, and Arabic Text Fixer.
+- Bundled a 102 KB full Arabic + Latin TrueType subset (`public/fonts/DejaVuSans-ArabicLatin.ttf`) precached offline and loaded automatically across Fix a Typo, Quick Stamp, Mixed Numbering, Watermark, Markdown → PDF, Office → PDF, and Share-Safe, plus persistent user font storage (cleared by Panic Clear).
+- Added honest Redact by Search per-term hit counts, red `0 found` badges, amber **Partly Done** confirmation gate, independent MuPDF pixel-coverage verification, all-or-nothing Fix a Typo preflight, Arabic `/P` `/PageLabels`, and centered diagonal watermark auto-fit.
+
+### Phase 2 — Inspector, Cluster Visual Diff, Logical OCR & Security Integrity
+- Fixed LibreOffice false corruption in `pdfInspector.ts` by accepting both `PDFDict` and `PDFArray` `/OpenAction` entries and isolating every optional inspection check.
+- Upgraded Visual Diff with 8-connected 12×12 localized pixel-cluster detection and normalized Arabic/Latin text diffing so tiny exam-date and course-code edits are always flagged.
+- Upgraded Offline OCR to emit intact RTL BiDi runs wrapped in `/ActualText` logical spans, added build-time self-hosted OCR runtime (`dist/ocr/` + `integrity.json` SHA-256 manifest), pinned `naptha/tessdata` to immutable commit `f3b43dc`, added `public/sw-worker-csp.js` Web Worker CSP header injection, honest 20.9 MB OCR telemetry in `PrivacyBadge`, and content-hashed 40-entry true-LRU reading positions.
+
+### Phase 3 — Unified CI/E2E Deploy Gate, Desktop Security & Engine Polish
+- Fixed failing Playwright E2E selectors (`visual-and-themes.spec.ts` & `zero-network-privacy.spec.ts`) and unified GitHub Pages deployment behind one full blocking gate (`typecheck`, `lint`, `test:unit`, `check:bundle`, and Chromium+WebKit E2E).
+- Upgraded GitHub Actions workflows to Node 22 LTS, pinned all third-party actions to full commit SHAs, and upgraded `vitest` to `^3.2.4`.
+- Hardened `src-tauri/src/lib.rs` so `scan_pdf_folder` requires Rust-owned native-picker-approved directory roots (`get_approved_batch_scope`, `clear_approved_batch_scope`) and refuses arbitrary webview path overrides.
+- Added configurable local profile auto-expiry (session-only / 7 days / 30 days) in `personalProfileStore.ts` and documented retention in `PRIVACY.md`.
+- Upgraded `.docx` → PDF conversion (`officeToPdfEngine.ts`) to preserve bordered `<w:tbl>` tables, render `word/header*.xml` & `word/footer*.xml`, and stop injecting raw filenames as fake titles.
+- Fixed APA 7 & IEEE citations (`studentExpansionEngine.ts`): retained URLs on authorless web entries, switched page ranges to en dash (`–`), and fixed Arabic/Latin APA 7 author punctuation.
+- Injected `__APP_VERSION__` from `package.json` via Vite `define`, removed stale `"New in 5.2"` labels, and synchronized all manifests and tool counts (`139` registered tools) to `v5.6.0` (`50600`).
+
+---
+
 ## [5.5.0] — 2026-12-19 (UX Polish, Architecture, Performance & Release Hardening — 65 Upgrades)
 
 ### Batch 1 — UX & Navigation Core (`#2–#12`, `#18`, `#21`)

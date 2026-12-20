@@ -1,9 +1,78 @@
-import { unzlibSync } from 'fflate';
-import { PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
+import { MAX_SAFE_IMAGE_DEFLATE_BYTES, safeUnzlibSync } from '../../utils/safeInflate';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
 import type { CompressionProfile } from '../../types';
 import { clampCanvasDimensions } from '../../utils/securityUtils';
 
 const MIN_IMAGE_BYTES_TO_RECOMPRESS = 16 * 1024;
+
+function paethByte(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  return pb <= pc ? b : c;
+}
+
+export function unfilterPngPredictorBytes(
+  raw: Uint8Array,
+  width: number,
+  height: number,
+  channels: number,
+): Uint8Array | null {
+  const stride = width * channels;
+  const rowWithFilter = stride + 1;
+  if (raw.byteLength < height * rowWithFilter) return null;
+  const out = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y += 1) {
+    const fType = raw[y * rowWithFilter] ?? 0;
+    const srcStart = y * rowWithFilter + 1;
+    const dstStart = y * stride;
+    for (let x = 0; x < stride; x += 1) {
+      const xb = raw[srcStart + x] ?? 0;
+      const a = x >= channels ? (out[dstStart + x - channels] ?? 0) : 0;
+      const b = y > 0 ? (out[dstStart - stride + x] ?? 0) : 0;
+      const c = y > 0 && x >= channels ? (out[dstStart - stride + x - channels] ?? 0) : 0;
+      let recon = xb;
+      if (fType === 1) recon = (xb + a) & 0xff;
+      else if (fType === 2) recon = (xb + b) & 0xff;
+      else if (fType === 3) recon = (xb + ((a + b) >> 1)) & 0xff;
+      else if (fType === 4) recon = (xb + paethByte(a, b, c)) & 0xff;
+      out[dstStart + x] = recon;
+    }
+  }
+  return out;
+}
+
+function resolveSingleFilterName(doc: PDFDocument, dict: PDFDict): PDFName | null {
+  const raw = dict.get(PDFName.of('Filter'));
+  const resolved = raw !== undefined ? doc.context.lookup(raw) : undefined;
+  if (resolved instanceof PDFName) return resolved;
+  if (resolved instanceof PDFArray && resolved.size() === 1) {
+    const f0 = resolved.get(0);
+    if (f0 instanceof PDFName) return f0;
+  }
+  return null;
+}
+
+function resolvePredictorFromDecodeParms(doc: PDFDocument, dict: PDFDict): number | null {
+  const raw = dict.get(PDFName.of('DecodeParms'));
+  if (raw === undefined) return 1;
+  const resolved = doc.context.lookup(raw);
+  let dpDict: PDFDict | null = null;
+  if (resolved instanceof PDFDict) dpDict = resolved;
+  else if (resolved instanceof PDFArray && resolved.size() === 1) {
+    const d0 = resolved.get(0);
+    const d0Val = d0 !== undefined ? doc.context.lookup(d0) : undefined;
+    if (d0Val instanceof PDFDict) dpDict = d0Val;
+  }
+  if (dpDict === null) return null;
+  const predObj = dpDict.get(PDFName.of('Predictor'));
+  const pred = predObj instanceof PDFNumber ? predObj.asNumber() : 1;
+  // Support None (1) and PNG Predictors (10-15); skip TIFF Predictor 2 or unknown predictors safely
+  if (pred === 1 || (pred >= 10 && pred <= 15)) return pred;
+  return null;
+}
 
 // B8: Use A4 long side (11.69 in) instead of short side (8.27 in) so 150 DPI full-page scans keep full 150 DPI
 function targetMaxPixelsForDpi(dpi: 96 | 150 | 300): number {
@@ -53,6 +122,7 @@ async function reencodeFlateToJpeg(
   srcW: number,
   srcH: number,
   channels: 1 | 3,
+  predictor: number,
   maxDimensionPx: number,
   quality: number,
 ): Promise<{ readonly bytes: Uint8Array; readonly width: number; readonly height: number } | null> {
@@ -60,7 +130,12 @@ async function reencodeFlateToJpeg(
   if (srcW <= 0 || srcH <= 0 || srcW * srcH > 16_777_216) return null;
 
   try {
-    const raw = unzlibSync(compressedBytes);
+    let raw: Uint8Array = safeUnzlibSync(compressedBytes, MAX_SAFE_IMAGE_DEFLATE_BYTES);
+    if (predictor >= 10) {
+      const unfiltered = unfilterPngPredictorBytes(raw, srcW, srcH, channels);
+      if (unfiltered === null) return null;
+      raw = unfiltered;
+    }
     if (raw.byteLength < srcW * srcH * channels) return null;
 
     const srcCanvas = new OffscreenCanvas(srcW, srcH);
@@ -128,13 +203,14 @@ export async function downsampleEmbeddedImages(
     const rawContents = obj.contents;
     if (rawContents.byteLength < MIN_IMAGE_BYTES_TO_RECOMPRESS) continue;
 
-    const filter = dict.get(PDFName.of('Filter'));
+    const filter = resolveSingleFilterName(doc, dict);
     let reencoded: { readonly bytes: Uint8Array; readonly width: number; readonly height: number } | null = null;
 
     if (filter === PDFName.of('DCTDecode')) {
       reencoded = await reencodeJpegBytes(rawContents, maxDimensionPx, profile.jpegQuality);
-    } else if (filter === PDFName.of('FlateDecode') && !dict.has(PDFName.of('DecodeParms'))) {
-      // B9: Also compress large uncompressed/FlateDecode raster images (e.g., PNG screenshots & scans)
+    } else if (filter === PDFName.of('FlateDecode')) {
+      // Compress large FlateDecode raster images including PNG Predictor 10-15 charts & screenshots
+      const predictor = resolvePredictorFromDecodeParms(doc, dict);
       const wObj = dict.get(PDFName.of('Width'));
       const hObj = dict.get(PDFName.of('Height'));
       const bpcObj = dict.get(PDFName.of('BitsPerComponent'));
@@ -144,8 +220,8 @@ export async function downsampleEmbeddedImages(
       const bpc = bpcObj instanceof PDFNumber ? bpcObj.asNumber() : 8;
       const channels: 1 | 3 | null =
         cs === PDFName.of('DeviceGray') ? 1 : cs === PDFName.of('DeviceRGB') ? 3 : null;
-      if (bpc === 8 && channels !== null && w > 0 && h > 0) {
-        reencoded = await reencodeFlateToJpeg(rawContents, w, h, channels, maxDimensionPx, profile.jpegQuality);
+      if (predictor !== null && bpc === 8 && channels !== null && w > 0 && h > 0) {
+        reencoded = await reencodeFlateToJpeg(rawContents, w, h, channels, predictor, maxDimensionPx, profile.jpegQuality);
       }
     }
 

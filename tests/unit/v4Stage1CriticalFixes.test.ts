@@ -38,13 +38,13 @@ describe('v4.0 Stage 1 Critical Fixes Suite (Critical 1–7)', () => {
     expect(parsed).toHaveLength(3);
 
     const apa1 = formatCitation(parsed[0] as NonNullable<typeof parsed[0]>, 'apa', 'en', 1);
-    expect(apa1).toBe('Al-Harthi, F., & Smith, J. (2025). Local PDF Verification. Systems Review, 14(2), 102-118.');
+    expect(apa1).toBe('Al-Harthi, F., & Smith, J. (2025). Local PDF Verification. Systems Review, 14(2), 102–118.');
 
     const apaNoAuthor = formatCitation(parsed[1] as NonNullable<typeof parsed[1]>, 'apa', 'en', 2);
     expect(apaNoAuthor).toBe('Web page without author. (2026).');
 
     const ieeeMany = formatCitation(parsed[2] as NonNullable<typeof parsed[2]>, 'ieee', 'en', 3);
-    expect(ieeeMany).toContain('[3] F. A1 et al., "Seven Authors Study," IEEE Trans, vol. 9, no. 3, pp. 1-9, 2026.');
+    expect(ieeeMany).toContain('[3] F. A1 et al., "Seven Authors Study," IEEE Trans, vol. 9, no. 3, pp. 1–9, 2026.');
   });
 
   it('C6: Visual Diff aligns shifted pages cleanly when a new page is inserted after page 1', () => {

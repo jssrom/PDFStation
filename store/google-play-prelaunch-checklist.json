@@ -1,0 +1,28 @@
+{
+  "version": "5.8.0",
+  "mandatoryBeforeEveryPlayRelease": true,
+  "testDeviceLocale": "ar-SA",
+  "secondaryLocale": "ar-OM",
+  "checks": [
+    {
+      "category": "Stability & Crashes",
+      "requirement": "Zero crashes or ANRs across all Play Console test devices (phones, tablets, foldables)."
+    },
+    {
+      "category": "Arabic Accessibility & TalkBack",
+      "requirement": "Test language set to Arabic; zero untranslated English content descriptions/ARIA labels on icon buttons, pin stars, or help toggles."
+    },
+    {
+      "category": "Contrast & Touch Targets",
+      "requirement": "Zero WCAG AA low-contrast warnings in Light/Dark themes and all interactive targets >= 44x44 dp (48 dp recommended)."
+    },
+    {
+      "category": "Performance & Low-RAM",
+      "requirement": "Cold start without eager MuPDF WASM load; clean recovery after process death on <= 4 GB RAM devices."
+    },
+    {
+      "category": "Android 16 / 16 KB Page Size",
+      "requirement": "targetSdkVersion 36 and 16 KB ELF page alignment verified via scripts/verify-android-16kb.sh."
+    }
+  ]
+}

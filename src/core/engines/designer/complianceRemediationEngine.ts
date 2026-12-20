@@ -1,5 +1,5 @@
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
-import { unzlibSync } from 'fflate';
+import { safeUnzlibSync } from '../../utils/safeInflate';
 import type { OutputArtifact } from '../../types';
 import { compareVectorLogoPaths, type VectorLogoComparisonResult } from '../../utils/designerStage4Utils';
 import { getLocalIsoDate, sanitizeFileName } from '../../utils/securityUtils';
@@ -20,10 +20,10 @@ function readFirstPageStreamLatin1(doc: PDFDocument): string {
     const filter = stream.dict.get(PDFName.of('Filter'));
     try {
       if (filter === PDFName.of('FlateDecode')) {
-        return new TextDecoder('latin1').decode(unzlibSync(stream.contents));
+        return new TextDecoder('latin1').decode(safeUnzlibSync(stream.contents));
       }
       if (filter instanceof PDFArray && filter.size() === 1 && filter.get(0) === PDFName.of('FlateDecode')) {
-        return new TextDecoder('latin1').decode(unzlibSync(stream.contents));
+        return new TextDecoder('latin1').decode(safeUnzlibSync(stream.contents));
       }
     } catch {
       // Fall through to raw bytes

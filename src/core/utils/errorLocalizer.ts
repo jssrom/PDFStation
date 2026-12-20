@@ -13,20 +13,26 @@ export function localizeToolboxError(
       : typeof payload.message === 'string'
         ? payload.message
         : '';
+  const lowerRaw = rawMsg.toLowerCase();
 
   if (code === 'INVALID_PAGE_RANGE') {
     return isAr
-      ? `نطاق الصفحات غير صالح (${rawMsg}). تأكد من أن الأرقام ضمن عدد صفحات الملف (مثال: 1-3، 5، 8-آخر).`
+      ? 'نطاق الصفحات غير صالح. تأكد من أن الأرقام ضمن عدد صفحات الملف (مثال: 1-3، 5، 8-آخر).'
       : `Invalid page range (${rawMsg}). Make sure numbers are within the document page count (e.g. 1-3, 5, 8-end).`;
   }
   if (code === 'EMPTY_PAGE_SELECTION') {
+    if (lowerRaw.includes('0 matches') || lowerRaw.includes('no matching text')) {
+      return isAr
+        ? 'لم يُعثر على أي مطابقة في طبقة النص. تحقق من الإملاء، أو شغّل أداة «التعرّف الضوئي (OCR)» أولاً إذا كان الملف مصوّراً أو طبقة النص فيه متقطعة.'
+        : '0 matches found for your search term(s). Check spelling or run Offline OCR first if this PDF is scanned or has a fragmented text layer.';
+    }
     return isAr
-      ? `لا توجد عناصر أو صفحات محددة للمعالجة (${rawMsg}). أضف عنصراً واحداً على الأقل ثم أعد المحاولة.`
+      ? 'لا توجد صفحات أو عناصر محددة للمعالجة بعد. أضف ملفاً أو حدد صفحة واحدة على الأقل ثم أعد المحاولة.'
       : `Nothing selected to process (${rawMsg}). Add at least one item or page and try again.`;
   }
   if (code === 'ENCRYPTED_PDF_REQUIRES_PASSWORD') {
     return isAr
-      ? 'هذا الملف محمي بكلمة مرور أو أن كلمة المرور غير صحيحة. افتح أداة «فك قفل PDF» وأدخل كلمة المرور الصحيحة أولاً.'
+      ? 'هذا الملف محمي بكلمة مرور أو أن كلمة المرور غير صحيحة. افتح أداة «إزالة كلمة المرور» وأدخل كلمة المرور الصحيحة أولاً.'
       : 'This PDF is password-protected or the password is incorrect. Use Unlock PDF with the correct password first.';
   }
   if (code === 'MEMORY_LIMIT_EXCEEDED') {
@@ -36,17 +42,17 @@ export function localizeToolboxError(
   }
   if (code === 'ARABIC_FONT_REQUIRED') {
     return isAr
-      ? 'تم رصد نص عربي ولكن لم يتم إرفاق خط عربي (.ttf / .otf). أرفق خطاً عربياً في خيارات الأداة حتى لا تختفي الحروف العربية من ملف PDF الناتج.'
-      : 'Arabic text was detected, but no Arabic TTF/OTF font was attached. Please select an Arabic font file in the tool options so Arabic letters are not omitted.';
+      ? 'تم رصد نص عربي ولكن لم يتوفر خط عربي صالح. أرفق ملف خط عربي (.ttf / .otf) حتى يظهر النص العربي بشكل سليم دون تغيير خطوط ملفك الأصلي.'
+      : 'Arabic text was detected, but no Arabic TTF/OTF font was available. Attach an Arabic font file in the tool options so Arabic letters render cleanly.';
   }
   if (code === 'OCR_MODELS_NOT_INSTALLED') {
     return isAr
-      ? 'حزمة التعرّف الضوئي (OCR) غير محمّلة على جهازك بعد. فعّل خيار «تنزيل حزمة OCR لمرة واحدة (~12 MB)» أعلاه ليتم حفظها محلياً والعمل بدون إنترنت لاحقاً.'
-      : 'Offline OCR language pack is not cached on this device yet. Enable the one-time "Download & cache OCR pack (~12 MB)" option above to save it locally for offline use.';
+      ? 'حزمة لغة التعرّف الضوئي (OCR) غير محفوظة على جهازك بعد. فعّل خيار «تنزيل حزمة اللغة لمرة واحدة (حتى 20.9 MB)» أعلاه لحفظها والعمل لاحقاً بدون إنترنت.'
+      : 'Offline OCR language pack is not cached on this device yet. Enable the one-time download option (up to 20.9 MB from jsDelivr, Wi-Fi recommended) above to save it locally.';
   }
   if (code === 'WASM_MODULE_LOAD_FAILED') {
     return isAr
-      ? `تعذر تشغيل محرك المعالجة المحلي (${rawMsg}). تأكد من تحديث المتصفح أو إعادة تحميل الصفحة.`
+      ? 'تعذر تشغيل محرك المعالجة المحلي. تأكد من تحديث المتصفح أو أعد تحميل الصفحة ثم حاول مجدداً.'
       : `Local processing engine failed to start (${rawMsg}). Refresh the page or update your browser.`;
   }
   if (code === 'ALREADY_UNLOCKED') {
@@ -56,16 +62,16 @@ export function localizeToolboxError(
   }
   if (code === 'ZIP_LIMIT_EXCEEDED') {
     return isAr
-      ? `تجاوز الأرشيف حدود الأمان المسموحة للحجم أو عدد الملفات (${rawMsg}).`
+      ? 'تجاوز الأرشيف حدود الأمان المسموحة للحجم أو عدد الملفات.'
       : `Archive exceeded safe extraction limits (${rawMsg}).`;
   }
   if (code === 'JOB_CANCELLED') {
     return isAr ? 'تم إلغاء العملية بناءً على طلبك.' : 'Operation was cancelled.';
   }
-  if (rawMsg.length > 0) {
+  if (!isAr && rawMsg.length > 0) {
     return rawMsg;
   }
   return isAr
-    ? 'حدث خطأ غير متوقع أثناء المعالجة المحلية. جرّب ملفاً آخر أو أعد تحميل الصفحة.'
+    ? 'تعذّر إكمال المعالجة المحلية لهذا الملف. تحقّق من سلامة الملف أو جرّب أداة «إصلاح ملف PDF تالف».'
     : 'An unexpected error occurred during local processing. Please try again.';
 }

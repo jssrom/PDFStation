@@ -4,6 +4,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { CompressionProfile, CompressionReport, DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation, FrontMatterStyle } from '../../types.campus';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
+import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { getVisualPageGeometry, resolveHorizontalVisualX, visualToPdfCoords } from '../../utils/pageGeometry';
 import { containsArabicScript, getLocalIsoDate, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import { attachPageLabels, attachRootOutlines, type PageLabelRangeSpec } from '../structural/outlineBuilder';
@@ -73,9 +74,10 @@ async function resolveFontPair(
   doc: PDFDocument,
   arabicFontBytes: ArrayBuffer | undefined,
 ): Promise<{ readonly regular: PDFFont; readonly bold: PDFFont; readonly hasUnicodeFont: boolean }> {
-  if (arabicFontBytes !== undefined && arabicFontBytes.byteLength > 0) {
+  const resolvedBytes = await resolveDefaultArabicFontBytes(arabicFontBytes);
+  if (resolvedBytes !== null && resolvedBytes.byteLength > 0) {
     doc.registerFontkit(fontkit);
-    const customFont = await doc.embedFont(new Uint8Array(arabicFontBytes), {
+    const customFont = await doc.embedFont(new Uint8Array(resolvedBytes), {
       subset: false,
       features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
     });
@@ -373,6 +375,7 @@ export async function executeMixedNumbering(
   const pages = doc.getPages();
   let frontCounter = 1;
   let mainCounter = 1;
+  const drawnLabelByPage0 = new Map<number, string>();
 
   for (let i = 0; i < pages.length; i += 1) {
     const page = pages[i];
@@ -390,6 +393,7 @@ export async function executeMixedNumbering(
     }
 
     const label = encodeDrawText(rawLabel, hasUnicodeFont);
+    drawnLabelByPage0.set(i, label);
     const geom = getVisualPageGeometry(page);
     const textW = measureBiDiTextWidth(label, font, 11);
     const pos = visualToPdfCoords(geom, (geom.visualWidth - textW) / 2, 22);
@@ -397,18 +401,36 @@ export async function executeMixedNumbering(
     onProgress(15 + Math.round(((i + 1) / Math.max(1, pages.length)) * 75), 'numbering-pages');
   }
 
-  // L13: Write standard PDF /PageLabels number tree so PDF viewer page box matches drawn numbers!
   const labelRanges: PageLabelRangeSpec[] = [];
   if (op.skipFirstPages > 0) {
-    labelRanges.push({ startPageIndex: 0, style: 'none', prefix: 'Cover' });
+    labelRanges.push({
+      startPageIndex: 0,
+      style: 'none',
+      prefix: hasUnicodeFont && (op.frontMatterStyle === 'arabic-abjad' || op.mainDigitStyle === 'arabic-indic') ? 'غلاف' : 'Cover',
+    });
   }
   const frontStartIdx = Math.max(0, op.skipFirstPages);
-  if (op.frontMatterEndPage > frontStartIdx && frontStartIdx < pages.length) {
-    labelRanges.push({ startPageIndex: frontStartIdx, style: 'r', startNumber: 1 });
+  const frontEndIdx = Math.min(pages.length, Math.max(frontStartIdx, op.frontMatterEndPage));
+  if (frontEndIdx > frontStartIdx) {
+    if (op.frontMatterStyle === 'arabic-abjad' && hasUnicodeFont) {
+      for (let p = frontStartIdx; p < frontEndIdx; p += 1) {
+        const lbl = drawnLabelByPage0.get(p);
+        if (lbl !== undefined) labelRanges.push({ startPageIndex: p, style: 'none', prefix: lbl });
+      }
+    } else {
+      labelRanges.push({ startPageIndex: frontStartIdx, style: 'r', startNumber: 1 });
+    }
   }
   const mainStartIdx = Math.max(frontStartIdx, op.frontMatterEndPage);
   if (mainStartIdx < pages.length) {
-    labelRanges.push({ startPageIndex: mainStartIdx, style: 'D', startNumber: 1 });
+    if (op.mainDigitStyle === 'arabic-indic' && hasUnicodeFont) {
+      for (let p = mainStartIdx; p < pages.length; p += 1) {
+        const lbl = drawnLabelByPage0.get(p);
+        if (lbl !== undefined) labelRanges.push({ startPageIndex: p, style: 'none', prefix: lbl });
+      }
+    } else {
+      labelRanges.push({ startPageIndex: mainStartIdx, style: 'D', startNumber: 1 });
+    }
   }
   if (labelRanges.length > 0) {
     attachPageLabels(doc, labelRanges);

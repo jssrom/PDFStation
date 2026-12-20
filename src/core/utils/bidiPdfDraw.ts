@@ -146,9 +146,18 @@ export function drawBiDiText(
     const propsDict = page.doc.context.obj({
       ActualText: PDFHexString.fromText(logicalText),
     });
-    const resDict = page.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ?? page.doc.context.obj({});
-    page.node.set(PDFName.of('Resources'), resDict);
-    const propertiesDict = resDict.lookupMaybe(PDFName.of('Properties'), PDFDict) ?? page.doc.context.obj({});
+    const existingRes = page.node.normalizedEntries().Resources;
+    const resDict =
+      page.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ??
+      (() => {
+        const cloned = page.doc.context.obj({});
+        for (const [k, v] of existingRes.entries()) cloned.set(k, v);
+        page.node.set(PDFName.of('Resources'), cloned);
+        return cloned;
+      })();
+    const propsRaw = resDict.get(PDFName.of('Properties'));
+    const propsResolved = propsRaw !== undefined ? page.doc.context.lookup(propsRaw) : undefined;
+    const propertiesDict = propsResolved instanceof PDFDict ? propsResolved : page.doc.context.obj({});
     resDict.set(PDFName.of('Properties'), propertiesDict);
     const propKey = PDFName.of(`MC${String(propertiesDict.entries().length)}`);
     propertiesDict.set(propKey, page.doc.context.register(propsDict));

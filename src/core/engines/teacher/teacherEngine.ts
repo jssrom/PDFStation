@@ -15,7 +15,8 @@ import type { RedactionBox } from '../../types.campus';
 import type { Stage6ToolOperation } from '../../types.teacher';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
-import { findNormalizedRedactionMatches, pageMatchesAnyNormalizedPattern, type SearchMatchPreview } from '../../utils/arabicSearchIndex';
+import { assessTextLayerHealth } from '../arabic/arabicTextCore';
+import { findNormalizedRedactionMatches, pageMatchesAnyNormalizedPattern, type RedactionTermStat, type SearchMatchPreview } from '../../utils/arabicSearchIndex';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { parseCsvRows } from '../../utils/csvUtils';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
@@ -772,7 +773,20 @@ export async function executeRedactBySearch(
   op: Extract<Stage6ToolOperation, { readonly tool: 'redact-by-search' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
-): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly matchCount: number; readonly extractedText: string }> {
+): Promise<{
+  readonly artifacts: readonly OutputArtifact[];
+  readonly matchCount: number;
+  readonly extractedText: string;
+  readonly redactionReport: {
+    readonly status: 'verified' | 'partial';
+    readonly totalMatchedRegions: number;
+    readonly missedTerms: readonly string[];
+    readonly termStats: readonly RedactionTermStat[];
+    readonly pixelCoverageVerified: boolean;
+    readonly damagedTextLayerDetected: boolean;
+    readonly warningNote?: string;
+  };
+}> {
   const rawTerms = op.patternsText
     .replace(/\r\n/g, '\n')
     .split('\n')
@@ -787,6 +801,9 @@ export async function executeRedactBySearch(
   const pdfJsDoc = await openLocalPdfJsDocument(bytes);
   const boxes: RedactionBox[] = [];
   const allPreviews: SearchMatchPreview[] = [];
+  const termCounts = new Map<string, number>(rawTerms.map((t) => [t, 0]));
+  const termPages = new Map<string, Set<number>>(rawTerms.map((t) => [t, new Set<number>()]));
+  let damagedTextLayerDetected = false;
 
   try {
     for (let i = 0; i < pdfJsDoc.numPages; i += 1) {
@@ -794,10 +811,19 @@ export async function executeRedactBySearch(
       try {
         const vp = page.getViewport({ scale: 1 });
         const tc = await page.getTextContent();
-        // F23: Normalized line-level search index handles split runs, Presentation Forms, diacritics & RTL visual order
+        if (assessTextLayerHealth(tc.items).isDamagedArabicLayer) {
+          damagedTextLayerDetected = true;
+        }
         const found = findNormalizedRedactionMatches(tc.items, vp, i, rawTerms, op.caseSensitive);
         boxes.push(...found.boxes);
         allPreviews.push(...found.previews);
+        for (const t of rawTerms) {
+          const cnt = found.termHitsOnPage[t] ?? 0;
+          if (cnt > 0) {
+            termCounts.set(t, (termCounts.get(t) ?? 0) + cnt);
+            termPages.get(t)?.add(i + 1);
+          }
+        }
       } finally {
         page.cleanup();
       }
@@ -807,6 +833,13 @@ export async function executeRedactBySearch(
     await pdfJsDoc.destroy();
   }
 
+  const termStats: RedactionTermStat[] = rawTerms.map((term) => ({
+    term,
+    matchCount: termCounts.get(term) ?? 0,
+    pages: Array.from(termPages.get(term) ?? []).sort((a, b) => a - b),
+  }));
+  const missedTerms = termStats.filter((s) => s.matchCount === 0).map((s) => s.term);
+
   const excludedSet = new Set(op.excludedMatchIndices ?? []);
   const selectedBoxes = boxes.filter((_, idx) => !excludedSet.has(idx));
   const selectedPreviews = allPreviews.filter((_, idx) => !excludedSet.has(idx));
@@ -814,7 +847,9 @@ export async function executeRedactBySearch(
   if (selectedBoxes.length === 0) {
     throw new PdfToolboxDomainError(
       'EMPTY_PAGE_SELECTION',
-      'No matching text was selected or found for the given search pattern(s). If this PDF is a scanned image without a text layer, run Offline OCR first.',
+      damagedTextLayerDetected
+        ? '0 matches found — this PDF has a fragmented Arabic text layer. Run Offline OCR first, then re-run Redact by Search.'
+        : '0 matches found for your search term(s). Check spelling or run Offline OCR first if this PDF is scanned.',
     );
   }
 
@@ -827,44 +862,126 @@ export async function executeRedactBySearch(
       outputFileName: op.outputFileName,
     },
     sourceBuffers,
-    (pct, stage) => { onProgress(40 + Math.round(pct * 0.45), stage); },
+    (pct, stage) => { onProgress(40 + Math.round(pct * 0.42), stage); },
   );
 
-  // Post-redaction verification using the exact same Arabic-aware normalized line matcher
-  onProgress(88, 'verifying-redaction');
+  onProgress(85, 'verifying-redaction');
+  let pixelCoverageVerified = false;
   const redactedBuf = artifacts[0]?.buffer;
-  if (redactedBuf !== undefined && excludedSet.size === 0) {
-    const verifyDoc = await openLocalPdfJsDocument(new Uint8Array(redactedBuf));
-    try {
-      for (let i = 0; i < verifyDoc.numPages; i += 1) {
-        const vPage = await verifyDoc.getPage(i + 1);
-        try {
-          const tc = await vPage.getTextContent();
-          if (pageMatchesAnyNormalizedPattern(tc.items, rawTerms, op.caseSensitive)) {
-            throw new PdfToolboxDomainError(
-              'UNKNOWN_PROCESSING_ERROR',
-              `Redaction verification failed: matched text still present on page ${String(i + 1)}. Output aborted for safety.`,
-            );
+  if (redactedBuf !== undefined) {
+    if (excludedSet.size === 0) {
+      const verifyDoc = await openLocalPdfJsDocument(new Uint8Array(redactedBuf));
+      try {
+        for (let i = 0; i < verifyDoc.numPages; i += 1) {
+          const vPage = await verifyDoc.getPage(i + 1);
+          try {
+            const tc = await vPage.getTextContent();
+            if (pageMatchesAnyNormalizedPattern(tc.items, rawTerms, op.caseSensitive)) {
+              throw new PdfToolboxDomainError(
+                'UNKNOWN_PROCESSING_ERROR',
+                `Redaction verification failed: matched text still present on page ${String(i + 1)}. Output aborted for safety.`,
+              );
+            }
+          } finally {
+            vPage.cleanup();
           }
-        } finally {
-          vPage.cleanup();
         }
+      } finally {
+        await verifyDoc.destroy();
       }
-    } finally {
-      await verifyDoc.destroy();
+    }
+
+    try {
+      const verifySession = await openMuPdfRasterSession(new Uint8Array(redactedBuf));
+      try {
+        let allBoxesCovered = true;
+        const boxesByPage = new Map<number, RedactionBox[]>();
+        for (const b of selectedBoxes) {
+          const list = boxesByPage.get(b.pageIndex) ?? [];
+          list.push(b);
+          boxesByPage.set(b.pageIndex, list);
+        }
+        for (const [pageIdx0, pageBoxes] of boxesByPage.entries()) {
+          if (pageIdx0 < 0 || pageIdx0 >= verifySession.numPages) continue;
+          const rendered = verifySession.renderPageRgba(pageIdx0, 1);
+          for (const b of pageBoxes) {
+            const x0 = Math.max(0, Math.floor(b.xRatio * rendered.width) + 1);
+            const y0 = Math.max(0, Math.floor(b.yRatio * rendered.height) + 1);
+            const x1 = Math.min(rendered.width, Math.ceil((b.xRatio + b.widthRatio) * rendered.width) - 1);
+            const y1 = Math.min(rendered.height, Math.ceil((b.yRatio + b.heightRatio) * rendered.height) - 1);
+            let totalSamples = 0;
+            let darkSamples = 0;
+            for (let py = y0; py < y1; py += 2) {
+              for (let px = x0; px < x1; px += 2) {
+                const off = (py * rendered.width + px) * 4;
+                const lum =
+                  0.299 * (rendered.rgba[off] ?? 255) +
+                  0.587 * (rendered.rgba[off + 1] ?? 255) +
+                  0.114 * (rendered.rgba[off + 2] ?? 255);
+                totalSamples += 1;
+                if (lum < 40) darkSamples += 1;
+              }
+            }
+            if (totalSamples > 0 && darkSamples / totalSamples < 0.85) {
+              allBoxesCovered = false;
+            }
+          }
+        }
+        pixelCoverageVerified = allBoxesCovered;
+      } finally {
+        verifySession.destroy();
+      }
+    } catch {
+      pixelCoverageVerified = false;
     }
   }
 
+  const isPartial = missedTerms.length > 0 || excludedSet.size > 0 || !pixelCoverageVerified;
+  const warningParts: string[] = [];
+  if (missedTerms.length > 0) {
+    warningParts.push(`Missed term(s) with 0 matches: ${missedTerms.join(', ')}. Review pages carefully before sharing.`);
+  }
+  if (damagedTextLayerDetected) {
+    warningParts.push('Fragmented Arabic text layer detected — run Offline OCR first if any word was missed.');
+  }
+  const warningNote = warningParts.length > 0 ? warningParts.join(' ') : undefined;
+
+  const statusHeading = isPartial
+    ? `# Search Redaction Summary — PARTLY DONE (${String(selectedBoxes.length)} region(s) redacted · ${String(missedTerms.length)} term(s) had 0 matches)`
+    : `# Search Redaction Summary (${String(selectedBoxes.length)} matched region(s) permanently redacted & pixel-verified)`;
+
   const previewLines = [
-    `# Search Redaction Summary (${String(selectedBoxes.length)} matched region(s) permanently redacted${excludedSet.size === 0 ? ' & verified' : ` (${String(excludedSet.size)} excluded by reviewer)`})`,
+    statusHeading,
+    ...(warningNote !== undefined ? [`> ⚠ ${warningNote}`] : []),
     '',
+    '## Term Breakdown',
+    ...termStats.map((st) =>
+      st.matchCount === 0
+        ? `- ❌ \`${st.term}\` — **0 found**`
+        : `- ✓ \`${st.term}\` — **${String(st.matchCount)} match(es)** (p. ${st.pages.join(', ')})`,
+    ),
+    '',
+    '## Redacted Regions',
     ...selectedPreviews.slice(0, 40).map(
       (pv, idx) => `- #${String(idx + 1)} **Page ${String(pv.pageNumber)}:** \`${pv.matchedText}\``,
     ),
   ];
 
   onProgress(100, 'done');
-  return { artifacts, matchCount: selectedBoxes.length, extractedText: previewLines.join('\n') };
+  return {
+    artifacts,
+    matchCount: selectedBoxes.length,
+    extractedText: previewLines.join('\n'),
+    redactionReport: {
+      status: isPartial ? 'partial' : 'verified',
+      totalMatchedRegions: selectedBoxes.length,
+      missedTerms,
+      termStats,
+      pixelCoverageVerified,
+      damagedTextLayerDetected,
+      ...(warningNote !== undefined ? { warningNote } : {}),
+    },
+  };
 }
 
 /**

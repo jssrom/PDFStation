@@ -24,3 +24,15 @@ export {
   compareDualPdfVectorLogoGeometry,
   remediatePdfCompliance,
 } from '../../engines/designer/complianceRemediationEngine';
+export {
+  lintArabicTypographyAndDigits,
+  inventoryAndMergeSpotColours,
+  auditDielineSafeZoneProximity,
+  auditQrBarcodePrintQuality,
+  simulateColourBlindnessRgba,
+  exportClientMockupPreviewPdf,
+  exportSocialMediaPresetPdf,
+  auditBrochureFoldLayout,
+  computeColourVsGrayscalePrintQuote,
+  generateBookSpineCoverTemplatePdf,
+} from '../../engines/phase5/designerPhase5Engine';

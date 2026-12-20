@@ -1,6 +1,6 @@
 {
   "name": "pdf-station",
-  "version": "5.5.0",
+  "version": "5.8.3",
   "private": false,
   "type": "module",
   "description": "PDF Station (\u0645\u062d\u0637\u0629 PDF) \u2014 All-in-one zero-backend, offline-first PDF workspace powered by WebAssembly and Web Workers.",
@@ -22,7 +22,7 @@
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=20.11.0",
+    "node": ">=22.0.0",
     "npm": ">=10.0.0"
   },
   "scripts": {
@@ -37,7 +37,8 @@
     "test:e2e": "playwright test",
     "verify": "npm run typecheck && npm run lint && npm run test:unit && npm run build",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
-    "bump:version": "node scripts/bump-version.mjs"
+    "bump:version": "node scripts/bump-version.mjs",
+    "bundle:native-ocr": "node scripts/bundle-native-ocr.mjs"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "^1.1.1",
@@ -63,6 +64,6 @@
     "typescript-eslint": "^8.20.0",
     "vite": "^6.0.11",
     "vite-plugin-pwa": "^0.21.1",
-    "vitest": "^3.0.4"
+    "vitest": "^3.2.4"
   }
 }

@@ -15,7 +15,11 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { Stage5ToolOperation } from '../../types.student';
-import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import {
+  countNormalizedWords,
+  detectChapterHeadingsFromPageItems,
+} from '../arabic/arabicTextCore';
+import { openLocalPdfJsDocument, type PdfJsTextItem } from '../../rendering/pdfjsLoader';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import {
   containsArabicScript,
@@ -48,6 +52,7 @@ export interface ParsedCitationEntry {
   readonly issue?: string;
   readonly pages?: string;
   readonly doi?: string;
+  readonly url?: string;
 }
 
 /**
@@ -160,6 +165,7 @@ function parseRisRecords(input: string): readonly ParsedCitationEntry[] {
     let sp = '';
     let ep = '';
     let doi = '';
+    let url = '';
 
     for (const line of rec.split('\n')) {
       const m = /^([A-Z0-9]{2})\s+-\s*(.+)$/.exec(line.trim());
@@ -175,10 +181,11 @@ function parseRisRecords(input: string): readonly ParsedCitationEntry[] {
       else if (tag === 'SP') sp = val;
       else if (tag === 'EP') ep = val;
       else if (tag === 'DO') doi = val;
+      else if ((tag === 'UR' || tag === 'L1') && url === '') url = val;
     }
 
     if (title.length > 0 || authors.length > 0) {
-      const pages = sp && ep ? `${sp}-${ep}` : sp;
+      const pages = sp && ep ? `${sp}–${ep}` : sp;
       entries.push({
         authors,
         year: year || 'n.d.',
@@ -188,6 +195,7 @@ function parseRisRecords(input: string): readonly ParsedCitationEntry[] {
         ...(issue ? { issue } : {}),
         ...(pages ? { pages } : {}),
         ...(doi ? { doi } : {}),
+        ...(url ? { url } : {}),
       });
     }
   }
@@ -219,8 +227,10 @@ export function parseBibTexAndRis(rawText: string): readonly ParsedCitationEntry
     const venue = fields.get('journal') ?? fields.get('booktitle') ?? fields.get('publisher') ?? '';
     const volume = fields.get('volume');
     const issue = fields.get('number') ?? fields.get('issue');
-    const pages = fields.get('pages')?.replace('--', '-');
+    const pages = fields.get('pages')?.replace(/--|-/g, '–');
     const doi = fields.get('doi');
+    const rawUrl = fields.get('url') ?? fields.get('howpublished');
+    const url = rawUrl !== undefined ? rawUrl.replace(/^\\url\{([^}]+)\}$/i, '$1').trim() : undefined;
 
     entries.push({
       authors,
@@ -231,6 +241,7 @@ export function parseBibTexAndRis(rawText: string): readonly ParsedCitationEntry
       ...(issue !== undefined && issue.length > 0 ? { issue } : {}),
       ...(pages !== undefined && pages.length > 0 ? { pages } : {}),
       ...(doi !== undefined && doi.length > 0 ? { doi } : {}),
+      ...(url !== undefined && url.length > 0 ? { url } : {}),
     });
   }
 
@@ -287,10 +298,11 @@ export function formatCitation(
       authorsText = `${formattedAuthors.slice(0, -1).join(', ')}, and ${formattedAuthors.at(-1) ?? ''}`;
     }
 
+    const normalizedPages = entry.pages !== undefined ? entry.pages.replace(/--|-/g, '–') : undefined;
     const volIssuePages = [
       entry.volume !== undefined ? `vol. ${entry.volume}` : '',
       entry.issue !== undefined ? `no. ${entry.issue}` : '',
-      entry.pages !== undefined ? `pp. ${entry.pages}` : '',
+      normalizedPages !== undefined ? `pp. ${normalizedPages}` : '',
     ]
       .filter((s) => s.length > 0)
       .join(', ');
@@ -302,15 +314,20 @@ export function formatCitation(
       entry.venue ? `${entry.venue},` : '',
       volIssuePages ? `${volIssuePages},` : '',
       `${entry.year}.`,
-      entry.doi ? `doi: ${entry.doi}.` : '',
+      entry.doi ? `doi: ${entry.doi}.` : entry.url ? `[Online]. Available: ${entry.url}` : '',
     ].filter((s) => s.length > 0);
     return pieces.join(' ');
   }
 
-  // APA 7th: "Al-Harthi, F., & Smith, J. (2025). Title. Journal, 14(2), 102-118."
-  // If no author, title moves to the author position: "Title. (2025)."
-  const joiner = language === 'ar' ? '، و' : ', & ';
-  const sep = language === 'ar' ? '، ' : ', ';
+  // Bug #7: APA 7th compliance in both EN & AR:
+  // - En dash (–) for page ranges
+  // - Retain URL on web entries (especially authorless web pages)
+  // - Proper joiners (Latin authors use ', & ' even inside Arabic bibliographies; Arabic authors use '، و')
+  // - Full stop after author names that do not end with an initial period (e.g. Arabic names)
+  const allAuthorsLatin = formattedAuthors.length > 0 && formattedAuthors.every((a) => !containsArabicScript(a));
+  const useArabicPunct = language === 'ar' && !allAuthorsLatin;
+  const joiner = useArabicPunct ? '، و' : ', & ';
+  const sep = useArabicPunct ? '، ' : ', ';
   const authorsText =
     formattedAuthors.length === 0
       ? ''
@@ -318,26 +335,37 @@ export function formatCitation(
         ? (formattedAuthors[0] ?? '')
         : `${formattedAuthors.slice(0, -1).join(sep)}${joiner}${formattedAuthors.at(-1) ?? ''}`;
 
+  const authorsWithStop =
+    authorsText.length === 0
+      ? ''
+      : authorsText.endsWith('.')
+        ? authorsText
+        : `${authorsText}.`;
+
   const volIssue =
     entry.volume !== undefined
       ? entry.issue !== undefined
         ? `${entry.volume}(${entry.issue})`
         : entry.volume
       : '';
-  const venuePart = [entry.venue, volIssue, entry.pages ?? ''].filter((s) => s.length > 0).join(', ');
+  const normalizedPages = entry.pages !== undefined ? entry.pages.replace(/--|-/g, '–') : '';
+  const venueSep = language === 'ar' && containsArabicScript(entry.venue) ? '، ' : ', ';
+  const venuePart = [entry.venue, volIssue, normalizedPages].filter((s) => s.length > 0).join(venueSep);
+  const cleanTitle = entry.title.endsWith('.') ? entry.title : `${entry.title}.`;
+  const linkLocator = entry.doi ? `https://doi.org/${entry.doi}` : (entry.url ?? '');
 
   const apaPieces =
-    authorsText.length > 0
+    authorsWithStop.length > 0
       ? [
-          `${authorsText} (${entry.year}).`,
-          `${entry.title}.`,
+          `${authorsWithStop} (${entry.year}).`,
+          cleanTitle,
           venuePart ? `${venuePart}.` : '',
-          entry.doi ? `https://doi.org/${entry.doi}` : '',
+          linkLocator,
         ]
       : [
-          `${entry.title}. (${entry.year}).`,
+          `${cleanTitle} (${entry.year}).`,
           venuePart ? `${venuePart}.` : '',
-          entry.doi ? `https://doi.org/${entry.doi}` : '',
+          linkLocator,
         ];
   return apaPieces.filter((s) => s.length > 0).join(' ');
 }
@@ -497,31 +525,47 @@ export async function executeChapterWordCount(
   const outlines = extractRootOutlines(libDoc);
   const pdfJsDoc = await openLocalPdfJsDocument(bytes);
 
+  const totalPages = pdfJsDoc.numPages;
+  const bodyStart0 = Math.max(0, Math.min(totalPages, Math.floor(op.excludeCoverPages)));
+  const bodyEnd0 = Math.max(bodyStart0, totalPages - Math.max(0, Math.floor(op.excludeLastPages)));
+
+  const outlineBookmarks = outlines
+    .filter((b) => b.targetPageIndex >= bodyStart0 && b.targetPageIndex < bodyEnd0)
+    .sort((a, b) => a.targetPageIndex - b.targetPageIndex);
+  const needVisualHeadingFallback = outlineBookmarks.length < 2;
+
   const pageWords: number[] = [];
+  const sampledHeadingItems: (readonly PdfJsTextItem[])[] = [];
   try {
-    for (let i = 0; i < pdfJsDoc.numPages; i += 1) {
+    for (let i = 0; i < totalPages; i += 1) {
       const page = await pdfJsDoc.getPage(i + 1);
       try {
         const tc = await page.getTextContent();
+        if (needVisualHeadingFallback) {
+          sampledHeadingItems.push(tc.items.slice(0, 24));
+        }
         const str = tc.items.map((it) => it.str ?? '').join(' ');
-        pageWords.push(countWordsInString(str));
+        pageWords.push(countNormalizedWords(str));
       } finally {
         page.cleanup();
       }
-      onProgress(15 + Math.round(((i + 1) / Math.max(1, pdfJsDoc.numPages)) * 75), 'counting-words');
+      onProgress(15 + Math.round(((i + 1) / Math.max(1, totalPages)) * 75), 'counting-words');
     }
   } finally {
     await pdfJsDoc.destroy();
   }
 
-  const totalPages = pageWords.length;
-  const bodyStart0 = Math.max(0, Math.min(totalPages, Math.floor(op.excludeCoverPages)));
-  const bodyEnd0 = Math.max(bodyStart0, totalPages - Math.max(0, Math.floor(op.excludeLastPages)));
-
   const chapters: ChapterWordCountEntry[] = [];
-  const validBookmarks = outlines
-    .filter((b) => b.targetPageIndex >= bodyStart0 && b.targetPageIndex < bodyEnd0)
-    .sort((a, b) => a.targetPageIndex - b.targetPageIndex);
+  const validBookmarks =
+    !needVisualHeadingFallback
+      ? outlineBookmarks
+      : (() => {
+          const detected = detectChapterHeadingsFromPageItems(sampledHeadingItems, bodyStart0, bodyEnd0).map((h) => ({
+            title: h.title,
+            targetPageIndex: h.pageIndex0,
+          }));
+          return detected.length >= outlineBookmarks.length ? detected : outlineBookmarks;
+        })();
 
   if (validBookmarks.length > 0) {
     for (let i = 0; i < validBookmarks.length; i += 1) {

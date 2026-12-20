@@ -1,4 +1,5 @@
-import { unzlibSync, zipSync, type Zippable } from 'fflate';
+import { zipSync, type Zippable } from 'fflate';
+import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
   PDFArray,
   type PDFDict,
@@ -55,7 +56,7 @@ function getPageStreamText(doc: PDFDocument, page: ReturnType<PDFDocument['getPa
   const decode = (s: PDFRawStream): string => {
     try {
       const filter = s.dict.get(PDFName.of('Filter'));
-      const raw = filter === PDFName.of('FlateDecode') ? unzlibSync(s.contents) : s.contents;
+      const raw = filter === PDFName.of('FlateDecode') ? safeUnzlibSync(s.contents) : s.contents;
       return new TextDecoder('latin1').decode(raw);
     } catch {
       return '';
@@ -579,7 +580,8 @@ export async function executeTypographyAudit(
   let arabicRunCount = 0;
 
   try {
-    for (let i = 0; i < Math.min(jsDoc.numPages, 40); i += 1) {
+    const scanLimit = Math.min(jsDoc.numPages, 250);
+    for (let i = 0; i < scanLimit; i += 1) {
       const p = await jsDoc.getPage(i + 1);
       try {
         const tc = await p.getTextContent();
@@ -596,7 +598,7 @@ export async function executeTypographyAudit(
       } finally {
         p.cleanup();
       }
-      onProgress(25 + Math.round(((i + 1) / Math.max(1, Math.min(jsDoc.numPages, 40))) * 70), 'grouping-styles');
+      onProgress(25 + Math.round(((i + 1) / Math.max(1, scanLimit)) * 70), 'grouping-styles');
     }
   } finally {
     await jsDoc.destroy();

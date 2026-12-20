@@ -67,6 +67,7 @@ import { GlossaryTerm } from './GlossaryTerm';
 import { SecondaryToolsGroup } from './SecondaryToolsGroup';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
+import { Phase5DesignerDrawers } from './Phase5DesignerDrawers';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface DesignerOptionsState {
@@ -860,6 +861,11 @@ export function DesignerToolPanels({
             </p>
           )}
         </div>
+        <Phase5DesignerDrawers
+          scope="typography"
+          {...(activeDocKey !== undefined ? { activeDocKey } : {})}
+          {...(loadActivePdfBuffer !== undefined ? { loadActivePdfBuffer } : {})}
+        />
       </div>
     );
   }
@@ -1665,6 +1671,11 @@ export function DesignerToolPanels({
             {pressPinMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{pressPinMsg}</p>}
           </div>
         </details>
+        <Phase5DesignerDrawers
+          scope="proof-social-spine"
+          {...(activeDocKey !== undefined ? { activeDocKey } : {})}
+          {...(loadActivePdfBuffer !== undefined ? { loadActivePdfBuffer } : {})}
+        />
       </div>
     );
   }

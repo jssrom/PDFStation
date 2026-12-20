@@ -1,9 +1,9 @@
-# PDF Station — محطة PDF (`PDFStation`) — v5.5.0 (Clip + Draft Edition)
+# PDF Station — محطة PDF (`PDFStation`) — v5.8.3 (131 Registered Tools · 48 Studio Drawers · Security & Logic Audited)
 
-**All-in-one 100% offline, zero-upload Arabic & English PDF workspace (130+ tools) powered by WebAssembly and Web Workers.**  
+**All-in-one 100% offline, zero-upload Arabic & English PDF workspace (131 registered tools) powered by WebAssembly and Web Workers.**  
 Everything runs locally inside your browser, desktop app, or mobile device — no accounts, no file uploads, and no tracking.
 
-## What's New in v5.5.0 (Clip + Draft Edition)
+## What's New in v5.8.0 (Full 6-Phase Audit Remediation & App Store / Google Play Readiness)
 
 - **Clip + Draft Brand & Quiet Studio UI:** Violet/Orange/Cobalt (`#6835DF`, `#FF641C`, `#274ADF`, `#10132B`) identity, self-hosted `DM Sans` + `Alexandria` `.woff2` fonts cached offline, 4-tab Studio Home (`Everyday` / `Study` / `Teach` / `My Tools`), 3-step visual progress rail, plain-language mode, and 4 one-click multi-step **Errand Recipes**.
 - **Searchable Everywhere & Guided Controls:** All 30 nested Stage 3–5 drawers indexed in `Ctrl/⌘+K` with auto-expand, inline editable CSV tables (`+ Add row`, `.csv` import, **Load example**), live SVG layout previews, 3×3 phone tap-to-place grid with `2 mm` nudge, bilingual Gregorian/Hijri date picker, `1:1` Readability Loupe, visual 4-edge crop handles, visual RTL bookmark editor, and Side-by-Side 2-Doc Page Composer.

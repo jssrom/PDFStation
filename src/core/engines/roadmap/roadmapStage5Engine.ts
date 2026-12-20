@@ -1,4 +1,5 @@
-import { unzlibSync, zipSync, type Zippable } from 'fflate';
+import { zipSync, type Zippable } from 'fflate';
+import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
   PDFArray,
   PDFBool,
@@ -45,10 +46,10 @@ function decodeContentStreamLatin1(stream: PDFRawStream): string {
   const filter = stream.dict.get(PDFName.of('Filter'));
   try {
     if (filter === PDFName.of('FlateDecode')) {
-      return new TextDecoder('latin1').decode(unzlibSync(stream.contents));
+      return new TextDecoder('latin1').decode(safeUnzlibSync(stream.contents));
     }
     if (filter instanceof PDFArray && filter.size() === 1 && filter.get(0) === PDFName.of('FlateDecode')) {
-      return new TextDecoder('latin1').decode(unzlibSync(stream.contents));
+      return new TextDecoder('latin1').decode(safeUnzlibSync(stream.contents));
     }
   } catch {
     // Fallback to raw bytes if decompression fails

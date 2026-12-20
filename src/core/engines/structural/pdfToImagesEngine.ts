@@ -41,7 +41,8 @@ export async function executePdfToImages(
       const pageIdx = targetIndices[i];
       if (pageIdx === undefined) continue;
       const rendered = session.renderPageEncoded(pageIdx, baseScale, op.format, op.quality, false);
-      const numLabel = String(pageIdx + 1).padStart(3, '0');
+      const padDigits = Math.max(3, String(totalPages).length);
+      const numLabel = String(pageIdx + 1).padStart(padDigits, '0');
       produced.push({
         name: sanitizeZipEntryName(`${op.outputBaseName}_page_${numLabel}.${ext}`),
         bytes: rendered.bytes,
@@ -49,7 +50,7 @@ export async function executePdfToImages(
       onProgress(10 + Math.round(((i + 1) / targetIndices.length) * 80), 'rendering-pages');
     }
 
-    if (op.outputAsZip && produced.length > 1) {
+    if ((op.outputAsZip || produced.length > 25) && produced.length > 1) {
       onProgress(95, 'archiving-zip');
       const zipInput: Zippable = {};
       for (const file of produced) zipInput[file.name] = [file.bytes, { level: 0 }];

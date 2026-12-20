@@ -79,7 +79,7 @@ async function dispatchOperation(
     const { executeWatermarkAndNumbering } = await import(
       '../engines/structural/arabicWatermarkEngine'
     );
-    const artifacts = await executeWatermarkAndNumbering(op, sourceBuffers);
+    const artifacts = await executeWatermarkAndNumbering(op, sourceBuffers, onProgress);
     onProgress(100, 'done');
     return { jobId, tool: op.tool, artifacts, durationMs: duration() };
   }
@@ -271,7 +271,14 @@ async function dispatchOperation(
   if (op.tool === 'offline-ocr') {
     const { executeOfflineOcr } = await import('../engines/campus/ocrEngine');
     const res = await executeOfflineOcr(op, sourceBuffers, onProgress);
-    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+    return {
+      jobId,
+      tool: op.tool,
+      artifacts: res.artifacts,
+      extractedText: res.extractedText,
+      ocrNetworkTelemetry: res.ocrNetworkTelemetry,
+      durationMs: duration(),
+    };
   }
   if (op.tool === 'extract-images') {
     const { executeExtractImages } = await import('../engines/campus/extractionEngine');
@@ -361,7 +368,14 @@ async function dispatchOperation(
   if (op.tool === 'redact-by-search') {
     const { executeRedactBySearch } = await import('../engines/teacher/teacherEngine');
     const res = await executeRedactBySearch(op, sourceBuffers, onProgress);
-    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+    return {
+      jobId,
+      tool: op.tool,
+      artifacts: res.artifacts,
+      extractedText: res.extractedText,
+      redactionReport: res.redactionReport,
+      durationMs: duration(),
+    };
   }
   if (op.tool === 'per-page-qr') {
     const { executePerPageQr } = await import('../engines/teacher/teacherEngine');

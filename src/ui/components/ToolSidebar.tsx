@@ -7,7 +7,9 @@ import {
   type ToolJobGroupId,
 } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
-import { isUniversityLabModeActive, type SidebarDensity } from '@core/utils/preferencesStore';
+import { isUniversityLabModeActive, type PreferredDigitStyle, type SidebarDensity } from '@core/utils/preferencesStore';
+import { formatDisplayDigits, getToolIoFlowBadge } from '@core/utils/uiFriendlinessPhase4Utils';
+import { Icon } from './Icon';
 import { getToolCatalogCounts } from '@core/utils/stage6VisualUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
@@ -20,15 +22,18 @@ export interface ToolSidebarProps {
   readonly onTogglePin: (tool: ActiveWorkspaceTool) => void;
   readonly isDesktopRuntime: boolean;
   readonly density: SidebarDensity;
+  readonly digitStyle?: PreferredDigitStyle;
   readonly onToggleDensity: () => void;
 }
 
 const COLLAPSED_GROUPS_KEY = 'pdftoolbox.sidebar.collapsed.v1';
 
+const DEFAULT_COLLAPSED_GROUPS: ReadonlySet<ToolJobGroupId> = new Set<ToolJobGroupId>(['print-studio']);
+
 function loadCollapsedGroups(): ReadonlySet<ToolJobGroupId> {
   try {
     const raw = window.localStorage.getItem(COLLAPSED_GROUPS_KEY);
-    if (raw === null) return new Set();
+    if (raw === null) return new Set(DEFAULT_COLLAPSED_GROUPS);
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return new Set();
     return new Set(parsed.filter((x): x is ToolJobGroupId => typeof x === 'string'));
@@ -54,6 +59,7 @@ export function ToolSidebar({
   onTogglePin,
   isDesktopRuntime,
   density,
+  digitStyle = 'western',
   onToggleDensity,
 }: ToolSidebarProps) {
   const { locale, dict } = useI18n();
@@ -85,21 +91,17 @@ export function ToolSidebar({
       {(() => {
         const counts = getToolCatalogCounts(isDesktopRuntime);
         const activeAudLabel = audiences.find((a) => a.id === audienceFilter)?.label ?? dict.audiences.all;
+        const shownCount = formatDisplayDigits(visibleTools.length, digitStyle);
+        const totalCount = formatDisplayDigits(counts.totalRegisteredCount, digitStyle);
         return (
-          <>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBlockEnd: '0.35rem' }}>
-              <span className="field-hint" style={{ margin: 0, fontSize: '0.78rem', fontWeight: 700 }}>
-                {isAr ? `${String(counts.primaryCount)} أداة رئيسية` : `${String(counts.primaryCount)} primary tools`}
-              </span>
-              <button type="button" className="btn btn--sm" onClick={onToggleDensity} title={isAr ? 'تبديل كثافة القائمة' : 'Toggle sidebar density'}>
-                {density === 'compact' ? (isAr ? 'عرض مريح' : 'Comfortable') : (isAr ? 'عرض مضغوط' : 'Compact')}
-              </button>
-            </div>
-            <div className="sidebar-active-category-bar" role="status" aria-live="polite">
-              <span>{isAr ? `الفئة النشطة: ${activeAudLabel}` : `Active category: ${activeAudLabel}`}</span>
-              <span className="badge-pill">{String(visibleTools.length)}</span>
-            </div>
-          </>
+          <div className="sidebar-active-category-bar" role="status" aria-live="polite" style={{ marginBlockEnd: '0.4rem' }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+              {isAr ? `${activeAudLabel} (${shownCount} من ${totalCount})` : `${activeAudLabel} (${shownCount} / ${totalCount})`}
+            </span>
+            <button type="button" className="btn btn--sm" onClick={onToggleDensity} title={isAr ? 'تبديل كثافة القائمة' : 'Toggle sidebar density'}>
+              {density === 'compact' ? (isAr ? 'مريح' : 'Comfort') : (isAr ? 'مضغوط' : 'Compact')}
+            </button>
+          </div>
         );
       })()}
       <div className="audience-filter-bar" role="tablist" aria-label={dict.workspace.filterByRole}>
@@ -132,7 +134,7 @@ export function ToolSidebar({
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}><span className="group-hue-dot" style={{ background: `var(${group.tintToken})` }} aria-hidden="true" />{isAr ? group.titleAr : group.titleEn}</span>
               <span className="badge-pill">
-                {String(items.length)} {isCollapsed ? '▸' : '▾'}
+                {formatDisplayDigits(items.length, digitStyle)} {isCollapsed ? '▸' : '▾'}
               </span>
             </button>
 
@@ -148,15 +150,20 @@ export function ToolSidebar({
                       aria-current={isActive ? 'page' : undefined}
                       onClick={() => { onSelectTool(item.id); }}
                     >
-                      <span>{isAr ? item.nameAr : item.nameEn}</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{isAr ? item.nameAr : item.nameEn}</span>
+                      <span className="tool-io-badge" aria-hidden="true">{getToolIoFlowBadge(item.id, isAr)}</span>
                     </button>
                     <button
                       type="button"
                       className={isPinned ? 'pin-btn pin-btn--active' : 'pin-btn'}
-                      aria-label={isPinned ? 'Unpin tool' : 'Pin tool'}
+                      aria-label={
+                        isAr
+                          ? isPinned ? `إلغاء تثبيت ${item.nameAr}` : `تثبيت ${item.nameAr}`
+                          : isPinned ? `Unpin ${item.nameEn}` : `Pin ${item.nameEn}`
+                      }
                       onClick={() => { onTogglePin(item.id); }}
                     >
-                      {isPinned ? '★' : '☆'}
+                      <Icon name={isPinned ? 'star-filled' : 'star'} size={14} />
                     </button>
                   </div>
                 );

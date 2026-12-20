@@ -18,13 +18,15 @@ import {
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
 describe('v5.5.0 Batch 1 UX & Navigation Core (#2–#12, #18, #21)', () => {
-  it('#2 indexes all 30 nested Stage 3–5 drawers for Command Palette search with matching data-drawer-id attributes', () => {
-    expect(NESTED_DRAWER_DIRECTORY.length).toBe(30);
+  it('#2 indexes all 48 nested Stage 3–5 & Phase 5 drawers for Command Palette search with matching data-drawer-id attributes', () => {
+    expect(NESTED_DRAWER_DIRECTORY.length).toBe(48);
     const panelBlob = [
       'src/ui/components/EverydayToolPanels.tsx',
       'src/ui/components/StudentToolPanels.tsx',
       'src/ui/components/TeacherToolPanels.tsx',
       'src/ui/components/DesignerToolPanels.tsx',
+      'src/ui/components/Phase5CampusDrawers.tsx',
+      'src/ui/components/Phase5DesignerDrawers.tsx',
     ]
       .map((rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8'))
       .join('\n');

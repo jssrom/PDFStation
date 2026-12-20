@@ -18,6 +18,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import { asDocumentId, type DocumentId, type OutputArtifact } from '../../types';
 import type { PreflightIssue, PreflightReport } from '../../types.campus';
 import type { Stage5ToolOperation } from '../../types.student';
+import { cleanArabicExtractedText, stripControlAndInvisibleChars } from '../arabic/arabicTextCore';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import {
@@ -421,7 +422,8 @@ export async function executeHighlightsToNotes(
         if (!studyTypes.has(subtype)) continue;
 
         const contentsObj = dict.get(PDFName.of('Contents'));
-        const noteComment = contentsObj instanceof PDFString || contentsObj instanceof PDFHexString ? contentsObj.decodeText().trim() : '';
+        const rawComment = contentsObj instanceof PDFString || contentsObj instanceof PDFHexString ? contentsObj.decodeText().trim() : '';
+        const noteComment = cleanArabicExtractedText(rawComment, { autoFixOrder: true, preserveLineBreaks: false });
 
         let underText = '';
         const bounds = extractAnnotationBounds(dict);
@@ -433,8 +435,25 @@ export async function executeHighlightsToNotes(
             return cx >= bx0 - 4 && cx <= bx1 + 4 && cy >= by0 - 4 && cy <= by1 + 4;
           });
           if (matched.length > 0) {
-            matched.sort((a, b) => (Math.abs(a.y - b.y) > 4 ? b.y - a.y : a.x - b.x));
-            underText = matched.map((m) => m.str).join(' ').trim();
+            const hasAr = matched.some((m) => containsArabicScript(m.str));
+            matched.sort((a, b) => (Math.abs(a.y - b.y) > 4 ? b.y - a.y : hasAr ? b.x - a.x : a.x - b.x));
+            let joined = '';
+            for (let k = 0; k < matched.length; k += 1) {
+              const cur = matched[k];
+              if (cur === undefined) continue;
+              const txt = stripControlAndInvisibleChars(cur.str);
+              if (txt.length === 0) continue;
+              const prev = k > 0 ? matched[k - 1] : undefined;
+              if (prev !== undefined) {
+                const sameRow = Math.abs(prev.y - cur.y) <= 4;
+                const gap = hasAr ? prev.x - (cur.x + cur.w) : cur.x - (prev.x + prev.w);
+                if (!sameRow || (gap >= Math.max(1.6, cur.h * 0.16) && !joined.endsWith(' ') && !txt.startsWith(' '))) {
+                  joined += ' ';
+                }
+              }
+              joined += txt;
+            }
+            underText = cleanArabicExtractedText(joined, { autoFixOrder: true, preserveLineBreaks: false });
           }
         }
         const combined = underText.length > 0 && noteComment.length > 0 && noteComment !== underText

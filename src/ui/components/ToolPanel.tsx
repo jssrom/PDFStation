@@ -38,6 +38,8 @@ import {
   suggestDocumentTitleFromPageText,
   type SuggestedTitleResult,
 } from '@core/utils/uxPolishBatch3Utils';
+import { Icon } from './Icon';
+import { LiveLayoutDiagram } from './LiveLayoutDiagram';
 import { PairedDimensionField } from './PairedDimensionField';
 import { TwoDocPageComposer } from './TwoDocPageComposer';
 import { UnifiedToolFrame } from './UnifiedToolFrame';
@@ -316,6 +318,7 @@ export function ToolPanel(props: ToolPanelProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
   const [showGuide, setShowGuide] = useState(true);
+  const [splitChipPageWindow, setSplitChipPageWindow] = useState(0);
   const [showPasswords, setShowPasswords] = useState(false);
   const [compProofOpen, setCompProofOpen] = useState(false);
   const [spokenRangeText, setSpokenRangeText] = useState('');
@@ -678,27 +681,59 @@ export function ToolPanel(props: ToolPanelProps) {
                   {isAr ? 'اضغط على أرقام الصفحات أدناه للتحديد دون كتابة نطاقات:' : 'Tap page numbers below instead of typing ranges:'}
                 </span>
               </div>
+              {props.pages.length > 60 && (() => {
+                const winSize = 60;
+                const winCount = Math.ceil(props.pages.length / winSize);
+                const safeWin = Math.min(splitChipPageWindow, winCount - 1);
+                return (
+                  <div className="chips-scroll-row" role="tablist" aria-label={isAr ? 'نطاق أرقام الصفحات' : 'Page number ranges'}>
+                    {Array.from({ length: winCount }, (_, wIdx) => {
+                      const s1 = wIdx * winSize + 1;
+                      const e1 = Math.min(props.pages.length, (wIdx + 1) * winSize);
+                      return (
+                        <button
+                          key={`swin-${String(wIdx)}`}
+                          type="button"
+                          role="tab"
+                          aria-selected={safeWin === wIdx}
+                          className={safeWin === wIdx ? 'chip-pill chip-pill--active' : 'chip-pill'}
+                          onClick={() => { setSplitChipPageWindow(wIdx); }}
+                        >
+                          {String(s1)}–{String(e1)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               <div className="chips-scroll-row" role="group" aria-label={isAr ? 'اختيار الصفحات باللمس' : 'Pick pages by tapping'}>
-                {props.pages.slice(0, 60).map((_, idx) => {
-                  const picked = props.selectedPages.has(idx);
-                  return (
-                    <button
-                      key={`pick-${String(idx)}`}
-                      type="button"
-                      className={picked ? 'chip-pill chip-pill--active' : 'chip-pill'}
-                      onClick={(e) => {
-                        const next = new Set(props.selectedPages);
-                        if (next.has(idx)) next.delete(idx);
-                        else next.add(idx);
-                        props.onToggleSelectPage(idx, e.shiftKey);
-                        const formatted = formatSelectedIndicesToRange(next);
-                        if (formatted.length > 0) onChange('splitRangeExpr', formatted);
-                      }}
-                    >
-                      {picked ? '✓ ' : ''}{String(idx + 1)}
-                    </button>
-                  );
-                })}
+                {(() => {
+                  const winSize = 60;
+                  const winCount = Math.max(1, Math.ceil(props.pages.length / winSize));
+                  const safeWin = Math.min(splitChipPageWindow, winCount - 1);
+                  const offset = safeWin * winSize;
+                  return props.pages.slice(offset, offset + winSize).map((_, localIdx) => {
+                    const idx = offset + localIdx;
+                    const picked = props.selectedPages.has(idx);
+                    return (
+                      <button
+                        key={`pick-${String(idx)}`}
+                        type="button"
+                        className={picked ? 'chip-pill chip-pill--active' : 'chip-pill'}
+                        onClick={(e) => {
+                          const next = new Set(props.selectedPages);
+                          if (next.has(idx)) next.delete(idx);
+                          else next.add(idx);
+                          props.onToggleSelectPage(idx, e.shiftKey);
+                          const formatted = formatSelectedIndicesToRange(next);
+                          if (formatted.length > 0) onChange('splitRangeExpr', formatted);
+                        }}
+                      >
+                        {picked ? '✓ ' : ''}{String(idx + 1)}
+                      </button>
+                    );
+                  });
+                })()}
               </div>
             </div>
           )}
@@ -956,14 +991,34 @@ export function ToolPanel(props: ToolPanelProps) {
     }
 
     if (activeTool === 'watermark-and-number') {
+      const samplePageNum = options.enablePageNumbers
+        ? options.pageNumberTemplate
+            .replace('{n}', options.pageNumberFormat === 'arabic-indic' ? '١' : '1')
+            .replace('{total}', options.pageNumberFormat === 'arabic-indic' ? '٥' : '5')
+        : '';
       return (
         <div className="tool-panel">
+          <LiveLayoutDiagram
+            kind="watermark"
+            watermarkText={options.watermarkText}
+            watermarkPosition={options.watermarkPosition}
+            watermarkOpacity={options.watermarkOpacity}
+            watermarkFontSize={options.watermarkFontSize}
+            pageNumberPreview={samplePageNum}
+          />
           <div className="form-grid">
             <label className="field"><span>{isAr ? 'نص العلامة المائية' : 'Watermark Text'}</span><input type="text" className="text-input" value={options.watermarkText} onChange={(e) => { onChange('watermarkText', e.target.value); }} /></label>
             <label className="field"><span>{isAr ? 'الموضع' : 'Position'}</span><select className="select-input" value={options.watermarkPosition} onChange={(e) => { onChange('watermarkPosition', e.target.value as WatermarkPosition); }}><option value="diagonal">{isAr ? 'مائل قطرياً (45°)' : 'Diagonal (45°)'}</option><option value="center">{isAr ? 'منتصف الصفحة' : 'Center'}</option><option value="top-start">{isAr ? 'أعلى البداية' : 'Top Start'}</option><option value="bottom-end">{isAr ? 'أسفل النهاية' : 'Bottom End'}</option></select></label>
             <label className="field"><span>{isAr ? 'الشفافية' : 'Opacity'} ({Math.round(options.watermarkOpacity * 100)}%)</span><input type="range" min={0.05} max={0.8} step={0.05} value={options.watermarkOpacity} onChange={(e) => { onChange('watermarkOpacity', Number(e.target.value)); }} /></label>
             <label className="field"><span>{isAr ? 'حجم الخط' : 'Font Size'} ({options.watermarkFontSize} pt)</span><input type="range" min={14} max={72} step={2} value={options.watermarkFontSize} onChange={(e) => { onChange('watermarkFontSize', Number(e.target.value)); }} /></label>
-            <label className="field"><span>{isAr ? 'خط عربي (.ttf / .otf)' : 'Local Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{options.arabicFontName !== null && <small className="text-safe">✓ {options.arabicFontName}</small>}</label>
+            <label className="field">
+              <span>{isAr ? 'خط عربي مخصص (اختياري — يتوفر خط عربي مدمج)' : 'Custom Arabic Font (Optional — built-in font active)'}</span>
+              <input type="file" accept=".ttf,.otf" onChange={handleFontFile} />
+              {options.arabicFontName !== null && <small className="text-safe">✓ {options.arabicFontName}</small>}
+              <small className="field-hint" style={{ margin: 0 }}>
+                {isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط.' : 'Your PDF’s own fonts are never altered — used only for text you add.'}
+              </small>
+            </label>
           </div>
           <label className="checkbox-label"><input type="checkbox" checked={options.enablePageNumbers} onChange={(e) => { onChange('enablePageNumbers', e.target.checked); }} /><span>{isAr ? 'ترقيم الصفحات' : 'Page Numbers'}</span></label>
           {options.enablePageNumbers && (
@@ -1002,14 +1057,23 @@ export function ToolPanel(props: ToolPanelProps) {
       canRun={props.canRunPrimaryAction === true}
       hasResult={props.hasResult === true}
       plainLanguageMode={props.plainLanguageMode === true}
+      {...(props.defaultDigits !== undefined ? { digitStyle: props.defaultDigits } : {})}
     >
       <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
         <div className="micro-guide-bar" style={{ flex: 1 }}>
-          <button type="button" className="icon-btn" aria-label="Toggle help guide" onClick={() => { setShowGuide((s) => !s); }}>?</button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={isAr ? 'إظهار أو إخفاء الدليل الإرشادي' : 'Toggle help guide'}
+            onClick={() => { setShowGuide((s) => !s); }}
+          >
+            <Icon name="help" size={16} />
+          </button>
           {showGuide && <span className="micro-guide-text">{isAr ? guide.ar : guide.en}</span>}
         </div>
         <button type="button" className="btn btn--sm" onClick={onTogglePin} title={isAr ? 'تثبيت في المفضلة' : 'Pin to Favorites'}>
-          {isPinned ? '★' : '☆'} {isAr ? (isPinned ? 'مثبّت' : 'تثبيت') : isPinned ? 'Pinned' : 'Pin'}
+          <Icon name={isPinned ? 'star-filled' : 'star'} size={14} />{' '}
+          {isAr ? (isPinned ? 'مثبّت' : 'تثبيت') : isPinned ? 'Pinned' : 'Pin'}
         </button>
       </div>
       {props.showDocSelector && props.availableDocs.length > 1 && (

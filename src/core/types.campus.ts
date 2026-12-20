@@ -81,6 +81,8 @@ export interface VisualDiffPageSummary {
   readonly pageNumber: number;
   readonly diffPercent: number;
   readonly status: 'identical' | 'changed' | 'added' | 'removed';
+  readonly largestClusterPixels?: number;
+  readonly changedTextSnippets?: readonly string[];
 }
 
 export interface VisualDiffReport {

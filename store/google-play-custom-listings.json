@@ -1,0 +1,47 @@
+{
+  "version": "5.8.0",
+  "playStoreMaxAllowedListings": 50,
+  "customListings": [
+    {
+      "id": "oman-gcc-arabic-campus",
+      "type": "country-region",
+      "locale": "ar",
+      "targetCountries": ["OM", "AE", "SA", "QA", "BH", "KW"],
+      "title": "محطة PDF — دمج وضغط وتعديل بدون نت",
+      "shortDescription": "أكثر من 130 أداة PDF للطلاب والمعلمين والمعاملات في عُمان والخليج — تعمل 100% على جهازك بدون رفع أي ملف.",
+      "fullDescription": "محطة PDF صُممت للمستخدمين والطلاب والمعلمين في سلطنة عُمان ودول الخليج. ادمج معاملاتك، صغّر حجم الملفات لبوابات الوزارات والجامعات، وقّع النماذج، صحّح الاختبارات وأصلح النصوص العربية — بالكامل داخل جهازك وبسرية تامة دون رفع ملفاتك لأي خادم.",
+      "screenshotSet": [
+        "oman-gcc-01-merge-arabic-packet.png",
+        "oman-gcc-02-student-thesis-wizard.png",
+        "oman-gcc-03-teacher-omr-grading.png",
+        "oman-gcc-04-offline-privacy-zero-uploads.png"
+      ]
+    },
+    {
+      "id": "keyword-merge-pdf-ar",
+      "type": "search-keyword",
+      "locale": "ar",
+      "targetKeywords": ["دمج PDF", "دمج ملفات PDF", "تجميع PDF"],
+      "title": "دمج ملفات PDF بدون نت — محطة PDF",
+      "shortDescription": "ادمج عدة ملفات PDF في ملف واحد خلال ثوانٍ مع ترتيب الصفحات وحفظ الفهارس — 100% محلياً دون رفع ملفاتك.",
+      "screenshotSet": [
+        "kw-merge-01-reorder-pages.png",
+        "kw-merge-02-preserve-bookmarks.png",
+        "kw-merge-03-offline-zero-uploads.png"
+      ]
+    },
+    {
+      "id": "keyword-compress-pdf-ar",
+      "type": "search-keyword",
+      "locale": "ar",
+      "targetKeywords": ["ضغط PDF", "تصغير حجم PDF", "تقليل حجم ملف PDF"],
+      "title": "ضغط وتصغير حجم PDF — محطة PDF",
+      "shortDescription": "صغّر حجم ملف PDF تحت 2 أو 5 ميجابايت لبوابات التقديم والواتساب مع معاينة قبل وبعد — دون رفع ملفك لأي موقع.",
+      "screenshotSet": [
+        "kw-compress-01-target-2mb-5mb.png",
+        "kw-compress-02-before-after-loupe.png",
+        "kw-compress-03-offline-zero-uploads.png"
+      ]
+    }
+  ]
+}

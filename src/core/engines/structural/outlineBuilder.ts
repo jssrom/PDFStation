@@ -104,25 +104,123 @@ export function attachRootOutlines(doc: PDFDocument, entries: readonly OutlineEn
   doc.catalog.set(PDFName.of('Outlines'), outlinesRef);
 }
 
-function resolveOutlineTargetPage(
-  item: PDFDict,
+function buildNamedDestPageMap(
+  doc: PDFDocument,
   pageIndexByRef: ReadonlyMap<string, number>,
-): number {
-  const destObj = item.lookupMaybe(PDFName.of('Dest'), PDFArray);
-  if (destObj !== undefined && destObj.size() > 0) {
-    const firstDest = destObj.get(0);
-    if (firstDest instanceof PDFRef) {
-      return pageIndexByRef.get(firstDest.toString()) ?? 0;
+): ReadonlyMap<string, number> {
+  const map = new Map<string, number>();
+
+  const recordDestValue = (name: string, valObj: unknown): void => {
+    const resolved = valObj instanceof PDFRef ? doc.context.lookup(valObj) : valObj;
+    let arr: PDFArray | undefined;
+    if (resolved instanceof PDFArray) {
+      arr = resolved;
+    } else if (resolved instanceof PDFDict) {
+      const dRaw = resolved.get(PDFName.of('D'));
+      const dVal = dRaw !== undefined ? doc.context.lookup(dRaw) : undefined;
+      if (dVal instanceof PDFArray) arr = dVal;
     }
-  } else {
-    const actionDict = item.lookupMaybe(PDFName.of('A'), PDFDict);
-    const dArr = actionDict?.lookupMaybe(PDFName.of('D'), PDFArray);
-    if (dArr !== undefined && dArr.size() > 0) {
-      const ref0 = dArr.get(0);
-      if (ref0 instanceof PDFRef) {
-        return pageIndexByRef.get(ref0.toString()) ?? 0;
+    if (arr !== undefined && arr.size() > 0) {
+      const first = arr.get(0);
+      if (first instanceof PDFRef) {
+        const idx = pageIndexByRef.get(first.toString());
+        if (idx !== undefined) map.set(name, idx);
       }
     }
+  };
+
+  try {
+    const destsRaw = doc.catalog.get(PDFName.of('Dests'));
+    const destsDict = destsRaw !== undefined ? doc.context.lookup(destsRaw) : undefined;
+    if (destsDict instanceof PDFDict) {
+      for (const [k, v] of destsDict.entries()) {
+        recordDestValue(k.decodeText(), v);
+      }
+    }
+  } catch {
+    // Ignore malformed /Dests
+  }
+
+  try {
+    const namesRaw = doc.catalog.get(PDFName.of('Names'));
+    const namesDict = namesRaw !== undefined ? doc.context.lookup(namesRaw) : undefined;
+    const destTreeRaw = namesDict instanceof PDFDict ? namesDict.get(PDFName.of('Dests')) : undefined;
+    const destTree = destTreeRaw !== undefined ? doc.context.lookup(destTreeRaw) : undefined;
+    const walkTree = (node: unknown, depth = 0): void => {
+      if (!(node instanceof PDFDict) || depth > 12 || map.size > 4000) return;
+      const arrRaw = node.get(PDFName.of('Names'));
+      const arr = arrRaw !== undefined ? doc.context.lookup(arrRaw) : undefined;
+      if (arr instanceof PDFArray) {
+        for (let i = 0; i + 1 < arr.size(); i += 2) {
+          const kObj = arr.get(i);
+          const vObj = arr.get(i + 1);
+          const keyStr =
+            kObj instanceof PDFString || kObj instanceof PDFHexString
+              ? kObj.decodeText()
+              : kObj instanceof PDFName
+                ? kObj.decodeText()
+                : '';
+          if (keyStr.length > 0) recordDestValue(keyStr, vObj);
+        }
+      }
+      const kidsRaw = node.get(PDFName.of('Kids'));
+      const kids = kidsRaw !== undefined ? doc.context.lookup(kidsRaw) : undefined;
+      if (kids instanceof PDFArray) {
+        for (let i = 0; i < kids.size(); i += 1) {
+          const kidRef = kids.get(i);
+          walkTree(kidRef !== undefined ? doc.context.lookup(kidRef) : undefined, depth + 1);
+        }
+      }
+    };
+    walkTree(destTree);
+  } catch {
+    // Ignore malformed /Names /Dests
+  }
+
+  return map;
+}
+
+function resolveDestRawToPage(
+  doc: PDFDocument,
+  rawDest: unknown,
+  pageIndexByRef: ReadonlyMap<string, number>,
+  namedDestMap: ReadonlyMap<string, number>,
+): number | null {
+  if (rawDest === undefined) return null;
+  const resolved = rawDest instanceof PDFRef ? doc.context.lookup(rawDest) : rawDest;
+  if (resolved instanceof PDFArray && resolved.size() > 0) {
+    const first = resolved.get(0);
+    if (first instanceof PDFRef) {
+      return pageIndexByRef.get(first.toString()) ?? 0;
+    }
+    if (first instanceof PDFNumber) {
+      return Math.max(0, Math.floor(first.asNumber()));
+    }
+    return 0;
+  }
+  if (resolved instanceof PDFString || resolved instanceof PDFHexString) {
+    return namedDestMap.get(resolved.decodeText()) ?? 0;
+  }
+  if (resolved instanceof PDFName) {
+    return namedDestMap.get(resolved.decodeText()) ?? 0;
+  }
+  return null;
+}
+
+function resolveOutlineTargetPage(
+  doc: PDFDocument,
+  item: PDFDict,
+  pageIndexByRef: ReadonlyMap<string, number>,
+  namedDestMap: ReadonlyMap<string, number>,
+): number {
+  const fromDest = resolveDestRawToPage(doc, item.get(PDFName.of('Dest')), pageIndexByRef, namedDestMap);
+  if (fromDest !== null) return fromDest;
+
+  const actionRaw = item.get(PDFName.of('A'));
+  const actionObj = actionRaw !== undefined ? doc.context.lookup(actionRaw) : undefined;
+  if (actionObj instanceof PDFDict) {
+    const fromActionD = resolveDestRawToPage(doc, actionObj.get(PDFName.of('D')), pageIndexByRef, namedDestMap);
+    if (fromActionD !== null) return fromActionD;
   }
   return 0;
 }
@@ -131,20 +229,22 @@ function extractOutlineSiblingChain(
   doc: PDFDocument,
   firstRef: unknown,
   pageIndexByRef: ReadonlyMap<string, number>,
+  namedDestMap: ReadonlyMap<string, number>,
   visited: Set<string>,
   depth: number,
   maxNodes: { count: number },
 ): readonly OutlineEntrySpec[] {
-  if (depth > 8) return [];
+  if (depth > 10) return [];
   const results: OutlineEntrySpec[] = [];
   let currRef = firstRef;
 
-  while (currRef !== undefined && maxNodes.count < 500) {
+  while (currRef !== undefined && maxNodes.count < 2000) {
     const key = currRef instanceof PDFRef ? currRef.toString() : `inline-${String(maxNodes.count)}`;
     if (visited.has(key)) break;
     visited.add(key);
 
-    const item = currRef instanceof PDFRef ? doc.context.lookupMaybe(currRef, PDFDict) : currRef instanceof PDFDict ? currRef : undefined;
+    const looked = currRef instanceof PDFRef ? doc.context.lookup(currRef) : currRef;
+    const item = looked instanceof PDFDict ? looked : undefined;
     if (item === undefined) break;
 
     maxNodes.count += 1;
@@ -153,11 +253,11 @@ function extractOutlineSiblingChain(
       titleObj instanceof PDFHexString || titleObj instanceof PDFString
         ? titleObj.decodeText().trim()
         : '';
-    const targetPageIndex = resolveOutlineTargetPage(item, pageIndexByRef);
+    const targetPageIndex = resolveOutlineTargetPage(doc, item, pageIndexByRef, namedDestMap);
     const childFirst = item.get(PDFName.of('First'));
     const children =
       childFirst !== undefined
-        ? extractOutlineSiblingChain(doc, childFirst, pageIndexByRef, visited, depth + 1, maxNodes)
+        ? extractOutlineSiblingChain(doc, childFirst, pageIndexByRef, namedDestMap, visited, depth + 1, maxNodes)
         : [];
 
     if (title.length > 0) {
@@ -183,8 +283,9 @@ export function extractRootOutlines(doc: PDFDocument): readonly OutlineEntrySpec
     pageIndexByRef.set(p.ref.toString(), idx);
   });
 
+  const namedDestMap = buildNamedDestPageMap(doc, pageIndexByRef);
   const visited = new Set<string>();
-  return extractOutlineSiblingChain(doc, outlines.get(PDFName.of('First')), pageIndexByRef, visited, 0, { count: 0 });
+  return extractOutlineSiblingChain(doc, outlines.get(PDFName.of('First')), pageIndexByRef, namedDestMap, visited, 0, { count: 0 });
 }
 
 export function remapOutlineTree(
@@ -257,7 +358,7 @@ export function remapOutlinePageRef(
   const pushChain = (firstObj: unknown): void => {
     let curr = firstObj;
     let safety = 0;
-    while (curr !== undefined && safety < 500) {
+    while (curr !== undefined && safety < 2000) {
       safety += 1;
       if (curr instanceof PDFRef) {
         const key = curr.toString();
@@ -278,14 +379,19 @@ export function remapOutlinePageRef(
   while (stack.length > 0) {
     const item = stack.pop();
     if (item === undefined) continue;
-    const destArr = item.lookupMaybe(PDFName.of('Dest'), PDFArray);
-    if (destArr !== undefined && destArr.size() > 0 && destArr.get(0).toString() === oldTag) {
-      destArr.set(0, newPageRef);
+    const destRaw = item.get(PDFName.of('Dest'));
+    const destObj = destRaw !== undefined ? doc.context.lookup(destRaw) : undefined;
+    if (destObj instanceof PDFArray && destObj.size() > 0 && destObj.get(0).toString() === oldTag) {
+      destObj.set(0, newPageRef);
     }
-    const actionDict = item.lookupMaybe(PDFName.of('A'), PDFDict);
-    const dArr = actionDict?.lookupMaybe(PDFName.of('D'), PDFArray);
-    if (dArr !== undefined && dArr.size() > 0 && dArr.get(0).toString() === oldTag) {
-      dArr.set(0, newPageRef);
+    const actionRaw = item.get(PDFName.of('A'));
+    const actionObj = actionRaw !== undefined ? doc.context.lookup(actionRaw) : undefined;
+    if (actionObj instanceof PDFDict) {
+      const dRaw = actionObj.get(PDFName.of('D'));
+      const dObj = dRaw !== undefined ? doc.context.lookup(dRaw) : undefined;
+      if (dObj instanceof PDFArray && dObj.size() > 0 && dObj.get(0).toString() === oldTag) {
+        dObj.set(0, newPageRef);
+      }
     }
     const childFirst = item.get(PDFName.of('First'));
     if (childFirst !== undefined) pushChain(childFirst);

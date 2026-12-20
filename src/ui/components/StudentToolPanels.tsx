@@ -18,6 +18,7 @@ import {
 } from '@core/utils/roadmapStage3Utils';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
+import { Phase5CampusDrawers } from './Phase5CampusDrawers';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage5OptionsState {
@@ -347,6 +348,7 @@ export function StudentToolPanels({
           <input type="checkbox" checked={stage5.lmsRequireA4} onChange={(e) => { onChange('lmsRequireA4', e.target.checked); }} />
           <span>{isAr ? 'التحقق من أن جميع الصفحات بمقاس A4' : 'Require uniform A4 page dimensions'}</span>
         </label>
+        <Phase5CampusDrawers scope="student" />
       </div>
     );
   }

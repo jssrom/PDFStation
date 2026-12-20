@@ -26,11 +26,11 @@
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --border-subtle: #243652;
-  /* R58: Single crisp primary accent (#69DECF with dark #09201E text -> WCAG AAA ~12.4:1) */
-  --accent-primary: #69decf;
-  --accent-strong: #69decf;
-  --accent-on-primary: #09201e;
-  --accent-focus: #69decf;
+  /* Look #1: Unified brand violet accent (reserves green strictly for success states) */
+  --accent-primary: #b69bff;
+  --accent-strong: #a78bfa;
+  --accent-on-primary: #10132b;
+  --accent-focus: #c4b5fd;
 
   /* R59: Consistent outcome colors paired with icons & text */
   --status-safe: #72dfab;
@@ -77,10 +77,10 @@
   --text-primary: #17253c;
   --text-secondary: #3b4c66;
   --border-subtle: #c8d4e3;
-  --accent-primary: #00695f;
-  --accent-strong: #00695f;
+  --accent-primary: #6835df;
+  --accent-strong: #5828c9;
   --accent-on-primary: #ffffff;
-  --accent-focus: #00695f;
+  --accent-focus: #6835df;
 
   --status-safe: #065f46;
   --status-safe-bg: #ecfdf5;

@@ -52,8 +52,10 @@ export function neutralizeCsvFormula(cell: string): string {
   // and prose bullets ("- Breadth-First"), while neutralizing formula-like expressions (+SUM(, -CMD|, +1+1, -2+3)
   if (trimmed.startsWith('+') || trimmed.startsWith('-')) {
     const isPlainNumber = /^[+-]\d+(?:[.,]\d+)?%?$/.test(trimmed);
-    const isPhoneNumber = /^\+\d[\d\s()-]{6,}$/.test(trimmed);
-    const isBulletProse = /^-\s+[A-Za-z\u0600-\u06FF]/.test(trimmed);
+    const isPhoneNumber = /^\+\d{1,3}(?:[\s-]?\d{2,4}){2,4}$/.test(trimmed);
+    // Reject formula/DDE payloads disguised as prose bullets (e.g. "- cmd|' /C calc'!A0" or "- SUM(A1:A9)")
+    const hasFormulaSyntax = /[|=!@()[\]{}]/.test(trimmed);
+    const isBulletProse = !hasFormulaSyntax && /^-\s+[A-Za-z\u0600-\u06FF]/.test(trimmed);
     if (!isPlainNumber && !isPhoneNumber && !isBulletProse) {
       return `'${cell}`;
     }

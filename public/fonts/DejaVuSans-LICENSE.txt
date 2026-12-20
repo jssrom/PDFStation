@@ -1,0 +1,6 @@
+DejaVu Fonts — Bitstream Vera / Arev / Public Domain License Notice
+
+DejaVuSans-ArabicLatin.ttf is a Latin + Arabic + Presentation Forms subset of
+DejaVu Sans (https://dejavu-fonts.github.io/), licensed under the Bitstream Vera
+Fonts Copyright and Arev Fonts Copyright (permissive free redistribution and
+modification permitted, including offline embedding inside PDF Station).

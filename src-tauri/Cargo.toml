@@ -1,6 +1,6 @@
 [package]
 name = "pdftoolbox-desktop-pro"
-version = "5.2.0"
+version = "5.8.3"
 edition = "2021"
 license = "MIT"
 

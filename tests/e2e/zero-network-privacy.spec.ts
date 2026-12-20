@@ -119,7 +119,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     });
 
     const pdfBytes = await buildRealPdfBuffer();
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.locator('input[type="file"]').first().setInputFiles({
       name: 'sensitive-contract.pdf',
       mimeType: 'application/pdf',
       buffer: pdfBytes,

@@ -3,6 +3,7 @@ import { classifyResourceLogEntries } from '@core/utils/uxPolishBatch3Utils';
 import type { DeviceCapabilities } from '@core/types';
 import { useI18n } from '@i18n/I18nProvider';
 import type { OfflineGuardState } from '@pwa/offlineGuard';
+import { Icon } from './Icon';
 
 export interface PrivacyBadgeProps {
   readonly guardState: OfflineGuardState;
@@ -22,7 +23,8 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
     return classifyResourceLogEntries(raw, window.location.origin);
   }, [expanded, showLog]);
   const isAr = locale === 'ar';
-  const hasExternal = guardState.externalRequestCount > 0;
+  const totalExternal = guardState.externalRequestCount + guardState.workerOcrExternalCount;
+  const hasExternal = totalExternal > 0;
 
   return (
     <div className="privacy-widget">
@@ -39,12 +41,17 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
         aria-expanded={expanded}
         onClick={() => { setExpanded((prev) => !prev); }}
       >
-        <span className="status-dot" aria-hidden="true" />
-        <span>
-          {isAr
-            ? `محلي 100% • ${String(guardState.externalRequestCount)} طلبات من الصفحة`
-            : `100% Local • ${String(guardState.externalRequestCount)} external page requests`}
+        <Icon name="shield" size={15} />
+        <span className="privacy-badge-label--full">
+          {guardState.workerOcrExternalCount > 0
+            ? (isAr
+                ? `محلي • حزمة OCR نُزّلت مرة واحدة (${(guardState.workerOcrDownloadedBytes / 1_000_000).toFixed(1)} MB)`
+                : `Local • OCR pack fetched once (${(guardState.workerOcrDownloadedBytes / 1_000_000).toFixed(1)} MB)`)
+            : isAr
+              ? `محلي 100% • ${String(totalExternal)} طلبات خارجية`
+              : `100% Local • ${String(totalExternal)} external requests`}
         </span>
+        <span className="privacy-badge-label--short">{isAr ? 'محلي' : 'Local'}</span>
         {!guardState.isOnline && <span className="badge-pill">{dict.app.offlineActive}</span>}
       </button>
 
@@ -56,13 +63,27 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
           <dl className="privacy-dl">
             <div className="privacy-dl-row">
               <dt>{isAr ? 'طلبات الصفحة الخارجية (مقاسة)' : 'External Page Requests (Main Thread)'}</dt>
-              <dd className={hasExternal ? 'text-warn' : 'text-safe'}>
+              <dd className={guardState.externalRequestCount > 0 ? 'text-warn' : 'text-safe'}>
                 {guardState.externalRequestCount}
+              </dd>
+            </div>
+            <div className="privacy-dl-row">
+              <dt>{isAr ? 'تنزيلات حزمة OCR (العامل الخلفي)' : 'Worker OCR Pack Downloads'}</dt>
+              <dd className={guardState.workerOcrExternalCount > 0 ? 'text-warn' : 'text-safe'}>
+                {guardState.workerOcrExternalCount > 0
+                  ? `${String(guardState.workerOcrExternalCount)} (${(guardState.workerOcrDownloadedBytes / 1_000_000).toFixed(1)} MB)`
+                  : '0'}
               </dd>
             </div>
             <div className="privacy-dl-row">
               <dt>{isAr ? 'أصول نفس النطاق' : 'Same-Origin Assets'}</dt>
               <dd>{guardState.sameOriginRequestCount}</dd>
+            </div>
+            <div className="privacy-dl-row">
+              <dt>{isAr ? 'سياسة CSP للعمال (SW)' : 'Worker Script CSP (SW)'}</dt>
+              <dd className={guardState.isServiceWorkerReady ? 'text-safe' : 'text-warn'}>
+                {guardState.isServiceWorkerReady ? 'Active via SW ✓' : 'Standby'}
+              </dd>
             </div>
             <div className="privacy-dl-row">
               <dt>Main-Page CSP</dt>
@@ -81,8 +102,12 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
               </dd>
             </div>
             <div className="privacy-dl-row">
-              <dt>PWA Offline Cache</dt>
-              <dd>{guardState.isServiceWorkerReady ? 'Ready ✓' : 'Standby'}</dd>
+              <dt>{isAr ? 'جاهزية العمل دون إنترنت' : 'Offline Readiness'}</dt>
+              <dd className={guardState.isServiceWorkerReady ? 'text-safe' : ''}>
+                {guardState.isServiceWorkerReady
+                  ? (isAr ? 'جاهز للعمل بدون إنترنت ✓ (ما عدا حزمة لغة OCR عند أول استخدام)' : 'Ready to work offline ✓ (only OCR language pack downloads once)')
+                  : (isAr ? 'جارٍ التجهيز...' : 'Caching...')}
+              </dd>
             </div>
             <div className="privacy-dl-row">
               <dt>{isAr ? 'العمال (Workers)' : 'Worker Pool'}</dt>

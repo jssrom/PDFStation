@@ -1,21 +1,19 @@
+import {
+  repairAppleLigatureTranspositions,
+  stripControlAndInvisibleChars,
+} from '../engines/arabic/arabicTextCore';
 import type { PdfJsTextItem, PdfJsViewport } from '../rendering/pdfjsLoader';
 import type { RedactionBox } from '../types.campus';
 import { normalizeLocalizedDigits } from './csvUtils';
 import { reverseGraphemeClusters } from './securityUtils';
 
 const TASHKEEL_AND_TATWEEL_RX = /(?:\u0640|[\u064B-\u065F]|\u0670|[\u06D6-\u06ED])/g;
-const INVISIBLE_BIDI_RX = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 const ARABIC_CHAR_RX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 
-/**
- * Normalizes Arabic & mixed text for resilient search matching (F23):
- * - NFKC collapses Arabic Presentation Forms (FB50-FDFF, FE70-FEFF) to canonical base letters
- * - Strips tashkeel diacritics, tatweel (ـ), and invisible BiDi control chars
- * - Unifies Alef (أ إ آ ٱ -> ا), Yeh/Alef Maqsura (ی ى -> ي), Kaf (ک -> ك), and Arabic/Persian digits
- */
 export function normalizeArabicForSearch(raw: string, caseSensitive = false): string {
-  const step = normalizeLocalizedDigits(raw.normalize('NFKC'))
-    .replace(INVISIBLE_BIDI_RX, '')
+  const step = repairAppleLigatureTranspositions(
+    normalizeLocalizedDigits(stripControlAndInvisibleChars(raw).normalize('NFKC')),
+  )
     .replace(TASHKEEL_AND_TATWEEL_RX, '')
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/[یى]/g, 'ي')
@@ -24,9 +22,16 @@ export function normalizeArabicForSearch(raw: string, caseSensitive = false): st
 }
 
 export interface SearchMatchPreview {
-  readonly pageNumber: number; // 1-based
+  readonly pageNumber: number;
   readonly matchedText: string;
+  readonly term?: string;
   readonly box: RedactionBox;
+}
+
+export interface RedactionTermStat {
+  readonly term: string;
+  readonly matchCount: number;
+  readonly pages: readonly number[];
 }
 
 interface PositionedTextItem {
@@ -43,9 +48,14 @@ interface PositionedTextItem {
 interface IndexedLineString {
   readonly text: string;
   readonly charToItemIdx: readonly (number | null)[];
+  readonly compact: boolean;
 }
 
-function buildIndexedLine(ordered: readonly PositionedTextItem[], reverseCharsWithinRtlItems: boolean): IndexedLineString {
+function buildIndexedLine(
+  ordered: readonly PositionedTextItem[],
+  reverseCharsWithinRtlItems: boolean,
+  compactNoSpaces = false,
+): IndexedLineString {
   let text = '';
   const charToItemIdx: (number | null)[] = [];
 
@@ -54,8 +64,7 @@ function buildIndexedLine(ordered: readonly PositionedTextItem[], reverseCharsWi
     if (cur === undefined) continue;
     const prev = i > 0 ? ordered[i - 1] : undefined;
 
-    if (prev !== undefined) {
-      // Determine horizontal visual gap regardless of LTR vs RTL traversal
+    if (!compactNoSpaces && prev !== undefined) {
       const gap = Math.min(Math.abs(cur.vx0 - prev.vx1), Math.abs(prev.vx0 - cur.vx1));
       const refH = Math.max(6, Math.min(prev.fontH, cur.fontH));
       const needsSpace =
@@ -68,17 +77,22 @@ function buildIndexedLine(ordered: readonly PositionedTextItem[], reverseCharsWi
       }
     }
 
+    const baseToken = compactNoSpaces ? cur.norm.replace(/\s+/g, '') : cur.norm;
     const token =
-      reverseCharsWithinRtlItems && ARABIC_CHAR_RX.test(cur.norm)
-        ? reverseGraphemeClusters(cur.norm)
-        : cur.norm;
+      reverseCharsWithinRtlItems && ARABIC_CHAR_RX.test(baseToken)
+        ? reverseGraphemeClusters(baseToken)
+        : baseToken;
     for (let k = 0; k < token.length; k += 1) {
       text += token[k] ?? '';
       charToItemIdx.push(cur.idx);
     }
   }
 
-  return { text, charToItemIdx };
+  const fixedText = repairAppleLigatureTranspositions(text);
+  if (fixedText.length === text.length) {
+    return { text: fixedText, charToItemIdx, compact: compactNoSpaces };
+  }
+  return { text, charToItemIdx, compact: compactNoSpaces };
 }
 
 const NESTED_QUANTIFIER_REDOS_RX = /\([^)]*(?:[+*]|\{\d+,\d*\})[^)]*\)\s*(?:[+*]|\{\d+,\d*\})/;
@@ -97,15 +111,38 @@ export function compileSafeUserRegex(pattern: string, flags: string): RegExp {
   }
 }
 
-function compileNormalizedPatterns(rawTerms: readonly string[], caseSensitive: boolean): readonly RegExp[] {
+interface CompiledSearchTerm {
+  readonly rawTerm: string;
+  readonly isRegex: boolean;
+  readonly spacedRx: RegExp;
+  readonly compactRx: RegExp | null;
+}
+
+function compileNormalizedTermSpecs(
+  rawTerms: readonly string[],
+  caseSensitive: boolean,
+): readonly CompiledSearchTerm[] {
   const flags = caseSensitive ? 'g' : 'gi';
   return rawTerms.map((term) => {
     if (term.startsWith('/') && term.endsWith('/') && term.length > 2) {
-      return compileSafeUserRegex(term.slice(1, -1), flags);
+      return {
+        rawTerm: term,
+        isRegex: true,
+        spacedRx: compileSafeUserRegex(term.slice(1, -1), flags),
+        compactRx: null,
+      };
     }
     const normalizedTerm = normalizeArabicForSearch(term, caseSensitive).replace(/\s+/g, ' ').trim();
     const escaped = normalizedTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
-    return new RegExp(escaped, flags);
+    const compactTerm = normalizedTerm.replace(/\s+/g, '');
+    const compactEscaped = compactTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const allowCompact = compactTerm.length >= 2 && (ARABIC_CHAR_RX.test(compactTerm) || compactTerm.length >= 4);
+    return {
+      rawTerm: term,
+      isRegex: false,
+      spacedRx: new RegExp(escaped, flags),
+      compactRx: allowCompact ? new RegExp(compactEscaped, flags) : null,
+    };
   });
 }
 
@@ -117,10 +154,10 @@ function positionPageItems(
   for (let idx = 0; idx < items.length; idx += 1) {
     const item = items[idx];
     if (item === undefined) continue;
-    const str = item.str ?? '';
+    const str = stripControlAndInvisibleChars(item.str ?? '');
     const tr = item.transform;
     if (str.length === 0 || tr === undefined) continue;
-    const norm = normalizeArabicForSearch(str, false);
+    const norm = normalizeArabicForSearch(str, true);
     if (norm.trim().length === 0 && str.trim().length === 0) continue;
 
     const a = tr[0] ?? 12;
@@ -155,7 +192,7 @@ function positionPageItems(
     positioned.push({
       idx,
       raw: str,
-      norm: normalizeArabicForSearch(str, true),
+      norm,
       vx0: Math.min(vr0, vr2),
       vy0: Math.min(vr1, vr3),
       vx1: Math.max(vr0, vr2),
@@ -193,42 +230,51 @@ function clusterPositionedIntoLines(items: readonly PositionedTextItem[]): reado
   return lines;
 }
 
-/**
- * F23: Builds a normalized visual-line index for a PDF page and returns conservative
- * union redaction boxes + match previews across split runs, Arabic Presentation Forms,
- * diacritics, and reversed visual runs!
- */
 export function findNormalizedRedactionMatches(
   items: readonly PdfJsTextItem[],
   vp: PdfJsViewport,
   pageIndex0: number,
   rawTerms: readonly string[],
   caseSensitive: boolean,
-): { readonly boxes: readonly RedactionBox[]; readonly previews: readonly SearchMatchPreview[] } {
+): {
+  readonly boxes: readonly RedactionBox[];
+  readonly previews: readonly SearchMatchPreview[];
+  readonly termHitsOnPage: Readonly<Record<string, number>>;
+} {
   const positioned = positionPageItems(items, vp);
-  if (positioned.length === 0) return { boxes: [], previews: [] };
+  const termHitsOnPage: Record<string, number> = {};
+  for (const t of rawTerms) termHitsOnPage[t] = 0;
+  if (positioned.length === 0) return { boxes: [], previews: [], termHitsOnPage };
 
   const byIdx = new Map<number, PositionedTextItem>(positioned.map((p) => [p.idx, p]));
   const lines = clusterPositionedIntoLines(positioned);
-  const regexes = compileNormalizedPatterns(rawTerms, caseSensitive);
+  const compiledTerms = compileNormalizedTermSpecs(rawTerms, caseSensitive);
 
   const boxes: RedactionBox[] = [];
   const previews: SearchMatchPreview[] = [];
-  const seenItemSets = new Set<string>();
+  const seenItemSetsByTerm = new Set<string>();
+  const seenBoxKeys = new Set<string>();
 
   for (const line of lines) {
     const ltrOrdered = [...line].sort((a, b) => a.vx0 - b.vx0);
     const rtlOrdered = [...line].sort((a, b) => b.vx1 - a.vx1);
 
     const candidates: readonly IndexedLineString[] = [
-      buildIndexedLine(ltrOrdered, false),
-      buildIndexedLine(rtlOrdered, false),
-      buildIndexedLine(rtlOrdered, true),
+      buildIndexedLine(ltrOrdered, false, false),
+      buildIndexedLine(rtlOrdered, false, false),
+      buildIndexedLine(rtlOrdered, true, false),
+      buildIndexedLine(ltrOrdered, true, false),
+      buildIndexedLine(ltrOrdered, false, true),
+      buildIndexedLine(rtlOrdered, false, true),
+      buildIndexedLine(rtlOrdered, true, true),
+      buildIndexedLine(ltrOrdered, true, true),
     ];
 
     for (const cand of candidates) {
       const searchStr = caseSensitive ? cand.text : cand.text.toLowerCase();
-      for (const rx of regexes) {
+      for (const spec of compiledTerms) {
+        const rx = cand.compact ? spec.compactRx : spec.spacedRx;
+        if (rx === null) continue;
         rx.lastIndex = 0;
         let m = rx.exec(searchStr);
         while (m !== null) {
@@ -247,31 +293,38 @@ export function findNormalizedRedactionMatches(
           }
 
           if (hitIndices.size > 0) {
-            const setKey = Array.from(hitIndices).sort((a, b) => a - b).join(',');
-            if (!seenItemSets.has(setKey)) {
-              seenItemSets.add(setKey);
-              const hitItems = Array.from(hitIndices)
-                .map((id) => byIdx.get(id))
-                .filter((x): x is PositionedTextItem => x !== undefined);
+            const sortedIds = Array.from(hitIndices).sort((a, b) => a - b).join(',');
+            const termSetKey = `${spec.rawTerm}|${sortedIds}`;
+            if (!seenItemSetsByTerm.has(termSetKey)) {
+              seenItemSetsByTerm.add(termSetKey);
+              termHitsOnPage[spec.rawTerm] = (termHitsOnPage[spec.rawTerm] ?? 0) + 1;
 
-              const pad = 4;
-              const vxMin = Math.min(...hitItems.map((h) => h.vx0)) - pad;
-              const vyMin = Math.min(...hitItems.map((h) => h.vy0)) - 1;
-              const vxMax = Math.max(...hitItems.map((h) => h.vx1)) + pad;
-              const vyMax = Math.max(...hitItems.map((h) => h.vy1)) + 1;
+              if (!seenBoxKeys.has(sortedIds)) {
+                seenBoxKeys.add(sortedIds);
+                const hitItems = Array.from(hitIndices)
+                  .map((id) => byIdx.get(id))
+                  .filter((x): x is PositionedTextItem => x !== undefined);
 
-              const xRatio = Math.max(0, Math.min(0.995, vxMin / Math.max(1, vp.width)));
-              const yRatio = Math.max(0, Math.min(0.995, vyMin / Math.max(1, vp.height)));
-              const widthRatio = Math.max(0.01, Math.min(1 - xRatio, (vxMax - vxMin) / Math.max(1, vp.width)));
-              const heightRatio = Math.max(0.01, Math.min(1 - yRatio, (vyMax - vyMin) / Math.max(1, vp.height)));
+                const pad = 4;
+                const vxMin = Math.min(...hitItems.map((h) => h.vx0)) - pad;
+                const vyMin = Math.min(...hitItems.map((h) => h.vy0)) - 1;
+                const vxMax = Math.max(...hitItems.map((h) => h.vx1)) + pad;
+                const vyMax = Math.max(...hitItems.map((h) => h.vy1)) + 1;
 
-              const box: RedactionBox = { pageIndex: pageIndex0, xRatio, yRatio, widthRatio, heightRatio };
-              boxes.push(box);
-              previews.push({
-                pageNumber: pageIndex0 + 1,
-                matchedText: cand.text.slice(startPos, endPos).trim(),
-                box,
-              });
+                const xRatio = Math.max(0, Math.min(0.995, vxMin / Math.max(1, vp.width)));
+                const yRatio = Math.max(0, Math.min(0.995, vyMin / Math.max(1, vp.height)));
+                const widthRatio = Math.max(0.01, Math.min(1 - xRatio, (vxMax - vxMin) / Math.max(1, vp.width)));
+                const heightRatio = Math.max(0.01, Math.min(1 - yRatio, (vyMax - vyMin) / Math.max(1, vp.height)));
+
+                const box: RedactionBox = { pageIndex: pageIndex0, xRatio, yRatio, widthRatio, heightRatio };
+                boxes.push(box);
+                previews.push({
+                  pageNumber: pageIndex0 + 1,
+                  matchedText: cand.text.slice(startPos, endPos).trim(),
+                  term: spec.rawTerm,
+                  box,
+                });
+              }
             }
           }
 
@@ -281,28 +334,32 @@ export function findNormalizedRedactionMatches(
     }
   }
 
-  return { boxes, previews };
+  return { boxes, previews, termHitsOnPage };
 }
 
-/**
- * Post-redaction verification helper using the exact same Arabic-aware normalization (F23).
- */
 export function pageMatchesAnyNormalizedPattern(
   items: readonly PdfJsTextItem[],
   rawTerms: readonly string[],
   caseSensitive: boolean,
 ): boolean {
-  const rawJoined = items.map((it) => it.str ?? '').join(' ');
-  const compactJoined = items.map((it) => it.str ?? '').join('');
+  const rawJoined = items.map((it) => stripControlAndInvisibleChars(it.str ?? '')).join(' ');
+  const compactJoined = items.map((it) => stripControlAndInvisibleChars(it.str ?? '')).join('');
   const normSpaced = normalizeArabicForSearch(rawJoined, caseSensitive);
-  const normCompact = normalizeArabicForSearch(compactJoined, caseSensitive);
+  const normCompact = normalizeArabicForSearch(compactJoined, caseSensitive).replace(/\s+/g, '');
   const normReversed = reverseGraphemeClusters(normSpaced);
-  const regexes = compileNormalizedPatterns(rawTerms, caseSensitive);
+  const normCompactRev = reverseGraphemeClusters(normCompact);
+  const compiledTerms = compileNormalizedTermSpecs(rawTerms, caseSensitive);
 
-  for (const rx of regexes) {
-    for (const hay of [normSpaced, normCompact, normReversed]) {
-      rx.lastIndex = 0;
-      if (rx.test(hay)) return true;
+  for (const spec of compiledTerms) {
+    for (const hay of [normSpaced, normReversed]) {
+      spec.spacedRx.lastIndex = 0;
+      if (spec.spacedRx.test(hay)) return true;
+    }
+    if (spec.compactRx !== null) {
+      for (const hay of [normCompact, normCompactRev]) {
+        spec.compactRx.lastIndex = 0;
+        if (spec.compactRx.test(hay)) return true;
+      }
     }
   }
   return false;

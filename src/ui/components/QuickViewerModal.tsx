@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { openLocalPdfJsDocument, type PdfJsDocument } from '@core/rendering/pdfjsLoader';
-import { loadSavedReadingPage, saveReadingPage } from '@core/utils/readingPositionStore';
+import { computeDocumentPositionHash, loadSavedReadingPage, saveReadingPage } from '@core/utils/readingPositionStore';
 import {
   filterInstalledOfflineVoices,
   loadDocumentViewingDirection,
@@ -42,6 +42,7 @@ export function QuickViewerModal({ fileName, buffer, initialPage, onClose }: Qui
   const [viewingDir, setViewingDir] = useState<DocumentViewingDirection>(() => loadDocumentViewingDirection(fileName, isAr ? 'rtl' : 'ltr'));
   const [dirCueMsg, setDirCueMsg] = useState<string | null>(null);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const docPositionKey = buffer !== null ? computeDocumentPositionHash(buffer) : '';
 
   useEffect(() => {
     if (buffer === null) {
@@ -69,7 +70,7 @@ export function QuickViewerModal({ fileName, buffer, initialPage, onClose }: Qui
           return;
         }
         currentDoc = doc;
-        const startPage = initialPage !== undefined && initialPage >= 1 ? initialPage : loadSavedReadingPage(fileName);
+        const startPage = initialPage !== undefined && initialPage >= 1 ? initialPage : loadSavedReadingPage(docPositionKey);
         setPageNum(Math.min(doc.numPages, Math.max(1, startPage)));
         setLoadedDoc(doc);
         setLoading(false);
@@ -90,7 +91,7 @@ export function QuickViewerModal({ fileName, buffer, initialPage, onClose }: Qui
       setSpeaking(false);
       if (currentDoc !== null) void currentDoc.destroy();
     };
-  }, [buffer, fileName, initialPage, isAr]);
+  }, [buffer, docPositionKey, fileName, initialPage, isAr]);
 
   // ArrowLeft / ArrowRight page navigation when not typing in search input
   useEffect(() => {
@@ -225,10 +226,10 @@ export function QuickViewerModal({ fileName, buffer, initialPage, onClose }: Qui
   };
 
   useEffect(() => {
-    if (loadedDoc !== null && pageNum >= 1) {
-      saveReadingPage(fileName, pageNum);
+    if (loadedDoc !== null && pageNum >= 1 && docPositionKey.length > 0) {
+      saveReadingPage(docPositionKey, pageNum);
     }
-  }, [fileName, loadedDoc, pageNum]);
+  }, [docPositionKey, loadedDoc, pageNum]);
 
   if (buffer === null) return null;
   const numPages = loadedDoc?.numPages ?? 0;
