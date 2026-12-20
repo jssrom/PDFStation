@@ -12,7 +12,7 @@ import {
   getToolCatalogCounts,
 } from '@core/utils/catalogAndQualityBadgesUtils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite (Items 57–65, 68–79)', () => {
   it('Suggestions 57–64: aligns v5.2.0 store manifests, Guideline 4.2 Files merge, OCR privacy separation & API 36 TWA', () => {

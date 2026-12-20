@@ -14,7 +14,7 @@ import {
   rankLowestScoringOmrQuestions,
 } from '@core/utils/top10UpgradesUtils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.3.0 Top 10 High-Impact Upgrades Suite', () => {
   it('Top 10 #1, #8, #9: ships collapsible upload strip, multi-file order strip, and folded sub-tool breadcrumbs in App.tsx', () => {

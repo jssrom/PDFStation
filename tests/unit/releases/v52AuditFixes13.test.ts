@@ -17,7 +17,7 @@ import { sanitizeDiagnosticText } from '@core/utils/issueReportUrl';
 import { isUniversityLabModeActive, setUniversityLabModeActive } from '@core/utils/preferencesStore';
 import { auditFiguresAndTablesCrossRefs } from '@core/utils/universityAcademicUtils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.3.0 Deep Audit Remediation Suite (All 13 Findings)', () => {
   it('Fix 01: handles real Chromium/Skia Arabic Presentation Forms (NFKC), visual RTL heading order, U+3000 spaces & reversed Arabic years', () => {

@@ -22,7 +22,7 @@ import { inspectPdfSafetyTrafficLight, searchNormalizedPagesInMemory } from '@co
 import { setBundledArabicFontBytesForTesting } from '@core/utils/localArabicFontLoader';
 import { NESTED_DRAWER_DIRECTORY } from '@core/utils/uxPolishBatch1Utils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 const BUNDLED_FONT_PATH = path.join(REPO_ROOT, 'public/fonts/DejaVuSans-ArabicLatin.ttf');
 
 afterEach(() => {

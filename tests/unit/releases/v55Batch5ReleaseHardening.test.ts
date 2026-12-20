@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { recoverInterruptedOcrCache, validateOcrAssetBytes } from '@core/engines/campus/ocrAssetCache';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.5.0 Batch 5 Testing, Security, CI & Release Polish (#43, #46–#47, #53–#56)', () => {
   it('#43 & #53: ships CI bundle budget script, chunk treemap upload & automated v* tag release workflow', () => {

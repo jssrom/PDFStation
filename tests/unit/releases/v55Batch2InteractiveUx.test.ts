@@ -17,7 +17,7 @@ import {
   WORKSPACE_PROFILES,
 } from '@core/utils/uxPolishBatch2Utils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.5.0 Batch 2 Interactive Visuals, Controls & Mobile Ergonomics (#13–#29)', () => {
   it('#13, #14, #15: live layout diagram, smart output naming chips & contextual next-best-step chains', () => {

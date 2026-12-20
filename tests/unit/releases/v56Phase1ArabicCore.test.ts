@@ -27,7 +27,7 @@ import {
   setSessionArabicVectorFont,
 } from '@core/utils/localArabicFontLoader';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 const BUNDLED_FONT_PATH = path.join(REPO_ROOT, 'public/fonts/DejaVuSans-ArabicLatin.ttf');
 
 function loadBundledFontBuffer(): ArrayBuffer {

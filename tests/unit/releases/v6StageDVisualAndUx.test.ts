@@ -8,7 +8,7 @@ import {
   parseUploadRuleText,
 } from '@core/utils/uxIntelligence';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 function hexToRgb(hex: string): readonly [number, number, number] {
   const c = hex.replace('#', '');

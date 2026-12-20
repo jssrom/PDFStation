@@ -23,7 +23,7 @@ import {
   verifyJobTicketAgainstLoadedDocs,
 } from '@core/utils/workspacePowerUserUtils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('Clip + Draft Stage 6 Roadmap Suite — UI, UX & Ease of Use (#32–#56)', () => {
   it('#32–#36 UI Specialists: filtered selection summary, override sources, paired ratio lock, provenance tags & aspect-ratio reservation', () => {

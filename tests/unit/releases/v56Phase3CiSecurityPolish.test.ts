@@ -12,7 +12,7 @@ import {
   savePersonalProfile,
 } from '@core/utils/personalProfileStore';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 function makeDocxBuffer(entries: Record<string, string>): ArrayBuffer {
   const raw: Record<string, Uint8Array> = {};

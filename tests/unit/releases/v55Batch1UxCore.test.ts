@@ -15,7 +15,7 @@ import {
   shouldShowOriginalSafeNote,
 } from '@core/utils/uxPolishBatch1Utils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.5.0 Batch 1 UX & Navigation Core (#2–#12, #18, #21)', () => {
   it('#2 indexes all 48 nested Stage 3–5 & Phase 5 drawers for Command Palette search with matching data-drawer-id attributes', () => {

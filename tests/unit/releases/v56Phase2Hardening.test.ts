@@ -22,7 +22,7 @@ import {
 } from '@core/utils/readingPositionStore';
 import { OfflineGuard } from '@pwa/offlineGuard';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 const BUNDLED_FONT_PATH = path.join(REPO_ROOT, 'public/fonts/DejaVuSans-ArabicLatin.ttf');
 
 describe('v5.6.0 Phase 2 — Inspector, Visual Diff Clusters, Logical OCR Layer, Security & LRU Reading Positions', () => {

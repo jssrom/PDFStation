@@ -20,7 +20,7 @@ import {
   summarizeUsabilityTrials,
 } from '@core/utils/workspaceUxUtils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.2.0 Stage 5 UI Clarity, UX Flows & Ease-of-Use Suite (Suggestions 32–56)', () => {
   it('Suggestions 32, 34, 35, 36: resolves tool statuses, converts mm<->pt, computes batch summary, and searches Arabic shortcuts', () => {

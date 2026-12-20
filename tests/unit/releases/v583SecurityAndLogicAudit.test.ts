@@ -19,7 +19,7 @@ import { asDocumentId } from '@core/types';
 import { safeUnzlibSync } from '@core/utils/safeInflate';
 import { neutralizeCsvFormula } from '@core/utils/securityUtils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.8.3 Deep Security & Logic Audit Fixes', () => {
   it('Security #1: blocks disguised CSV DDE/formula payloads inside -/+ cells while keeping plain prose & phone numbers', () => {

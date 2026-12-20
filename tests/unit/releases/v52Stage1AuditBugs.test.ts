@@ -27,7 +27,7 @@ import { inspectPdfBuffer } from '@core/inspection/pdfInspector';
 import { INITIAL_CAMPUS, INITIAL_STAGE6 } from '@core/state/workspaceDefaults';
 import { asDocumentId } from '@core/types';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 async function makePdfWithXmpAndAttachment(): Promise<ArrayBuffer> {
   const doc = await PDFDocument.create();

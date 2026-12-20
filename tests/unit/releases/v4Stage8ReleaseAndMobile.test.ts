@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { clampRenderDpiForDevice } from '@core/device/capabilities';
 import { CURRENT_WHATS_NEW_VERSION } from '@core/utils/preferencesStore';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v4.0 Stage 8 Mobile Store, Tauri 2, TWA & Release Alignment Suite', () => {
   it('App Store 7: clamps rasterization DPI safely for older iPhones while preserving 300 DPI on desktop', () => {

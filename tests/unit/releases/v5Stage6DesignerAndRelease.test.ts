@@ -16,7 +16,7 @@ import {
 import { executeBookletMaker } from '@core/engines/everyday/everydayEngine';
 import { asDocumentId } from '@core/types';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 async function makePrepressPdf(pages = 2): Promise<ArrayBuffer> {
   const doc = await PDFDocument.create();

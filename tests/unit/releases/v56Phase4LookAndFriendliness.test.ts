@@ -11,7 +11,7 @@ import {
   getToolIoFlowBadge,
 } from '@core/utils/toolHintsUtils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.6.1 Phase 4 — Look, Organization, UI Clarity & Arabic Friendliness (23 Upgrades)', () => {
   it('Look #1, #4, #5, #6, #7, #10: unified brand violet, separate Print Studio group, clean regrouping, 280px sticky sidebar & compact 600px badge', () => {

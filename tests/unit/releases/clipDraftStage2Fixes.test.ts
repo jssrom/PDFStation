@@ -8,7 +8,7 @@ import { executeThesisFormatCheck } from '@core/engines/student/studentRevisionE
 import { asDocumentId } from '@core/types';
 import { validateLocalizedNumericDraft } from '@ui/components/NumericUnitField';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('Clip + Draft Stage 2 Review Bug & QA Fixes', () => {
   it('Fix 1: splits Arabic OCR lines into logical grapheme tokens while keeping Latin words and dates intact', () => {

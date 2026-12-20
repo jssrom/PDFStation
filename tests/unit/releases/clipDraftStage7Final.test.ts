@@ -17,7 +17,7 @@ import {
   validateAndroidSharedBatchUris,
 } from '@core/utils/deviceAndExportUtils';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('Clip + Draft Stage 7 Final Release — Store Readiness, Visual Polish & Security (#57–#79)', () => {
   it('#57–#60 Apple App Store: ships PrivacyInfo.xcprivacy, iPad multi-window, Files Rotate Action & VoiceOver checklist', () => {

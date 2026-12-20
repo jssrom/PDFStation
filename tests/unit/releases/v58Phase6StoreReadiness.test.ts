@@ -6,7 +6,7 @@ import {
   selectOptimalOcrBackend,
 } from '@core/desktop/nativeOsBridge';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.8.0 Phase 6 — Apple App Store & Google Play Store Readiness', () => {
   it('App Store #1: ships Guideline 2.5.2 self-contained OCR bundler script, integrity.json language hashing & metadata declaration', () => {

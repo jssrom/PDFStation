@@ -24,7 +24,7 @@ import {
 import { executeParallelPageChunks } from '@core/workers/workerPool';
 import { getDomainLocale, verifyDomainLocaleKeyParity } from '@i18n/domains';
 
-const REPO_ROOT = path.resolve(__dirname, '../..');
+const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.5.0 Batch 4 Architecture, Performance, WASM & Engines (#37–#42, #44, #49–#52, #57, #64)', () => {
   it('#37–#41: verifies lazy persona panels, 100% lazy worker imports, i18n domain parity, domain barrels & deferred MuPDF WASM', () => {
