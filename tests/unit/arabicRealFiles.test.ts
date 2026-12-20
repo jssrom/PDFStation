@@ -1,0 +1,256 @@
+/**
+ * Real Arabic PDFs from real producers (see tests/fixtures/arabic/README.md).
+ *
+ * Every other unit test builds its PDFs in code. These files come from LibreOffice, Chrome,
+ * Apple Quartz, Apple pstopdf, WeasyPrint and Apache FOP, which write Arabic text layers in very
+ * different (and often broken) ways. That is where the Arabic bugs live.
+ *
+ * `it.fails(...)` marks a KNOWN GAP: the test describes the behaviour we want and is expected to
+ * fail today. When a fix lands, Vitest reports it as an unexpected pass; then change it to `it`.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { PDFDocument } from 'pdf-lib';
+import { describe, expect, it } from 'vitest';
+import { executeArabicTextFixer } from '@core/engines/campus/arabicTextFixer';
+import { executeExtractTablesCsv } from '@core/engines/campus/extractionEngine';
+import { executeChapterWordCount } from '@core/engines/student/studentExpansionEngine';
+import { extractRootOutlines } from '@core/engines/structural/outlineBuilder';
+import { executeStructuralOperation } from '@core/engines/structural/structuralEngine';
+import { executeRedactBySearch } from '@core/engines/teacher/teacherEngine';
+import { executeSecurityOperation } from '@core/engines/wasm/securityEngine';
+import { inspectPdfBuffer } from '@core/inspection/pdfInspector';
+import { openLocalPdfJsDocument } from '@core/rendering/pdfjsLoader';
+import { asDocumentId, type OutputArtifact } from '@core/types';
+
+const FIXTURES = path.resolve(__dirname, '../fixtures/arabic');
+const ID = asDocumentId('arabic-fixture');
+const noProgress = (): void => undefined;
+const SLOW = { timeout: 60_000 };
+
+function load(name: string): ArrayBuffer {
+  const bytes = fs.readFileSync(path.join(FIXTURES, name));
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+function firstArtifact(out: readonly OutputArtifact[] | { readonly artifacts: readonly OutputArtifact[] }): OutputArtifact {
+  const list: readonly OutputArtifact[] = 'artifacts' in out ? out.artifacts : out;
+  const first = list[0];
+  if (first === undefined) throw new Error('engine returned no output file');
+  return first;
+}
+
+async function pdfText(buffer: ArrayBuffer): Promise<string> {
+  const doc = await openLocalPdfJsDocument(new Uint8Array(buffer));
+  try {
+    let text = '';
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      const content = await page.getTextContent();
+      text += content.items.map((item) => ('str' in item ? item.str : '')).join(' ') + '\n';
+    }
+    return text;
+  } finally {
+    await doc.destroy();
+  }
+}
+
+async function redact(file: string, terms: readonly string[]): Promise<Awaited<ReturnType<typeof executeRedactBySearch>>> {
+  return await executeRedactBySearch(
+    { tool: 'redact-by-search', documentId: ID, patternsText: terms.join('\n'), caseSensitive: false, dpi: 150, outputFileName: 'redacted.pdf' },
+    { [ID]: load(file) },
+    noProgress,
+  );
+}
+
+function matchCount(report: Awaited<ReturnType<typeof redact>>['redactionReport'], term: string): number {
+  return report.termStats.find((s) => s.term === term)?.matchCount ?? -1;
+}
+
+const ALL_FIXTURES: ReadonlyArray<readonly [string, number]> = [
+  ['apache-fop-glyph-layout-actualtext.pdf', 1],
+  ['apache-fop-glyph-layout.pdf', 1],
+  ['apple-pstopdf-cid-truetype.pdf', 1],
+  ['apple-quartz-bidi-sample.pdf', 1],
+  ['chrome-exam-notice-highlighted.pdf', 1],
+  ['chrome-exam-notice-v2.pdf', 1],
+  ['chrome-exam-notice.pdf', 1],
+  ['libreoffice-fully-vowelled.pdf', 1],
+  ['libreoffice-report-3-pages.pdf', 3],
+  ['presentation-forms-visual-and-logical.pdf', 1],
+  ['scanned-report-page-1.pdf', 1],
+  ['weasyprint-habibi-rotated.pdf', 4],
+  ['weasyprint-habibi.pdf', 1],
+];
+
+describe('Real Arabic PDFs: inspection', () => {
+  it('lists every fixture in this test, so none is added without coverage', () => {
+    const onDisk = fs.readdirSync(FIXTURES).filter((n) => n.endsWith('.pdf')).sort();
+    expect(onDisk).toEqual(ALL_FIXTURES.map(([name]) => name));
+  });
+
+  it.each(ALL_FIXTURES)('opens %s with %i page(s) and does not call it corrupted', async (name, pages) => {
+    const report = await inspectPdfBuffer(ID, name, load(name));
+    expect(report.pageCount).toBe(pages);
+    expect(report.isCorrupted).toBe(false);
+  });
+
+  it('recognises the scanned report as having no text layer', async () => {
+    const report = await inspectPdfBuffer(ID, 'scan.pdf', load('scanned-report-page-1.pdf'));
+    expect(report.estimatedHasTextLayer).toBe(false);
+  });
+});
+
+describe('Real Arabic PDFs: merge and password', () => {
+  it('merges LibreOffice and Chrome files, keeping bookmarks and adding the Arabic title', SLOW, async () => {
+    const a = asDocumentId('report');
+    const b = asDocumentId('notice');
+    const out = await executeStructuralOperation(
+      {
+        tool: 'merge',
+        pages: [
+          { documentId: a, sourcePageIndex: 0, rotation: 0 },
+          { documentId: a, sourcePageIndex: 1, rotation: 0 },
+          { documentId: a, sourcePageIndex: 2, rotation: 0 },
+          { documentId: b, sourcePageIndex: 0, rotation: 0 },
+        ],
+        preserveOutline: true,
+        documentTitles: { [a]: 'تقرير الأداء', [b]: 'إشعار الاختبارات' },
+        outputFileName: 'merged.pdf',
+      },
+      { [a]: load('libreoffice-report-3-pages.pdf'), [b]: load('chrome-exam-notice.pdf') },
+      noProgress,
+    );
+    const merged = await PDFDocument.load(firstArtifact(out).buffer);
+    expect(merged.getPageCount()).toBe(4);
+    const titles = JSON.stringify(extractRootOutlines(merged));
+    expect(titles).toContain('الفصل 2: تحليل النتائج'); // LibreOffice's own bookmark survives
+    expect(titles).toContain('إشعار الاختبارات'); // the Arabic title we gave the Chrome file
+  });
+
+  it('encrypts with an Arabic password, opens with it and rejects a wrong one', SLOW, async () => {
+    const encrypted = firstArtifact(
+      await executeSecurityOperation(
+        {
+          tool: 'encrypt',
+          documentId: ID,
+          userPassword: 'كلمة_سر١٢٣',
+          ownerPassword: 'مالك2026',
+          permissions: { allowPrinting: true, allowCopying: false, allowModifying: false, allowAnnotations: false },
+          outputFileName: 'locked.pdf',
+        },
+        { [ID]: load('chrome-exam-notice.pdf') },
+      ),
+    );
+    expect(new TextDecoder('latin1').decode(new Uint8Array(encrypted.buffer))).toContain('/Encrypt');
+
+    const unlocked = firstArtifact(
+      await executeSecurityOperation({ tool: 'unlock', documentId: ID, password: 'كلمة_سر١٢٣', outputFileName: 'open.pdf' }, { [ID]: encrypted.buffer }),
+    );
+    expect((await PDFDocument.load(unlocked.buffer)).getPageCount()).toBe(1);
+
+    await expect(
+      executeSecurityOperation({ tool: 'unlock', documentId: ID, password: 'خطأ', outputFileName: 'open.pdf' }, { [ID]: encrypted.buffer }),
+    ).rejects.toThrow();
+  });
+});
+
+describe('Real Arabic PDFs: redact by search', () => {
+  it('Chrome notice: finds Arabic and Latin terms, removes them and warns about the damaged text layer', SLOW, async () => {
+    const result = await redact('chrome-exam-notice.pdf', ['سري', 'REG-2026/1187']);
+    expect(matchCount(result.redactionReport, 'سري')).toBe(1);
+    expect(matchCount(result.redactionReport, 'REG-2026/1187')).toBe(1);
+    expect(result.redactionReport.damagedTextLayerDetected).toBe(true);
+    expect(await pdfText(firstArtifact(result).buffer)).not.toContain('REG-2026/1187');
+  });
+
+  it('Apple pstopdf: finds a word drawn with a lam-kha ligature', SLOW, async () => {
+    const result = await redact('apple-pstopdf-cid-truetype.pdf', ['الخطوط']);
+    expect(matchCount(result.redactionReport, 'الخطوط')).toBe(4);
+  });
+
+  it('WeasyPrint: finds a word written with diacritics when searched without them', SLOW, async () => {
+    const result = await redact('weasyprint-habibi.pdf', ['حبيبي']);
+    expect(matchCount(result.redactionReport, 'حبيبي')).toBe(2);
+  });
+
+  it('Apple Quartz: finds Arabic words in mixed Arabic, Latin and Arabic-Indic text', SLOW, async () => {
+    const result = await redact('apple-quartz-bidi-sample.pdf', ['العربية', 'يناير']);
+    expect(matchCount(result.redactionReport, 'العربية')).toBe(3);
+    expect(matchCount(result.redactionReport, 'يناير')).toBe(1);
+  });
+
+  it('LibreOffice: says honestly when an Arabic name could not be found', SLOW, async () => {
+    const result = await redact('libreoffice-report-3-pages.pdf', ['البلوشي', '120231234']);
+    expect(matchCount(result.redactionReport, '120231234')).toBe(1);
+    expect(result.redactionReport.status).toBe('partial');
+    expect(result.redactionReport.missedTerms).toContain('البلوشي');
+  });
+
+  it.fails('KNOWN GAP: LibreOffice: finds the Arabic name in the table', SLOW, async () => {
+    const result = await redact('libreoffice-report-3-pages.pdf', ['البلوشي']);
+    expect(matchCount(result.redactionReport, 'البلوشي')).toBeGreaterThanOrEqual(1);
+  });
+
+  it.fails('KNOWN GAP: Chrome notice: finds both occurrences of a word (title and paragraph)', SLOW, async () => {
+    const result = await redact('chrome-exam-notice.pdf', ['الاختبارات']);
+    expect(matchCount(result.redactionReport, 'الاختبارات')).toBe(2);
+  });
+});
+
+describe('Real Arabic PDFs: text extraction tools', () => {
+  async function fixText(file: string): Promise<string> {
+    const out = await executeArabicTextFixer(
+      { tool: 'arabic-text-fixer', documentId: ID, reverseVisualRtlRuns: false, outputFormat: 'txt', outputFileName: 'fixed.txt' },
+      { [ID]: load(file) },
+      noProgress,
+    );
+    return out.extractedText;
+  }
+
+  it('Arabic Text Fixer: repairs the Apple ligature file', SLOW, async () => {
+    expect(await fixText('apple-pstopdf-cid-truetype.pdf')).toContain('انواع الخطوط العربية');
+  });
+
+  it('Arabic Text Fixer: reads presentation forms in both visual and logical order', SLOW, async () => {
+    const text = await fixText('presentation-forms-visual-and-logical.pdf');
+    expect(text).toContain('تستخدم كلمة آلو أو هلو في مختلف اللغات');
+    expect(text).toContain('كرد على الهاتف أو ككلمة ترحيب');
+  });
+
+  it.fails('KNOWN GAP: Arabic Text Fixer: keeps fully vowelled LibreOffice words whole', SLOW, async () => {
+    const text = (await fixText('libreoffice-fully-vowelled.pdf')).replace(/[\u064B-\u065F\u0670]/g, '');
+    expect(text).toContain('الطالب أحمد');
+  });
+
+  it.fails('KNOWN GAP: Arabic Text Fixer: reads the Chrome notice title', SLOW, async () => {
+    expect(await fixText('chrome-exam-notice.pdf')).toContain('جدول الاختبارات النهائية');
+  });
+
+  it('Tables to CSV: keeps Latin cells and writes no control characters', SLOW, async () => {
+    for (const file of ['chrome-exam-notice.pdf', 'libreoffice-report-3-pages.pdf']) {
+      const out = await executeExtractTablesCsv({ tool: 'extract-tables-csv', documentId: ID, outputFileName: 'tables.csv' }, { [ID]: load(file) }, noProgress);
+      const csv = new TextDecoder().decode(firstArtifact(out).buffer);
+      // eslint-disable-next-line no-control-regex -- the point of the test is to find control characters
+      expect(csv).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
+      if (file.startsWith('chrome')) expect(csv).toContain('COMP2101');
+    }
+  });
+
+  it.fails('KNOWN GAP: Tables to CSV: reads the Arabic course names in the Chrome table', SLOW, async () => {
+    const out = await executeExtractTablesCsv({ tool: 'extract-tables-csv', documentId: ID, outputFileName: 'tables.csv' }, { [ID]: load('chrome-exam-notice.pdf') }, noProgress);
+    expect(new TextDecoder().decode(firstArtifact(out).buffer)).toContain('هياكل البيانات');
+  });
+
+  it.fails('KNOWN GAP: Chapter Word Count: counts about 676 real words in 3 chapters', SLOW, async () => {
+    const out = await executeChapterWordCount(
+      { tool: 'chapter-word-count', documentId: ID, wordLimitPerChapter: 3000, excludeCoverPages: 0, excludeLastPages: 0, outputBaseName: 'words' },
+      { [ID]: load('libreoffice-report-3-pages.pdf') },
+      noProgress,
+    );
+    const total = out.chapters.reduce((sum, c) => sum + c.wordCount, 0);
+    expect(total).toBeGreaterThan(676 * 0.8);
+    expect(total).toBeLessThan(676 * 1.2);
+    expect(out.chapters).toHaveLength(3);
+  });
+});
