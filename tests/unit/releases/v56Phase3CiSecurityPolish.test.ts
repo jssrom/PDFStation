@@ -25,7 +25,7 @@ function makeDocxBuffer(entries: Record<string, string>): ArrayBuffer {
 }
 
 describe('v5.6.0 Phase 3 — CI/CD Gate, Desktop Security, Profile Expiry, DOCX Tables & APA 7 Citations', () => {
-  it('Bug #1, Logical #6, Security #4 & #5: unified blocking Pages E2E gate, Node 22, SHA-pinned actions & Vitest 3.2+', () => {
+  it('Bug #1, Logical #6, Security #4 & #5: unified blocking Pages E2E gate, Node 22, SHA-pinned actions & Vitest 4.1.12+', () => {
     const pagesYml = fs.readFileSync(path.join(REPO_ROOT, '.github/workflows/pages.yml'), 'utf8');
     expect(pagesYml).toContain('npm run check:bundle');
     expect(pagesYml).toContain('npm run test:e2e');
@@ -43,8 +43,11 @@ describe('v5.6.0 Phase 3 — CI/CD Gate, Desktop Security, Profile Expiry, DOCX 
       readonly version: string;
       readonly devDependencies: Readonly<Record<string, string>>;
     };
-    expect(pkg.version).toBe('5.8.3');
-    expect(pkg.devDependencies['vitest']).toMatch(/^\^3\.[2-9]/);
+    // Any valid version: a fixed value here would fail on every release bump.
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
+    // Vitest 4.1.12+ drops tinypool and the vulnerable @vitest/mocker versions.
+    const [major = 0, minor = 0, patch = 0] = (pkg.devDependencies['vitest'] ?? '').replace(/^[\^~]/, '').split('.').map(Number);
+    expect(major * 1_000_000 + minor * 1_000 + patch).toBeGreaterThanOrEqual(4_001_012);
   });
 
   it('Security #3 & #6: Rust desktop batch requires native-approved scope; personal profile honors auto-expiry & PRIVACY.md documents retention', () => {

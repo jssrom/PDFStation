@@ -3,7 +3,7 @@
   "version": "5.8.3",
   "private": false,
   "type": "module",
-  "description": "PDF Station (\u0645\u062d\u0637\u0629 PDF) \u2014 All-in-one zero-backend, offline-first PDF workspace powered by WebAssembly and Web Workers.",
+  "description": "PDF Station (محطة PDF) — All-in-one zero-backend, offline-first PDF workspace powered by WebAssembly and Web Workers.",
   "keywords": [
     "pdf",
     "pdf-station",
@@ -64,6 +64,11 @@
     "typescript-eslint": "^8.20.0",
     "vite": "^6.0.11",
     "vite-plugin-pwa": "^0.21.1",
-    "vitest": "^3.2.4"
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^15.0.9"
+    }
   }
 }
