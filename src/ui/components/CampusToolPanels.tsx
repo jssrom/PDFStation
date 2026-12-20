@@ -18,7 +18,7 @@ import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { CameraScannerPanel } from './CameraScannerPanel';
 import { getOcrCacheReadiness, type OcrCacheReadinessStatus } from '@core/engines/campus/ocrAssetCache';
-import { calculatePrintBudgetComparison } from '@core/engines/student/studentStage2Engine';
+import { calculatePrintBudgetComparison } from '@core/engines/student/revisionPlannerEngine';
 import { dryRunPipelineSteps } from '@core/utils/uxIntelligence';
 import { GlossaryTerm } from './GlossaryTerm';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
@@ -28,7 +28,7 @@ import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { computeBeforeYouPrintSummary } from '@core/utils/uxPolishBatch2Utils';
 import { DateQuickPicker } from './DateQuickPicker';
 import { BookmarkVisualEditor } from './BookmarkVisualEditor';
-import { Phase5CampusDrawers } from './Phase5CampusDrawers';
+import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
 import { LiveLayoutDiagram } from './LiveLayoutDiagram';
 import { VisualCropHandles } from './VisualCropHandles';
 import { SignaturePad } from './SignaturePad';
@@ -740,7 +740,7 @@ export function CampusToolPanels({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { executePortalLegalCleanroomExport } = await import('@core/engines/roadmap/cleanroomPresetEngine');
+                    const { executePortalLegalCleanroomExport } = await import('@core/engines/everyday/portalCleanroomExportEngine');
                     const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                     const res = await executePortalLegalCleanroomExport(buf, 'legal-submission');
                     triggerArtifactDownload(res.pdfArtifact);
@@ -762,7 +762,7 @@ export function CampusToolPanels({
           </div>
           {cleanroomMsg !== null && <small className="text-safe">{cleanroomMsg}</small>}
         </div>
-        <Phase5CampusDrawers
+        <EverydayAndClassroomDrawers
           scope="safety-search"
           activeDocKey={activeDocKey}
           loadActivePdfBuffer={loadActivePdfBuffer}

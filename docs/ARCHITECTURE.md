@@ -15,6 +15,11 @@ Core functionality is organized behind stable domain barrels:
 - `src/core/domains/prepress/` — Missing glyph mapping, White overprint, Dielines, Finishing clearance, Barcodes, Tile seams, Jacket spread, Dual-PDF vector logo comparator, PDF/A-2b & PDF/X-4 remediation.
 - `src/core/domains/ocr/` — Strict 3-path pinned Tesseract.js cache, TOFU SHA-256 verification, interrupted-cache recovery, logical-order Arabic OCR token emission.
 
+### Where the code lives
+- `src/core/engines/<area>/` — one folder per area: `structural` (merge, split, pages), `wasm` (compression, encryption), `raster`, `arabic`, `campus` (OCR, extraction, review and redaction, study), `everyday`, `student`, `teacher`, `designer`. File names say what their tools do (`designer/pressReadinessEngine.ts`, `teacher/omrAndModerationEngine.ts`), not which release added them.
+- `src/ui/workspace/buildToolOperation.ts` — turns the active tool's settings into the job the PDF worker runs.
+- `tests/unit/*.test.ts` — tests grouped by feature. `tests/unit/releases/` — release audit suites (`v52Stage1AuditBugs`, `clipDraftStage7Final`, …), each checking many features of one release.
+
 ## 3. Strict Privacy & Security Model
 - **Zero Document Uploads:** `connect-src 'self'` CSP in production blocks unauthorized network egress; `PrivacyBadge` provides a live `PerformanceObserver` network log.
 - **Scoped Optional OCR CSP:** Only three exact version-pinned `cdn.jsdelivr.net` paths are permitted when a user explicitly opts in to a one-time offline OCR language pack download.

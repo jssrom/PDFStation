@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { buildPrivateProblemReportDraft } from '@core/utils/issueReportUrl';
 import { getLocalIsoDate } from '@core/utils/securityUtils';
-import { loadUsabilityTrials, saveUsabilityTrials, summarizeUsabilityTrials, type FirstUseTrialRecord } from '@core/utils/uxStage5Utils';
+import { loadUsabilityTrials, saveUsabilityTrials, summarizeUsabilityTrials, type FirstUseTrialRecord } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
 import { BrandLogo } from './BrandLogo';

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { filterKeyboardShortcuts } from '@core/utils/uxStage5Utils';
+import { filterKeyboardShortcuts } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
 

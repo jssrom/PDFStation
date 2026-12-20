@@ -3,11 +3,11 @@ import { useState, type ChangeEvent } from 'react';
 import type { BookmarkNodeInput, FrontMatterStyle, RedactionBox } from '@core/types.campus';
 import type { BrowserBatchAction, GlossaryTermEntry, OcclusionMaskBox, ThesisFormatRules } from '@core/types.student';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
-import { buildMistakeReviewSchedule, loadMistakeScheduleLocally, saveMistakeScheduleLocally, type MistakeReviewSchedule } from '@core/engines/student/studentStage2Engine';
+import { buildMistakeReviewSchedule, loadMistakeScheduleLocally, saveMistakeScheduleLocally, type MistakeReviewSchedule } from '@core/engines/student/revisionPlannerEngine';
 import { getLocalIsoDate } from '@core/utils/securityUtils';
 import type { FiguresTablesAuditReport } from '@core/utils/universityAcademicUtils';
 import { parseUploadRuleText } from '@core/utils/uxIntelligence';
-import { auditCourseReaderPermissions } from '@core/utils/roadmapStage4Utils';
+import { auditCourseReaderPermissions } from '@core/utils/courseAssessmentUtils';
 import {
   buildSolutionReplaySteps,
   markFirstMissedSolutionStep,
@@ -15,10 +15,10 @@ import {
   moveSolutionDivider,
   type SlideNoteTransferResult,
   type SolutionReplayState,
-} from '@core/utils/roadmapStage3Utils';
+} from '@core/utils/everydayAndClassroomUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
-import { Phase5CampusDrawers } from './Phase5CampusDrawers';
+import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage5OptionsState {
@@ -348,7 +348,7 @@ export function StudentToolPanels({
           <input type="checkbox" checked={stage5.lmsRequireA4} onChange={(e) => { onChange('lmsRequireA4', e.target.checked); }} />
           <span>{isAr ? 'التحقق من أن جميع الصفحات بمقاس A4' : 'Require uniform A4 page dimensions'}</span>
         </label>
-        <Phase5CampusDrawers scope="student" />
+        <EverydayAndClassroomDrawers scope="student" />
       </div>
     );
   }
@@ -528,7 +528,7 @@ export function StudentToolPanels({
                 onClick={() => {
                   void (async () => {
                     try {
-                      const { generateVivaBriefPair } = await import('@core/engines/roadmap/roadmapStage4Engine');
+                      const { generateVivaBriefPair } = await import('@core/engines/student/vivaBriefEngine');
                       const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                       const pair = await generateVivaBriefPair({
                         thesisTitle: vivaThesisTitle || 'Thesis Viva Brief',
@@ -639,7 +639,7 @@ export function StudentToolPanels({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { runFiguresTablesAuditOnPdf } = await import('@core/engines/student/universityStage3Engine');
+                    const { runFiguresTablesAuditOnPdf } = await import('@core/engines/student/universityCourseworkEngine');
                     setFigTabReport(await runFiguresTablesAuditOnPdf(buf));
                   })
                   .finally(() => { setFigTabBusy(false); });
@@ -909,7 +909,7 @@ export function StudentToolPanels({
                     void loadActivePdfBuffer()
                       .then(async (buf) => {
                         if (buf === null) return;
-                        const { executeFormulaIndexPdf } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                        const { executeFormulaIndexPdf } = await import('@core/engines/student/formulaIndexEngine');
                         const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                         const entries = stage5.cheatSheetBoxes.map((box, idx) => {
                           const m = formulaMetaByIdx[idx] ?? { title: `Formula ${String(idx + 1)}`, vars: '', exPage: '' };
@@ -1052,7 +1052,7 @@ export function StudentToolPanels({
                           const docId = asDocumentId(d.id);
                           buffers[docId] = await loadDocBufferById(docId);
                         }
-                        const { executeWeeklyReadingPacket } = await import('@core/engines/student/universityStage3Engine');
+                        const { executeWeeklyReadingPacket } = await import('@core/engines/student/universityCourseworkEngine');
                         const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                         const res = await executeWeeklyReadingPacket(
                           {

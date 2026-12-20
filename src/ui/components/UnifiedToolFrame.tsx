@@ -13,7 +13,7 @@ import {
   formatDisplayDigits,
   getToolCapabilityFacts,
   getToolIoFlowBadge,
-} from '@core/utils/uiFriendlinessPhase4Utils';
+} from '@core/utils/toolHintsUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { Icon } from './Icon';
 

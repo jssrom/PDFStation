@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { normalizeLocalizedDigits } from '@core/utils/csvUtils';
-import { convertMeasurementUnit, type MeasurementUnit } from '@core/utils/uxStage5Utils';
+import { convertMeasurementUnit, type MeasurementUnit } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface NumericUnitFieldProps {

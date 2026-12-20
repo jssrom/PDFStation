@@ -3,13 +3,13 @@ import type { OperationResult, OutputArtifact } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { recordLocalFeedback } from '@core/utils/feedbackStore';
 import { sanitizeFileName } from '@core/utils/securityUtils';
-import { buildQualityIssueMap } from '@core/utils/stage6VisualUtils';
-import { compareReopenedExportCopy, tagNumericProvenance, type ExportVerificationResult } from '@core/utils/roadmapStage6Utils';
+import { buildQualityIssueMap } from '@core/utils/catalogAndQualityBadgesUtils';
+import { compareReopenedExportCopy, tagNumericProvenance, type ExportVerificationResult } from '@core/utils/workspacePowerUserUtils';
 import {
   buildPrintableTaskReceipt,
   buildProofStripPanels,
   classifyExportVariantRole,
-} from '@core/utils/roadmapStage7Utils';
+} from '@core/utils/deviceAndExportUtils';
 import { getPreflightFixBridge } from '@core/utils/top10UpgradesUtils';
 import { buildCompactOutcomePill } from '@core/utils/uxPolishBatch1Utils';
 import {
@@ -24,7 +24,7 @@ import {
   type DirectoryHandleLike,
 } from '@core/utils/uxPolishBatch3Utils';
 import { ReadabilityLoupeModal } from './ReadabilityLoupeModal';
-import { getPostSaveLocationHint } from '@core/utils/uxStage5Utils';
+import { getPostSaveLocationHint } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
 import { SizeLimitBar } from './SizeLimitBar';

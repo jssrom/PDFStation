@@ -10,7 +10,7 @@ export {
   auditBrailleOverlayIntersections,
   compareAlternateLanguageProofs,
   buildPhysicalSignOffRecord,
-} from '../../utils/roadmapStage5Utils';
+} from '../../utils/pressReadinessUtils';
 export {
   inspectPdfMissingGlyphs,
   inspectPdfWhiteOverprint,
@@ -19,7 +19,7 @@ export {
   auditRepeatedArtworkAndContactSheet,
   exportPressCorrectionsPackPdf,
   exportPhysicalSignOffFolderZip,
-} from '../../engines/roadmap/roadmapStage5Engine';
+} from '../../engines/designer/pressReadinessEngine';
 export {
   compareDualPdfVectorLogoGeometry,
   remediatePdfCompliance,
@@ -35,4 +35,4 @@ export {
   auditBrochureFoldLayout,
   computeColourVsGrayscalePrintQuote,
   generateBookSpineCoverTemplatePdf,
-} from '../../engines/phase5/designerPhase5Engine';
+} from '../../engines/designer/designerChecksAndExportsEngine';

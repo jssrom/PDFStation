@@ -34,13 +34,13 @@ for (const [rel, mutator] of jsonUpdates) {
 const regexUpdates = [
   ['src/core/utils/preferencesStore.ts', /export const CURRENT_WHATS_NEW_VERSION = '[^']+';/, `export const CURRENT_WHATS_NEW_VERSION = '${target}';`],
   ['src-tauri/Cargo.toml', /version = "[^"]+"/, `version = "${target}"`],
-  ['tests/unit/v55Batch5ReleaseHardening.test.ts', /pkg\.version\)\.toBe\('[^']+'\)/, `pkg.version).toBe('${target}')`],
-  ['tests/unit/v4Stage8ReleaseAndMobile.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],
-  ['tests/unit/v52Stage6PolishAndRelease.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],
-  ['tests/unit/v52Stage6PolishAndRelease.test.ts', /toBe\(\d{5,}\)/g, `toBe(${String(versionCode)})`],
-  ['tests/unit/v5Stage6DesignerAndRelease.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],
-  ['tests/unit/v6StageDVisualAndUx.test.ts', /CURRENT_WHATS_NEW_VERSION\)\.toBe\('[^']+'\)/, `CURRENT_WHATS_NEW_VERSION).toBe('${target}')`],
-  ['tests/unit/clipDraftStage7Final.test.ts', /intentsJson\.version\)\.toBe\('[^']+'\)/, `intentsJson.version).toBe('${target}')`],
+  ['tests/unit/releases/v55Batch5ReleaseHardening.test.ts', /pkg\.version\)\.toBe\('[^']+'\)/, `pkg.version).toBe('${target}')`],
+  ['tests/unit/releases/v4Stage8ReleaseAndMobile.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],
+  ['tests/unit/releases/v52Stage6PolishAndRelease.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],
+  ['tests/unit/releases/v52Stage6PolishAndRelease.test.ts', /toBe\(\d{5,}\)/g, `toBe(${String(versionCode)})`],
+  ['tests/unit/releases/v5Stage6DesignerAndRelease.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],
+  ['tests/unit/releases/v6StageDVisualAndUx.test.ts', /CURRENT_WHATS_NEW_VERSION\)\.toBe\('[^']+'\)/, `CURRENT_WHATS_NEW_VERSION).toBe('${target}')`],
+  ['tests/unit/releases/clipDraftStage7Final.test.ts', /intentsJson\.version\)\.toBe\('[^']+'\)/, `intentsJson.version).toBe('${target}')`],
 ];
 
 for (const [rel, rx, repl] of regexUpdates) {

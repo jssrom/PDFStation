@@ -180,30 +180,30 @@ async function dispatchOperation(
   }
   // v5 Stage 3 Everyday Users Pro Suite (01-06)
   if (op.tool === 'application-packet') {
-    const { executeApplicationPacket } = await import('../engines/everyday/everydayV5Engine');
+    const { executeApplicationPacket } = await import('../engines/everyday/packetsFormsAndSignaturesEngine');
     const res = await executeApplicationPacket(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'find-duplicate-pages') {
-    const { executeFindDuplicatePages } = await import('../engines/everyday/everydayV5Engine');
+    const { executeFindDuplicatePages } = await import('../engines/everyday/packetsFormsAndSignaturesEngine');
     const res = await executeFindDuplicatePages(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'rescue-phone-photo') {
-    const { executeRescuePhonePhoto } = await import('../engines/everyday/everydayV5Engine');
+    const { executeRescuePhonePhoto } = await import('../engines/everyday/packetsFormsAndSignaturesEngine');
     return { jobId, tool: op.tool, artifacts: await executeRescuePhonePhoto(op, onProgress), durationMs: duration() };
   }
   if (op.tool === 'split-by-bookmarks') {
-    const { executeSplitByBookmarks } = await import('../engines/everyday/everydayV5Engine');
+    const { executeSplitByBookmarks } = await import('../engines/everyday/packetsFormsAndSignaturesEngine');
     const res = await executeSplitByBookmarks(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'fill-acroform') {
-    const { executeFillAcroForm } = await import('../engines/everyday/everydayV5Engine');
+    const { executeFillAcroForm } = await import('../engines/everyday/packetsFormsAndSignaturesEngine');
     return { jobId, tool: op.tool, artifacts: await executeFillAcroForm(op, sourceBuffers, onProgress), durationMs: duration() };
   }
   if (op.tool === 'smart-signature-lines') {
-    const { executeSmartSignatureLines } = await import('../engines/everyday/everydayV5Engine');
+    const { executeSmartSignatureLines } = await import('../engines/everyday/packetsFormsAndSignaturesEngine');
     const res = await executeSmartSignatureLines(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
@@ -474,31 +474,31 @@ async function dispatchOperation(
   }
   // v5 Stage 4 Student Pro Suite (09-14)
   if (op.tool === 'source-linked-citations') {
-    const { executeSourceLinkedCitations } = await import('../engines/student/studentV5Engine');
+    const { executeSourceLinkedCitations } = await import('../engines/student/thesisAndStudyAidsEngine');
     const res = await executeSourceLinkedCitations(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'image-occlusion-cards') {
-    const { executeImageOcclusionCards } = await import('../engines/student/studentV5Engine');
+    const { executeImageOcclusionCards } = await import('../engines/student/thesisAndStudyAidsEngine');
     return { jobId, tool: op.tool, artifacts: await executeImageOcclusionCards(op, sourceBuffers, onProgress), durationMs: duration() };
   }
   if (op.tool === 'thesis-consistency-check') {
-    const { executeThesisConsistencyCheck } = await import('../engines/student/studentV5Engine');
+    const { executeThesisConsistencyCheck } = await import('../engines/student/thesisAndStudyAidsEngine');
     const res = await executeThesisConsistencyCheck(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'arabic-tech-glossary') {
-    const { executeArabicTechGlossary } = await import('../engines/student/studentV5Engine');
+    const { executeArabicTechGlossary } = await import('../engines/student/thesisAndStudyAidsEngine');
     const res = await executeArabicTechGlossary(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'reading-queue-builder') {
-    const { executeReadingQueueBuilder } = await import('../engines/student/studentV5Engine');
+    const { executeReadingQueueBuilder } = await import('../engines/student/thesisAndStudyAidsEngine');
     const res = await executeReadingQueueBuilder(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'submission-receipt') {
-    const { executeSubmissionReceipt } = await import('../engines/student/studentV5Engine');
+    const { executeSubmissionReceipt } = await import('../engines/student/thesisAndStudyAidsEngine');
     const res = await executeSubmissionReceipt(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
@@ -528,27 +528,27 @@ async function dispatchOperation(
   }
   // v5 Stage 5 Teacher Pro Suite (15-20)
   if (op.tool === 'omr-bubble-reader') {
-    const { executeOmrBubbleReader } = await import('../engines/teacher/teacherV5Engine');
+    const { executeOmrBubbleReader } = await import('../engines/teacher/omrAndModerationEngine');
     const res = await executeOmrBubbleReader(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'moderate-rubric-grading') {
-    const { executeModerateRubricGrading } = await import('../engines/teacher/teacherV5Engine');
+    const { executeModerateRubricGrading } = await import('../engines/teacher/omrAndModerationEngine');
     const res = await executeModerateRubricGrading(op, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'private-feedback-return') {
-    const { executePrivateFeedbackReturn } = await import('../engines/teacher/teacherV5Engine');
+    const { executePrivateFeedbackReturn } = await import('../engines/teacher/omrAndModerationEngine');
     const res = await executePrivateFeedbackReturn(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'verify-scanned-split') {
-    const { executeVerifyScannedSplit } = await import('../engines/teacher/teacherV5Engine');
+    const { executeVerifyScannedSplit } = await import('../engines/teacher/omrAndModerationEngine');
     const res = await executeVerifyScannedSplit(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'accessible-exam-variants') {
-    const { executeAccessibleExamVariants } = await import('../engines/teacher/teacherV5Engine');
+    const { executeAccessibleExamVariants } = await import('../engines/teacher/omrAndModerationEngine');
     return { jobId, tool: op.tool, artifacts: await executeAccessibleExamVariants(op, onProgress), durationMs: duration() };
   }
   // Stage 7 Designer Prepress & Pro Print Studio (10 worker ops)
@@ -599,42 +599,42 @@ async function dispatchOperation(
   }
   // v5 Stage 6 Designers Pro Suite (Items 21-31)
   if (op.tool === 'page-box-inspector') {
-    const { executePageBoxInspector } = await import('../engines/designer/designerV5Engine');
+    const { executePageBoxInspector } = await import('../engines/designer/prepressAuditsEngine');
     const res = await executePageBoxInspector(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'bleed-coverage-check') {
-    const { executeBleedCoverageCheck } = await import('../engines/designer/designerV5Engine');
+    const { executeBleedCoverageCheck } = await import('../engines/designer/prepressAuditsEngine');
     const res = await executeBleedCoverageCheck(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'plate-separations') {
-    const { executePlateSeparations } = await import('../engines/designer/designerV5Engine');
+    const { executePlateSeparations } = await import('../engines/designer/prepressAuditsEngine');
     const res = await executePlateSeparations(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'hairline-finder') {
-    const { executeHairlineFinder } = await import('../engines/designer/designerV5Engine');
+    const { executeHairlineFinder } = await import('../engines/designer/prepressAuditsEngine');
     const res = await executeHairlineFinder(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'translated-layout-check') {
-    const { executeTranslatedLayoutCheck } = await import('../engines/designer/designerV5Engine');
+    const { executeTranslatedLayoutCheck } = await import('../engines/designer/prepressAuditsEngine');
     const res = await executeTranslatedLayoutCheck(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'extract-vector-region') {
-    const { executeExtractVectorRegion } = await import('../engines/designer/designerV5Engine');
+    const { executeExtractVectorRegion } = await import('../engines/designer/prepressAuditsEngine');
     const res = await executeExtractVectorRegion(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'typography-audit') {
-    const { executeTypographyAudit } = await import('../engines/designer/designerV5Engine');
+    const { executeTypographyAudit } = await import('../engines/designer/prepressAuditsEngine');
     const res = await executeTypographyAudit(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
   if (op.tool === 'print-handoff-package') {
-    const { executePrintHandoffPackage } = await import('../engines/designer/designerV5Engine');
+    const { executePrintHandoffPackage } = await import('../engines/designer/prepressAuditsEngine');
     const res = await executePrintHandoffPackage(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { normalizeForSearch } from '@core/utils/i18nHelpers';
-import { remapKeyboardLayoutQuery } from '@core/utils/roadmapStage6Utils';
+import { remapKeyboardLayoutQuery } from '@core/utils/workspacePowerUserUtils';
 import { matchEverydayQuestions } from '@core/utils/uxIntelligence';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';

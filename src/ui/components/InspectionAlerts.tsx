@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { DocumentId, PdfInspectionReport } from '@core/types';
-import { adviseLowMemoryBatching } from '@core/utils/uxStage5Utils';
+import { adviseLowMemoryBatching } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface InspectionAlertsProps {

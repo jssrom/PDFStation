@@ -8,9 +8,9 @@ import {
 } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { isUniversityLabModeActive, type PreferredDigitStyle, type SidebarDensity } from '@core/utils/preferencesStore';
-import { formatDisplayDigits, getToolIoFlowBadge } from '@core/utils/uiFriendlinessPhase4Utils';
+import { formatDisplayDigits, getToolIoFlowBadge } from '@core/utils/toolHintsUtils';
 import { Icon } from './Icon';
-import { getToolCatalogCounts } from '@core/utils/stage6VisualUtils';
+import { getToolCatalogCounts } from '@core/utils/catalogAndQualityBadgesUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface ToolSidebarProps {
