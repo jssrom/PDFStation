@@ -863,7 +863,7 @@ export function DesignerToolPanels({
         </div>
         <Phase5DesignerDrawers
           scope="typography"
-          {...(activeDocKey !== undefined ? { activeDocKey } : {})}
+          activeDocKey={activeDocKey}
           {...(loadActivePdfBuffer !== undefined ? { loadActivePdfBuffer } : {})}
         />
       </div>
@@ -1673,7 +1673,7 @@ export function DesignerToolPanels({
         </details>
         <Phase5DesignerDrawers
           scope="proof-social-spine"
-          {...(activeDocKey !== undefined ? { activeDocKey } : {})}
+          activeDocKey={activeDocKey}
           {...(loadActivePdfBuffer !== undefined ? { loadActivePdfBuffer } : {})}
         />
       </div>

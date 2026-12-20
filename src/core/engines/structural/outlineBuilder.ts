@@ -168,7 +168,7 @@ function buildNamedDestPageMap(
       if (kids instanceof PDFArray) {
         for (let i = 0; i < kids.size(); i += 1) {
           const kidRef = kids.get(i);
-          walkTree(kidRef !== undefined ? doc.context.lookup(kidRef) : undefined, depth + 1);
+          walkTree(doc.context.lookup(kidRef), depth + 1);
         }
       }
     };

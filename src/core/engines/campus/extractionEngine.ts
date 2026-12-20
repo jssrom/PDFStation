@@ -94,7 +94,7 @@ function safeResolveDecodePredictor(doc: PDFDocument, dict: PDFDict): number {
   if (resolved instanceof PDFDict) dpDict = resolved;
   else if (resolved instanceof PDFArray && resolved.size() > 0) {
     const first = resolved.get(0);
-    const val = first !== undefined ? doc.context.lookup(first) : undefined;
+    const val = doc.context.lookup(first);
     if (val instanceof PDFDict) dpDict = val;
   }
   const predObj = dpDict?.get(PDFName.of('Predictor'));

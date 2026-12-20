@@ -91,7 +91,7 @@ export async function inspectPdfSafetyTrafficLight(
 
       for (let ai = 0; ai < annots.size(); ai += 1) {
         const aRef = annots.get(ai);
-        const ad = aRef !== undefined ? doc.context.lookup(aRef) : undefined;
+        const ad = doc.context.lookup(aRef);
         if (!(ad instanceof PDFDict)) continue;
 
         const actionRaw = ad.get(PDFName.of('A'));
@@ -99,6 +99,7 @@ export async function inspectPdfSafetyTrafficLight(
         if (!(action instanceof PDFDict)) continue;
         const uriObj = action.get(PDFName.of('URI'));
         if (!(uriObj instanceof PDFString || uriObj instanceof PDFHexString)) continue;
+        // eslint-disable-next-line no-control-regex -- strips control characters hidden in link targets
         const targetUri = uriObj.decodeText().replace(/[\u0000-\u001F\u007F]/g, '').trim();
         if (targetUri.length === 0) continue;
 
@@ -220,6 +221,7 @@ export function searchNormalizedPagesInMemory(
   const normQ = normalizeArabicQueryMultiSearch(query);
   if (normQ.length === 0) return [];
   const compactQ = normQ.replace(/\s+/g, '');
+  const queryWords = normQ.split(' ').filter((w) => w.length > 0);
   const hits: MultiPdfSearchHit[] = [];
 
   for (const doc of docs) {
@@ -241,6 +243,15 @@ export function searchNormalizedPagesInMemory(
         if (compactText.includes(compactQ)) {
           count = 1;
           firstIdx = 0;
+        }
+      }
+
+      // Several words that are not next to each other: match the page when every word is on it.
+      if (count === 0 && queryWords.length > 1) {
+        const positions = queryWords.map((w) => normText.indexOf(w));
+        if (positions.every((pos) => pos !== -1)) {
+          count = 1;
+          firstIdx = Math.min(...positions);
         }
       }
 
@@ -712,7 +723,7 @@ export async function prepareDoubleBlindManuscriptPdf(
     const kept = [];
     for (let i = 0; i < annots.size(); i += 1) {
       const ref = annots.get(i);
-      const ad = ref !== undefined ? doc.context.lookup(ref) : undefined;
+      const ad = doc.context.lookup(ref);
       const st = ad instanceof PDFDict ? ad.get(PDFName.of('Subtype')) : undefined;
       const stName = st instanceof PDFName ? st.decodeText() : '';
       if (commentSubtypes.has(stName)) {

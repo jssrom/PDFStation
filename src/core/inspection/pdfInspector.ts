@@ -254,7 +254,7 @@ export async function inspectPdfBuffer(
         if (kidsArr instanceof PDFArray) {
           for (let ki = 0; ki < kidsArr.size(); ki += 1) {
             const kidRef = kidsArr.get(ki);
-            collectNameTreeNames(kidRef !== undefined ? pdfDoc.context.lookup(kidRef) : undefined, depth + 1);
+            collectNameTreeNames(pdfDoc.context.lookup(kidRef), depth + 1);
           }
         }
       };
@@ -302,7 +302,7 @@ export async function inspectPdfBuffer(
         if (annots instanceof PDFArray) {
           for (let ai = 0; ai < annots.size(); ai += 1) {
             const aRef = annots.get(ai);
-            const aDict = aRef !== undefined ? pdfDoc.context.lookup(aRef) : undefined;
+            const aDict = pdfDoc.context.lookup(aRef);
             if (aDict instanceof PDFDict && aDict.get(PDFName.of('Subtype')) === PDFName.of('FileAttachment')) {
               const tObj = aDict.get(PDFName.of('T'));
               const nm = tObj instanceof PDFString || tObj instanceof PDFHexString ? tObj.decodeText().trim() : `annotation-file-${String(attachmentNames.length + 1)}`;

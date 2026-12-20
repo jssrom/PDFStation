@@ -64,8 +64,10 @@ export function rejoinSplitArabicLetters(line: string): string {
   if (!ARABIC_SCRIPT_RX.test(line)) return line;
   const SENTINEL = '\uE001';
   const marked = line.replace(/ {2,}/g, SENTINEL);
+  // A "single letter" may carry several diacritics (shadda + fatha), and a diacritic next to the
+  // run means it belongs to a longer word, so diacritics count as word characters at both edges.
   const singleRunRx =
-    /(?<![\u0621-\u064A\uFB50-\uFEFF])(?:[\u0621-\u064A\uFB50-\uFEFF][\u064B-\u065F\u0670]?)(?: [\u0621-\u064A\uFB50-\uFEFF][\u064B-\u065F\u0670]?){1,}(?![\u0621-\u064A\uFB50-\uFEFF])/g;
+    /(?<![\u0621-\u064A\uFB50-\uFEFF]|[\u064B-\u065F\u0670])(?:[\u0621-\u064A\uFB50-\uFEFF][\u064B-\u065F\u0670]*)(?: [\u0621-\u064A\uFB50-\uFEFF][\u064B-\u065F\u0670]*){1,}(?![\u0621-\u064A\uFB50-\uFEFF]|[\u064B-\u065F\u0670])/g;
   const joined = marked.replace(singleRunRx, (match) => {
     const parts = match.split(' ');
     if (parts.length === 2 && parts[0] === 'و') return match;

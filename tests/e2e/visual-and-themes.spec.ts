@@ -22,7 +22,8 @@ async function assertDesignTokensLoaded(page: Page, expectedTheme: 'dark' | 'lig
 async function setThemeViaSettingsMenu(page: Page, mode: 'light' | 'dark'): Promise<void> {
   const menuBtn = page.getByRole('button', { name: /Privacy & Session Menu|إعدادات الخصوصية/i });
   await menuBtn.click();
-  await page.getByLabel(/Theme mode|المظهر/i).selectOption(mode);
+  // The header also has a theme toggle button with a similar label, so ask for the select box.
+  await page.getByRole('combobox', { name: /Theme mode|المظهر/i }).selectOption(mode);
   await menuBtn.click();
 }
 

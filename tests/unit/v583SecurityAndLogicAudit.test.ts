@@ -91,8 +91,10 @@ describe('v5.8.3 Deep Security & Logic Audit Fixes', () => {
     });
     expect(blind.removedCommentsCount).toBe(1);
     expect(blind.flaggedIdentityMatches[0]).toContain('Page 215');
-    const cleanDoc = await PDFDocument.load(new Uint8Array(blind.sanitizedPdf.buffer));
+    // updateMetadata: false, because pdf-lib otherwise writes a fresh /Info dict while loading.
+    const cleanDoc = await PDFDocument.load(new Uint8Array(blind.sanitizedPdf.buffer), { updateMetadata: false });
     expect(cleanDoc.context.trailerInfo.Info).toBeUndefined();
+    expect(cleanDoc.getAuthor()).toBeUndefined();
   });
 
   it('Bug #6: .docx parser actually extracts word/header1.xml and word/footer1.xml (escaped regex fix)', () => {

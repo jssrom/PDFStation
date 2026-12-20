@@ -13,12 +13,13 @@ export function safeUnzlibSync(
 ): Uint8Array {
   const chunks: Uint8Array[] = [];
   let total = 0;
-  let overflowed = false;
+  // Held in an object so TypeScript does not narrow it to `false`: the callback sets it.
+  const state = { overflowed: false };
 
   const inflator = new Unzlib((chunk) => {
     total += chunk.byteLength;
     if (total > maxOutputBytes) {
-      overflowed = true;
+      state.overflowed = true;
       return;
     }
     const copy = new Uint8Array(chunk.byteLength);
@@ -27,7 +28,7 @@ export function safeUnzlibSync(
   });
 
   inflator.push(compressed, true);
-  if (overflowed) {
+  if (state.overflowed) {
     throw new Error(`Decompressed PDF stream exceeded safety ceiling (${String(maxOutputBytes)} bytes).`);
   }
 

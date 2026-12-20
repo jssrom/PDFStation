@@ -63,7 +63,7 @@ function resolvePredictorFromDecodeParms(doc: PDFDocument, dict: PDFDict): numbe
   if (resolved instanceof PDFDict) dpDict = resolved;
   else if (resolved instanceof PDFArray && resolved.size() === 1) {
     const d0 = resolved.get(0);
-    const d0Val = d0 !== undefined ? doc.context.lookup(d0) : undefined;
+    const d0Val = doc.context.lookup(d0);
     if (d0Val instanceof PDFDict) dpDict = d0Val;
   }
   if (dpDict === null) return null;

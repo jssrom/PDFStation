@@ -56,6 +56,7 @@ function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
     case 'text/csv': return '.csv';
     case 'image/svg+xml': return '.svg';
     case 'text/css': return '.css';
+    case 'text/calendar': return '.ics';
     case 'application/json': return '.json';
   }
 }
@@ -370,7 +371,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             <div className="storage-explain-box" style={{ marginBlockStart: '0.5rem' }}>
               <strong>📝 {isAr ? 'الفروقات النصية المكتشفة:' : 'Detected Text Changes:'}</strong>
               <ul className="doc-list" style={{ marginBlockStart: '0.3rem' }}>
-                {diff?.pages
+                {diff.pages
                   .filter((p) => (p.changedTextSnippets?.length ?? 0) > 0)
                   .slice(0, 8)
                   .map((p) => (

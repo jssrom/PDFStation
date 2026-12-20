@@ -68,6 +68,13 @@ export function localizeToolboxError(
   if (code === 'JOB_CANCELLED') {
     return isAr ? 'تم إلغاء العملية بناءً على طلبك.' : 'Operation was cancelled.';
   }
+  // A tool's code file could not be loaded (Chrome / Safari / Firefox wording): usually the device
+  // went offline before the app finished saving itself for offline use.
+  if (/dynamically imported module|Importing a module script failed|Failed to load module script|ChunkLoadError/i.test(rawMsg)) {
+    return isAr
+      ? 'لم يكتمل تنزيل هذه الأداة للعمل بدون إنترنت بعد. اتصل بالإنترنت مرة واحدة وانتظر قليلاً، ثم أعد المحاولة.'
+      : 'This tool has not finished downloading for offline use yet. Connect to the internet once, wait a moment, then try again.';
+  }
   if (!isAr && rawMsg.length > 0) {
     return rawMsg;
   }

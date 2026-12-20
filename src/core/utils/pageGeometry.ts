@@ -1,4 +1,4 @@
-import { degrees, type PDFPage, type Rotation } from 'pdf-lib';
+import { PDFName, degrees, type PDFPage, type Rotation } from 'pdf-lib';
 
 export interface VisualPageGeometry {
   readonly boxX: number;
@@ -95,4 +95,14 @@ export function resolveHorizontalVisualX(
   }
   const onLeft = (alignment === 'start' && !isRtl) || (alignment === 'end' && isRtl);
   return onLeft ? margin : Math.max(margin, visualWidth - itemWidth - margin);
+}
+
+/**
+ * pdf-lib refuses to embed a page that has no /Contents (a truly blank page, as made by
+ * addPage() or some scanners). Give such a page an empty content stream first.
+ */
+export function ensurePageContents(page: PDFPage): void {
+  if (page.node.Contents() !== undefined) return;
+  const empty = page.doc.context.register(page.doc.context.stream(''));
+  page.node.set(PDFName.of('Contents'), empty);
 }

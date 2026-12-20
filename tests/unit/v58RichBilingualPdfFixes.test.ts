@@ -1,4 +1,4 @@
-import { zlibSync } from 'fflate';
+import { unzipSync, zlibSync } from 'fflate';
 import { PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFString, PageSizes } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { executeExtractImages } from '@core/engines/campus/extractionEngine';
@@ -65,8 +65,12 @@ describe('v5.8.2 Rich Multimedia 224-Page Bilingual PDF Bug Fixes', () => {
       () => {},
     );
     // Should extract ONLY 1 image (Im1.jpg), NEVER the standalone SMask ghost!
+    // The tool always returns one ZIP, so check the files inside it.
     expect(out).toHaveLength(1);
-    expect(out[0]?.fileName).toContain('.jpg');
+    expect(out[0]?.fileName).toContain('.zip');
+    const entries = Object.keys(unzipSync(new Uint8Array(out[0]?.buffer ?? new ArrayBuffer(0))));
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatch(/\.jpg$/);
   });
 
   it('Fix #3 & #4: executeLowResMap aligns negative-Y flipped WeasyPrint/Chrome CTM boxes accurately & executeTransparencyReport finds Form XObject SMasks', async () => {
@@ -105,14 +109,14 @@ describe('v5.8.2 Rich Multimedia 224-Page Bilingual PDF Bug Fixes', () => {
     copy.set(saved);
 
     const lowRes = await executeLowResMap(
-      { tool: 'low-res-map', documentId: asDocumentId('flip-doc'), minPpi: 150, outputFileName: 'map.pdf' },
+      { tool: 'low-res-map', documentId: asDocumentId('flip-doc'), minPpi: 150, outputBaseName: 'map' },
       { [asDocumentId('flip-doc')]: copy.buffer },
       () => {},
     );
-    expect(lowRes.entries).toHaveLength(1);
+    expect(lowRes.images).toHaveLength(1);
     // Negative Y scale (-100) from y=500 means actual bbox is y=400..500 (yPt=400, NOT 500!)
-    expect(lowRes.entries[0]?.yPt).toBe(400);
-    expect(lowRes.entries[0]?.heightPt).toBe(100);
+    expect(lowRes.images[0]?.yPt).toBe(400);
+    expect(lowRes.images[0]?.heightPt).toBe(100);
 
     const trans = await executeTransparencyReport(
       { tool: 'transparency-report', documentId: asDocumentId('flip-doc'), outputBaseName: 'trans' },

@@ -248,9 +248,10 @@ export function parseBibTexAndRis(rawText: string): readonly ParsedCitationEntry
   return entries;
 }
 
-function formatAuthorName(raw: string, style: 'apa' | 'ieee', language: 'en' | 'ar'): string {
+function formatAuthorName(raw: string, style: 'apa' | 'ieee'): string {
   const clean = raw.trim();
-  if (language === 'ar' || containsArabicScript(clean)) return clean;
+  // Arabic names stay whole; Latin names get initials even inside an Arabic reference list.
+  if (containsArabicScript(clean)) return clean;
 
   let last = '';
   let given = '';
@@ -284,7 +285,7 @@ export function formatCitation(
   language: 'en' | 'ar',
   index1Based: number,
 ): string {
-  const formattedAuthors = entry.authors.map((a) => formatAuthorName(a, style, language));
+  const formattedAuthors = entry.authors.map((a) => formatAuthorName(a, style));
 
   if (style === 'ieee') {
     let authorsText = '';

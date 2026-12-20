@@ -119,7 +119,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     });
 
     const pdfBytes = await buildRealPdfBuffer();
-    await page.locator('input[type="file"]').first().setInputFiles({
+    await page.locator('input[type="file"][accept*="pdf"]').first().setInputFiles({
       name: 'sensitive-contract.pdf',
       mimeType: 'application/pdf',
       buffer: pdfBytes,
@@ -137,11 +137,12 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
   });
 
   test('Critical 5: works offline after initial load and processes a PDF without network', async ({ page, context }) => {
+    test.setTimeout(90_000); // includes waiting for the ~21 MB precache on slower CI runners
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.getByTestId('privacy-badge')).toBeVisible();
 
     const samplePdf = await buildRealPdfBuffer();
-    const fileInput = page.locator('input[type="file"]').first();
+    const fileInput = page.locator('input[type="file"][accept*="pdf"]').first();
     await fileInput.setInputFiles({
       name: 'offline-test.pdf',
       mimeType: 'application/pdf',
@@ -149,6 +150,9 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     });
 
     await expect(page.locator('.doc-item', { hasText: 'offline-test.pdf' }).first()).toBeVisible({ timeout: 15_000 });
+    // "After initial load" means after the service worker has finished precaching and controls the
+    // page. Before that, tool code that has not been fetched yet cannot load offline.
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 45_000 });
     await context.setOffline(true);
     await page.getByRole('button', { name: /بدء المعالجة|Start Processing|دمج\s+\d+|دمج ملفات|Merge\s+\d+|Merge PDFs/i }).click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 20_000 });

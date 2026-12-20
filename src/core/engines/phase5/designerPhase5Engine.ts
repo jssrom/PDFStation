@@ -9,6 +9,7 @@ import {
   rgb,
 } from 'pdf-lib';
 import type { OutputArtifact } from '../../types';
+import { ensurePageContents } from '../../utils/pageGeometry';
 import { getLocalIsoDate, sanitizeFileName } from '../../utils/securityUtils';
 
 const MM_TO_PT = 72 / 25.4;
@@ -154,7 +155,7 @@ export async function inventoryAndMergeSpotColours(
           }
         } else if (csType === PDFName.of('DeviceN')) {
           const namesObj = csObj.get(1);
-          const namesArr = namesObj !== undefined ? doc.context.lookup(namesObj) : undefined;
+          const namesArr = doc.context.lookup(namesObj);
           if (namesArr instanceof PDFArray) {
             for (let i = 0; i < namesArr.size(); i += 1) {
               const nmObj = namesArr.get(i);
@@ -403,6 +404,7 @@ export async function exportClientMockupPreviewPdf(
 
   const firstSrc = srcDoc.getPages()[0];
   if (firstSrc !== undefined) {
+    ensurePageContents(firstSrc);
     const emb = await outDoc.embedPage(firstSrc);
     const maxW = preset === 'phone-screen' ? 210 : preset === 'book-cover' ? 280 : 340;
     const maxH = height - 130;
@@ -468,6 +470,7 @@ export async function exportSocialMediaPresetPdf(
   const outDoc = await PDFDocument.create();
 
   for (const srcPage of srcDoc.getPages()) {
+    ensurePageContents(srcPage);
     const emb = await outDoc.embedPage(srcPage);
     const outPage = outDoc.addPage([pageW, pageH]);
     outPage.drawRectangle({ x: 0, y: 0, width: pageW, height: pageH, color: rgb(1, 1, 1) });
