@@ -41,12 +41,12 @@ import {
   type LabReportObservation,
   type RevisionFeedbackPair,
   type RevisionResolutionStatus,
-} from '@core/utils/roadmapStage4Utils';
+} from '@core/utils/courseAssessmentUtils';
 import {
   analyzeMisleadingDistractors,
   reconcileReturnedScriptsBatch,
   simulateMarkingChange,
-} from '@core/utils/roadmapStage3Utils';
+} from '@core/utils/everydayAndClassroomUtils';
 import { rankLowestScoringOmrQuestions } from '@core/utils/top10UpgradesUtils';
 import { getLocalIsoDate } from '@core/utils/securityUtils';
 import {
@@ -61,7 +61,7 @@ import { useI18n } from '@i18n/I18nProvider';
 import { EditableCsvTable } from './EditableCsvTable';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SecondaryToolsGroup } from './SecondaryToolsGroup';
-import { Phase5CampusDrawers } from './Phase5CampusDrawers';
+import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage6OptionsState {
@@ -889,7 +889,7 @@ export function TeacherToolPanels({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { auditAndAnonymizeForPeerReview } = await import('@core/engines/student/universityStage3Engine');
+                    const { auditAndAnonymizeForPeerReview } = await import('@core/engines/student/universityCourseworkEngine');
                     const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                     const terms = peerReviewAuthorsInput.split('\n').map((s) => s.trim()).filter((s) => s.length > 0);
                     const res = await auditAndAnonymizeForPeerReview(buf, terms, 'peer-review-blind.pdf');
@@ -939,7 +939,7 @@ export function TeacherToolPanels({
           <label className="field"><span>{isAr ? 'عنوان الورقة (اختياري)' : 'Header Title (Optional)'}</span><input type="text" className="text-input" value={stage6.practiceTitle} onChange={(e) => { onChange('practiceTitle', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'خط عربي مخصص .ttf (اختياري — يُرسم العربي تلقائياً بخط الجهاز)' : 'Custom Arabic .ttf Font (Optional — uses device Arabic font automatically)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
         </div>
-        <Phase5CampusDrawers scope="teacher-handwriting" />
+        <EverydayAndClassroomDrawers scope="teacher-handwriting" />
       </div>
     );
   }
@@ -977,7 +977,7 @@ export function TeacherToolPanels({
   if (activeTool === 'omr-bubble-reader') {
     return (
       <div className="tool-panel">
-        <Phase5CampusDrawers
+        <EverydayAndClassroomDrawers
           scope="lecturer-omr"
           activeDocKey={activeDocKey}
           loadActivePdfBuffer={loadActivePdfBuffer}
@@ -1166,7 +1166,7 @@ export function TeacherToolPanels({
                       onClick={() => {
                         void (async () => {
                           try {
-                            const { exportMarkingChangeCorrectionSheetPdf } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                            const { exportMarkingChangeCorrectionSheetPdf } = await import('@core/engines/teacher/markingCorrectionSheetEngine');
                             const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                             const art = await exportMarkingChangeCorrectionSheetPdf(
                               sim,
@@ -1974,7 +1974,7 @@ export function TeacherToolPanels({
               disabled={parentFollowUpStudent.trim().length === 0}
               onClick={() => {
                 void (async () => {
-                  const { executeParentFollowUpSheet } = await import('@core/engines/teacher/teacherStage2Engine');
+                  const { executeParentFollowUpSheet } = await import('@core/engines/teacher/parentFollowUpEngine');
                   const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                   const out = await executeParentFollowUpSheet({
                     schoolName: stage6.reportCardSchool,

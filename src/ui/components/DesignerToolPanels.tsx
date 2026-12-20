@@ -37,7 +37,7 @@ import {
   type ParsedIccProfileHeader,
   type PrintShopSpecProfile,
   type PrintShopSpecReport,
-} from '@core/utils/designerStage4Utils';
+} from '@core/utils/printShopUtils';
 import { getLocalIsoDate } from '@core/utils/securityUtils';
 import {
   auditBarcodeGeometryAtScale,
@@ -59,7 +59,7 @@ import {
   type PressCorrectionPin,
   type TransparencyBackdropKind,
   type WhiteOverprintReport,
-} from '@core/utils/roadmapStage5Utils';
+} from '@core/utils/pressReadinessUtils';
 import { BOOK_PAPER_STOCKS, calculateBookSpineWidthMm, type BookPaperStockId } from '@core/utils/top10UpgradesUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { EditableCsvTable } from './EditableCsvTable';
@@ -67,7 +67,7 @@ import { GlossaryTerm } from './GlossaryTerm';
 import { SecondaryToolsGroup } from './SecondaryToolsGroup';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
-import { Phase5DesignerDrawers } from './Phase5DesignerDrawers';
+import { DesignerCheckDrawers } from './DesignerCheckDrawers';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface DesignerOptionsState {
@@ -542,7 +542,7 @@ export function DesignerToolPanels({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { inspectPdfMissingGlyphs } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                    const { inspectPdfMissingGlyphs } = await import('@core/engines/designer/pressReadinessEngine');
                     setMissingGlyphReport(await inspectPdfMissingGlyphs(buf));
                   })
                   .catch(() => { setMissingGlyphReport(null); });
@@ -611,7 +611,7 @@ export function DesignerToolPanels({
                   void loadActivePdfBuffer()
                     .then(async (buf) => {
                       if (buf === null) return;
-                      const { auditNamedDielineInPdf } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                      const { auditNamedDielineInPdf } = await import('@core/engines/designer/pressReadinessEngine');
                       setDielineReport(await auditNamedDielineInPdf(buf, dielinePathName));
                     })
                     .catch(() => { setDielineReport(null); });
@@ -845,7 +845,7 @@ export function DesignerToolPanels({
                 const f = e.target.files?.[0];
                 if (f !== undefined) {
                   void f.arrayBuffer().then(async (buf) => {
-                    const { auditCandidateFontBufferForArabicSafety } = await import('@core/engines/designer/designerStage4Engine');
+                    const { auditCandidateFontBufferForArabicSafety } = await import('@core/engines/designer/bookProductionEngine');
                     setArabicGlyphReport(await auditCandidateFontBufferForArabicSafety(buf));
                   }).catch(() => { setArabicGlyphReport(null); });
                 }
@@ -861,7 +861,7 @@ export function DesignerToolPanels({
             </p>
           )}
         </div>
-        <Phase5DesignerDrawers
+        <DesignerCheckDrawers
           scope="typography"
           activeDocKey={activeDocKey}
           {...(loadActivePdfBuffer !== undefined ? { loadActivePdfBuffer } : {})}
@@ -889,7 +889,7 @@ export function DesignerToolPanels({
                 if (loadActivePdfBuffer === undefined) return;
                 void loadActivePdfBuffer().then(async (buf) => {
                   if (buf === null) return;
-                  const { trackDuplicatePdfAssets } = await import('@core/engines/designer/designerStage4Engine');
+                  const { trackDuplicatePdfAssets } = await import('@core/engines/designer/bookProductionEngine');
                   const rep = await trackDuplicatePdfAssets(buf);
                   setDupAssetsSummary(rep.markdownReport);
                 });
@@ -912,7 +912,7 @@ export function DesignerToolPanels({
                   if (loadActivePdfBuffer === undefined) return;
                   void loadActivePdfBuffer().then(async (buf) => {
                     if (buf === null) return;
-                    const { inspectPdfProductionLayers } = await import('@core/engines/designer/designerStage4Engine');
+                    const { inspectPdfProductionLayers } = await import('@core/engines/designer/bookProductionEngine');
                     const layers = await inspectPdfProductionLayers(buf);
                     setOcgLayers(layers);
                     setOcgHideNames(layers.filter((l) => l.isProductionHeuristic).map((l) => l.name));
@@ -929,7 +929,7 @@ export function DesignerToolPanels({
                     if (loadActivePdfBuffer === undefined) return;
                     void loadActivePdfBuffer().then(async (buf) => {
                       if (buf === null) return;
-                      const { executeProductionLayerSplit } = await import('@core/engines/designer/designerStage4Engine');
+                      const { executeProductionLayerSplit } = await import('@core/engines/designer/bookProductionEngine');
                       const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                       const res = await executeProductionLayerSplit(buf, ocgHideNames, designer.handoffJobName || 'artwork');
                       triggerArtifactDownload(res.clientArtifact);
@@ -986,7 +986,7 @@ export function DesignerToolPanels({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { auditRepeatedArtworkAndContactSheet } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                    const { auditRepeatedArtworkAndContactSheet } = await import('@core/engines/designer/pressReadinessEngine');
                     const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                     const res = await auditRepeatedArtworkAndContactSheet(buf, 'repeated-artwork-contact-sheet.pdf');
                     triggerArtifactDownload(res.contactSheetArtifact);
@@ -1035,7 +1035,7 @@ export function DesignerToolPanels({
                 onClick={() => {
                   void (async () => {
                     try {
-                      const { exportPhysicalSignOffFolderZip } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                      const { exportPhysicalSignOffFolderZip } = await import('@core/engines/designer/pressReadinessEngine');
                       const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                       const rec = buildPhysicalSignOffRecord({
                         jobCode: designer.handoffJobName || 'JOB-2026',
@@ -1293,7 +1293,7 @@ export function DesignerToolPanels({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { inspectPdfWhiteOverprint } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                    const { inspectPdfWhiteOverprint } = await import('@core/engines/designer/pressReadinessEngine');
                     setWhiteOverprintReport(await inspectPdfWhiteOverprint(buf));
                   })
                   .catch(() => { setWhiteOverprintReport(null); });
@@ -1522,7 +1522,7 @@ export function DesignerToolPanels({
                   if (loadActivePdfBuffer === undefined) return;
                   void loadActivePdfBuffer().then(async (buf) => {
                     if (buf === null) return;
-                    const { computePdfSha256Hex } = await import('@core/engines/designer/designerStage4Engine');
+                    const { computePdfSha256Hex } = await import('@core/engines/designer/bookProductionEngine');
                     const hash = await computePdfSha256Hex(buf);
                     setApprovedProof(buildApprovedProofRecord(proofVersionInput, activeDocKey ?? 'proof.pdf', hash, designer.proofClientName, getLocalIsoDate()));
                     setDeliveryVerifyMsg(null);
@@ -1542,7 +1542,7 @@ export function DesignerToolPanels({
                       const f = e.target.files?.[0];
                       if (f !== undefined) {
                         void f.arrayBuffer().then(async (buf) => {
-                          const { computePdfSha256Hex } = await import('@core/engines/designer/designerStage4Engine');
+                          const { computePdfSha256Hex } = await import('@core/engines/designer/bookProductionEngine');
                           const delHash = await computePdfSha256Hex(buf);
                           const ver = verifyDeliveryAgainstApprovedProof(approvedProof, delHash);
                           setDeliveryVerifyMsg(isAr ? ver.warningAr : ver.warningEn);
@@ -1656,7 +1656,7 @@ export function DesignerToolPanels({
                   void loadActivePdfBuffer()
                     .then(async (buf) => {
                       if (buf === null) return;
-                      const { exportPressCorrectionsPackPdf } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                      const { exportPressCorrectionsPackPdf } = await import('@core/engines/designer/pressReadinessEngine');
                       const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                       const art = await exportPressCorrectionsPackPdf(buf, pressPins, 'press-corrections-pins.pdf');
                       triggerArtifactDownload(art);
@@ -1671,7 +1671,7 @@ export function DesignerToolPanels({
             {pressPinMsg !== null && <p className="field-hint text-safe" style={{ margin: 0 }}>{pressPinMsg}</p>}
           </div>
         </details>
-        <Phase5DesignerDrawers
+        <DesignerCheckDrawers
           scope="proof-social-spine"
           activeDocKey={activeDocKey}
           {...(loadActivePdfBuffer !== undefined ? { loadActivePdfBuffer } : {})}
@@ -1736,7 +1736,7 @@ export function DesignerToolPanels({
               className="btn btn--sm"
               onClick={() => {
                 void (async () => {
-                  const { generateFirstSignatureFoldTestPdf } = await import('@core/engines/designer/designerStage4Engine');
+                  const { generateFirstSignatureFoldTestPdf } = await import('@core/engines/designer/bookProductionEngine');
                   const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                   const out = await generateFirstSignatureFoldTestPdf(bookletPagesPreview, designer.spreadsRtl ? 'rtl' : 'ltr', bookletCreepMm);
                   triggerArtifactDownload(out.artifact);
@@ -1803,7 +1803,7 @@ export function DesignerToolPanels({
                       if (loadActivePdfBuffer === undefined) return;
                       void loadActivePdfBuffer().then(async (buf) => {
                         if (buf === null) return;
-                        const { executeBookGutterCompensation } = await import('@core/engines/designer/designerStage4Engine');
+                        const { executeBookGutterCompensation } = await import('@core/engines/designer/bookProductionEngine');
                         const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                         const res = await executeBookGutterCompensation(buf, spineThicknessMm, designer.spreadsRtl ? 'rtl' : 'ltr', ex, 'gutter-compensated.pdf');
                         triggerArtifactDownload(res.artifact);
@@ -1869,7 +1869,7 @@ export function DesignerToolPanels({
                     onClick={() => {
                       void (async () => {
                         try {
-                          const { exportDimensionedJacketOverlayPdf } = await import('@core/engines/roadmap/roadmapStage5Engine');
+                          const { exportDimensionedJacketOverlayPdf } = await import('@core/engines/designer/pressReadinessEngine');
                           const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                           const art = await exportDimensionedJacketOverlayPdf(plan, 'book-jacket-overlay.pdf');
                           triggerArtifactDownload(art);

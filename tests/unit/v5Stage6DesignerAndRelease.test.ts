@@ -12,7 +12,7 @@ import {
   extractCmykPlateRgba,
   sampleBleedEdgeCoverage,
   scanContentStreamForHairlines,
-} from '@core/engines/designer/designerV5Engine';
+} from '@core/engines/designer/prepressAuditsEngine';
 import { executeBookletMaker } from '@core/engines/everyday/everydayEngine';
 import { asDocumentId } from '@core/types';
 

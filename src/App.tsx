@@ -74,7 +74,7 @@ import {
   type ExperimentBranchSnapshot,
   type PortalRejectionConstraint,
   type SettingsOnlyJobTicket,
-} from '@core/utils/roadmapStage6Utils';
+} from '@core/utils/workspacePowerUserUtils';
 import { getDestructiveCostPreview } from '@core/utils/uxIntelligence';
 import {
   buildConcreteJobSummary,
@@ -110,7 +110,7 @@ import {
   evaluateDeviceMemoryWarning,
   formatDisplayDigits,
   getToolIoFlowBadge,
-} from '@core/utils/uiFriendlinessPhase4Utils';
+} from '@core/utils/toolHintsUtils';
 import { StorageCacheManager } from '@ui/components/StorageCacheManager';
 import { useA11yDisplay } from '@ui/hooks/useA11yDisplay';
 import { useClipboardIngest } from '@ui/hooks/useClipboardIngest';
@@ -122,7 +122,7 @@ import {
   formatDistinctFilenames,
   shouldRecommendOcrBeforeTextTool,
   type FailedJobRecoveryContext,
-} from '@core/utils/uxStage5Utils';
+} from '@core/utils/workspaceUxUtils';
 import { buildPrivateProblemReportUrl } from '@core/utils/issueReportUrl';
 import {
   ACCENT_PRESETS,
@@ -3783,7 +3783,7 @@ export function App() {
                     const docMeta = docs.find((d) => d.id === pageRef.documentId);
                     const fileName = docMeta?.report.fileName ?? 'document.pdf';
                     const buf = await loadDocumentBuffer(pageRef.documentId);
-                    const { exportSinglePageQuickShare } = await import('@core/engines/everyday/everydayStage2Engine');
+                    const { exportSinglePageQuickShare } = await import('@core/engines/everyday/familyPacketsAndQuickShareEngine');
                     const exported = await exportSinglePageQuickShare(buf, pageRef.sourcePageIndex, format, fileName);
                     triggerArtifactDownload(exported.artifact);
                     setUndoToastMsg(isAr ? `✓ جاهز للمشاركة: ${exported.confirmLabelAr}` : `✓ Ready to share: ${exported.confirmLabelEn}`);

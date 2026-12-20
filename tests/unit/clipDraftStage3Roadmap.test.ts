@@ -1,12 +1,8 @@
 import { PDFDocument, PDFName, PageSizes, StandardFonts } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import {
-  executeFormulaIndexPdf,
-  executeSafeFormRenewal,
-  executeWalletCardCopy,
-  exportMarkingChangeCorrectionSheetPdf,
-  scanPdfDraftsForSignedCopy,
-} from '@core/engines/roadmap/roadmapStage3Engine';
+import { executeFormulaIndexPdf } from '@core/engines/student/formulaIndexEngine';
+import { executeSafeFormRenewal, executeWalletCardCopy, scanPdfDraftsForSignedCopy } from '@core/engines/everyday/formRenewalAndCopiesEngine';
+import { exportMarkingChangeCorrectionSheetPdf } from '@core/engines/teacher/markingCorrectionSheetEngine';
 import {
   analyzeAndSortReceiptDates,
   analyzeMisleadingDistractors,
@@ -17,7 +13,7 @@ import {
   moveSolutionDivider,
   reconcileReturnedScriptsBatch,
   simulateMarkingChange,
-} from '@core/utils/roadmapStage3Utils';
+} from '@core/utils/everydayAndClassroomUtils';
 
 async function makeFormPdf(fields: readonly { readonly name: string; readonly value: string }[]): Promise<ArrayBuffer> {
   const doc = await PDFDocument.create();

@@ -25,8 +25,8 @@ describe('v5.5.0 Batch 1 UX & Navigation Core (#2–#12, #18, #21)', () => {
       'src/ui/components/StudentToolPanels.tsx',
       'src/ui/components/TeacherToolPanels.tsx',
       'src/ui/components/DesignerToolPanels.tsx',
-      'src/ui/components/Phase5CampusDrawers.tsx',
-      'src/ui/components/Phase5DesignerDrawers.tsx',
+      'src/ui/components/EverydayAndClassroomDrawers.tsx',
+      'src/ui/components/DesignerCheckDrawers.tsx',
     ]
       .map((rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8'))
       .join('\n');

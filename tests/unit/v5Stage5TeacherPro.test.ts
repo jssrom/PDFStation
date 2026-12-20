@@ -10,7 +10,7 @@ import {
   executeModerateRubricGrading,
   executePrivateFeedbackReturn,
   parseAnswerKeyText,
-} from '@core/engines/teacher/teacherV5Engine';
+} from '@core/engines/teacher/omrAndModerationEngine';
 import { asDocumentId } from '@core/types';
 import type { SavedBankQuestion } from '@core/types.teacher';
 import { executePracticePaper } from '@core/engines/teacher/teacherExpansionEngine';

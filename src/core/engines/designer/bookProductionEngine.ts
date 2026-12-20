@@ -20,7 +20,7 @@ import {
   computeBookBindingGutterShifts,
   computeBookletFoldPlan,
   type ArabicGlyphSafetyReport,
-} from '../../utils/designerStage4Utils';
+} from '../../utils/printShopUtils';
 import { sanitizeFileName } from '../../utils/securityUtils';
 
 const MM_TO_PT = 72 / 25.4;

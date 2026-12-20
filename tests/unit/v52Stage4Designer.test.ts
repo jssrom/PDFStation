@@ -7,7 +7,7 @@ import {
   generateFirstSignatureFoldTestPdf,
   inspectPdfProductionLayers,
   trackDuplicatePdfAssets,
-} from '@core/engines/designer/designerStage4Engine';
+} from '@core/engines/designer/bookProductionEngine';
 import {
   auditArabicFontGlyphSafety,
   buildApprovedProofRecord,
@@ -28,7 +28,7 @@ import {
   parsePrintShopSpecJson,
   setFontLicenseEntry,
   verifyDeliveryAgainstApprovedProof,
-} from '@core/utils/designerStage4Utils';
+} from '@core/utils/printShopUtils';
 
 async function makeFourPagePdf(): Promise<ArrayBuffer> {
   const doc = await PDFDocument.create();

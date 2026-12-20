@@ -18,7 +18,7 @@ import {
   resolveToolCardStatus,
   shouldRecommendOcrBeforeTextTool,
   summarizeUsabilityTrials,
-} from '@core/utils/uxStage5Utils';
+} from '@core/utils/workspaceUxUtils';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 

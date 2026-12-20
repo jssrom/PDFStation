@@ -1,5 +1,5 @@
 import { summarizeFeedbackForTool } from './feedbackStore';
-import { formatApproxSizeBucket } from './uxStage5Utils';
+import { formatApproxSizeBucket } from './workspaceUxUtils';
 
 export interface PrivateProblemReportContext {
   readonly appVersion: string;

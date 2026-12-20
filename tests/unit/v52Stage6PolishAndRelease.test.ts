@@ -3,14 +3,14 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getSourceDocBadge } from '@core/utils/docIdentity';
 import { compileSafeUserRegex } from '@core/utils/arabicSearchIndex';
-import { compareVectorLogoPaths, sanitizeSvgPathData } from '@core/utils/designerStage4Utils';
+import { compareVectorLogoPaths, sanitizeSvgPathData } from '@core/utils/printShopUtils';
 import { CURRENT_WHATS_NEW_VERSION, isUniversityLabModeActive, setUniversityLabModeActive } from '@core/utils/preferencesStore';
 import {
   buildQualityIssueMap,
   classifyPaperSizeBadge,
   describeExactSizeDelta,
   getToolCatalogCounts,
-} from '@core/utils/stage6VisualUtils';
+} from '@core/utils/catalogAndQualityBadgesUtils';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 

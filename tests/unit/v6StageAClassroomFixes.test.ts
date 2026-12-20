@@ -21,7 +21,7 @@ import {
   executeModerateRubricGrading,
   executeOmrBubbleReader,
   executePrivateFeedbackReturn,
-} from '@core/engines/teacher/teacherV5Engine';
+} from '@core/engines/teacher/omrAndModerationEngine';
 import { PdfToolboxDomainError } from '@core/errors';
 import { asDocumentId } from '@core/types';
 import {

@@ -1,6 +1,6 @@
 import { PDFDocument, PDFName, PageSizes } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { executePortalLegalCleanroomExport } from '@core/engines/roadmap/cleanroomPresetEngine';
+import { executePortalLegalCleanroomExport } from '@core/engines/everyday/portalCleanroomExportEngine';
 import { asDocumentId } from '@core/types';
 import {
   classifyResourceLogEntries,

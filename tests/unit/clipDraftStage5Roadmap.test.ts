@@ -9,7 +9,7 @@ import {
   exportPressCorrectionsPackPdf,
   inspectPdfMissingGlyphs,
   inspectPdfWhiteOverprint,
-} from '@core/engines/roadmap/roadmapStage5Engine';
+} from '@core/engines/designer/pressReadinessEngine';
 import {
   auditBarcodeGeometryAtScale,
   auditBrailleOverlayIntersections,
@@ -25,7 +25,7 @@ import {
   planWideDisplayTileSeams,
   reconcileVariableDataMailingList,
   TRANSPARENCY_BACKDROPS,
-} from '@core/utils/roadmapStage5Utils';
+} from '@core/utils/pressReadinessUtils';
 
 describe('Clip + Draft Stage 5 Roadmap Suite — Designers & Prepress (#17–#31)', () => {
   it('#17 Map missing glyphs: distinguishes a bad /ToUnicode text map from a missing printed glyph', async () => {

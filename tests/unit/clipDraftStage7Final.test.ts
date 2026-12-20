@@ -15,7 +15,7 @@ import {
   markThumbnailPageEdited,
   resolveActiveInspectionLayer,
   validateAndroidSharedBatchUris,
-} from '@core/utils/roadmapStage7Utils';
+} from '@core/utils/deviceAndExportUtils';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 

@@ -1,29 +1,21 @@
 import { useState } from 'react';
-import {
-  analyzeArabicPassageReadability,
-  buildExamTimetableIcsArtifact,
-  computeOmrItemAnalysis,
-  exportTickedRubricChecklistReceipt,
-  extractRubricChecklistFromText,
-  parseExamTimetableRows,
-  type ArabicReadabilityReport,
-  type OmrItemAnalysisReport,
-  type PdfSafetyTrafficLightReport,
-  type RubricChecklistItem,
-} from '@core/engines/phase5/everydayCampusPhase5Engine';
+import { analyzeArabicPassageReadability, type ArabicReadabilityReport } from '@core/engines/teacher/arabicLiteracyEngine';
+import { buildExamTimetableIcsArtifact, exportTickedRubricChecklistReceipt, extractRubricChecklistFromText, parseExamTimetableRows, type RubricChecklistItem } from '@core/engines/student/examTimetableAndRubricEngine';
+import { computeOmrItemAnalysis, type OmrItemAnalysisReport } from '@core/engines/teacher/lecturerReviewEngine';
+import { type PdfSafetyTrafficLightReport } from '@core/engines/everyday/pdfSafetyAndSearchEngine';
 import { useI18n } from '@i18n/I18nProvider';
 
-export interface Phase5CampusDrawerProps {
+export interface EverydayAndClassroomDrawersProps {
   readonly scope: 'safety-search' | 'student' | 'teacher-handwriting' | 'lecturer-omr';
   readonly activeDocKey?: string | null;
   readonly loadActivePdfBuffer?: () => Promise<ArrayBuffer | null>;
 }
 
-export function Phase5CampusDrawers({
+export function EverydayAndClassroomDrawers({
   scope,
   activeDocKey = null,
   loadActivePdfBuffer,
-}: Phase5CampusDrawerProps) {
+}: EverydayAndClassroomDrawersProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
 
@@ -66,7 +58,7 @@ export function Phase5CampusDrawers({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { inspectPdfSafetyTrafficLight } = await import('@core/engines/phase5/everydayCampusPhase5Engine');
+                    const { inspectPdfSafetyTrafficLight } = await import('@core/engines/everyday/pdfSafetyAndSearchEngine');
                     setSafetyReport(await inspectPdfSafetyTrafficLight(buf, activeDocKey ?? 'document.pdf'));
                   })
                   .catch(() => { setSafetyReport(null); });
@@ -119,7 +111,7 @@ export function Phase5CampusDrawers({
                     if (list.length === 0 || multiQuery.trim().length === 0) return;
                     void Promise.all(list.map(async (f) => ({ fileName: f.name, buffer: await f.arrayBuffer() })))
                       .then(async (loaded) => {
-                        const { searchAcrossMultiplePdfsArabicAware } = await import('@core/engines/phase5/everydayCampusPhase5Engine');
+                        const { searchAcrossMultiplePdfsArabicAware } = await import('@core/engines/everyday/pdfSafetyAndSearchEngine');
                         setMultiHits(await searchAcrossMultiplePdfsArabicAware(loaded, multiQuery));
                       })
                       .catch(() => { setMultiHits([]); });
@@ -245,7 +237,7 @@ export function Phase5CampusDrawers({
               className="btn btn--sm btn--primary"
               onClick={() => {
                 const tokens = handwritingInput.split(/[،,\n]+/).map((s) => s.trim()).filter((s) => s.length > 0);
-                void import('@core/engines/phase5/everydayCampusPhase5Engine')
+                void import('@core/engines/teacher/arabicLiteracyEngine')
                   .then(({ generateArabicHandwritingSheetPdf }) => generateArabicHandwritingSheetPdf({ wordsOrLetters: tokens, scriptStyle: handwritingStyle }))
                   .then(async (art) => {
                     const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
@@ -302,7 +294,7 @@ export function Phase5CampusDrawers({
                 .then(async (buf) => {
                   if (buf === null) return;
                   const [{ prepareDoubleBlindManuscriptPdf }, { openLocalPdfJsDocument }, { triggerArtifactDownload }] = await Promise.all([
-                    import('@core/engines/phase5/everydayCampusPhase5Engine'),
+                    import('@core/engines/teacher/lecturerReviewEngine'),
                     import('@core/rendering/pdfjsLoader'),
                     import('@ui/utils/safeDownload'),
                   ]);

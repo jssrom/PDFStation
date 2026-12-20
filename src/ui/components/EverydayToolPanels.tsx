@@ -38,7 +38,7 @@ import {
   analyzeAndSortReceiptDates,
   type DraftGroupDiffSummary,
   type FormRenewalComparison,
-} from '@core/utils/roadmapStage3Utils';
+} from '@core/utils/everydayAndClassroomUtils';
 import { computeReceiptExpenseVatSummary, formatMoneyByCurrency, type ReceiptVatMode } from '@core/utils/top10UpgradesUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
@@ -706,7 +706,7 @@ export function EverydayToolPanels({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { executeWalletCardCopy } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                    const { executeWalletCardCopy } = await import('@core/engines/everyday/formRenewalAndCopiesEngine');
                     const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                     const origName = loadedDocsMeta.find((d) => d.id === activeDocKey)?.fileName ?? 'ticket.pdf';
                     const out = await executeWalletCardCopy(buf, {
@@ -1411,7 +1411,7 @@ export function EverydayToolPanels({
                       for (const id of docIds) {
                         buffers[id] = await loadDocBufferById(id);
                       }
-                      const { executeFamilyPacketsBundle } = await import('@core/engines/everyday/everydayStage2Engine');
+                      const { executeFamilyPacketsBundle } = await import('@core/engines/everyday/familyPacketsAndQuickShareEngine');
                       const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                       const res = await executeFamilyPacketsBundle(familyMembers, buffers, 'family-packets.zip', () => {});
                       setFamilyAudit(res.audit);
@@ -1515,7 +1515,7 @@ export function EverydayToolPanels({
                         buffer: await loadDocBufferById(asDocumentId(d.id)),
                       })),
                     );
-                    const { scanPdfDraftsForSignedCopy } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                    const { scanPdfDraftsForSignedCopy } = await import('@core/engines/everyday/formRenewalAndCopiesEngine');
                     setSignedDraftGroups(await scanPdfDraftsForSignedCopy(loaded));
                   } catch {
                     setSignedDraftGroups([]);
@@ -1602,7 +1602,7 @@ export function EverydayToolPanels({
                           setFormRenewalMsg(isAr ? 'ارفع النموذج القديم أولاً في مساحة العمل.' : 'Load the previous filled form in the workspace first.');
                           return;
                         }
-                        const { executeSafeFormRenewal } = await import('@core/engines/roadmap/roadmapStage3Engine');
+                        const { executeSafeFormRenewal } = await import('@core/engines/everyday/formRenewalAndCopiesEngine');
                         const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                         const res = await executeSafeFormRenewal(oldBuf, newBuf, `renewed-${newFile.name}`);
                         setFormRenewalComp(res.comparison);

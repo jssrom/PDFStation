@@ -6,7 +6,7 @@ import {
   loadDocumentViewingDirection,
   saveDocumentViewingDirection,
   type DocumentViewingDirection,
-} from '@core/utils/roadmapStage6Utils';
+} from '@core/utils/workspacePowerUserUtils';
 import { clampCanvasDimensions, containsArabicScript } from '@core/utils/securityUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';

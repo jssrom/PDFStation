@@ -9,7 +9,7 @@ import {
   executeSubmissionReceipt,
   extractBilingualTermsFromText,
   planReadingQueuePacket,
-} from '@core/engines/student/studentV5Engine';
+} from '@core/engines/student/thesisAndStudyAidsEngine';
 import { attachRootOutlines } from '@core/engines/structural/outlineBuilder';
 import { asDocumentId } from '@core/types';
 

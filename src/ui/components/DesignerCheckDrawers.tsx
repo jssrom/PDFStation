@@ -10,20 +10,20 @@ import {
   type ClientMockupPreset,
   type ColourBlindMode,
   type SocialPresetKind,
-} from '@core/engines/phase5/designerPhase5Engine';
+} from '@core/engines/designer/designerChecksAndExportsEngine';
 import { useI18n } from '@i18n/I18nProvider';
 
-export interface Phase5DesignerDrawerProps {
+export interface DesignerCheckDrawersProps {
   readonly scope: 'typography' | 'proof-social-spine';
   readonly activeDocKey?: string | null;
   readonly loadActivePdfBuffer?: () => Promise<ArrayBuffer | null>;
 }
 
-export function Phase5DesignerDrawers({
+export function DesignerCheckDrawers({
   scope,
   activeDocKey = null,
   loadActivePdfBuffer,
-}: Phase5DesignerDrawerProps) {
+}: DesignerCheckDrawersProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
 
@@ -88,7 +88,7 @@ export function Phase5DesignerDrawers({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { inventoryAndMergeSpotColours } = await import('@core/engines/phase5/designerPhase5Engine');
+                    const { inventoryAndMergeSpotColours } = await import('@core/engines/designer/designerChecksAndExportsEngine');
                     const res = await inventoryAndMergeSpotColours(buf, true, activeDocKey ?? 'spots.pdf');
                     if (res.cleanedArtifact !== undefined) {
                       const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
@@ -205,7 +205,7 @@ export function Phase5DesignerDrawers({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { exportClientMockupPreviewPdf } = await import('@core/engines/phase5/designerPhase5Engine');
+                    const { exportClientMockupPreviewPdf } = await import('@core/engines/designer/designerChecksAndExportsEngine');
                     const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                     triggerArtifactDownload(await exportClientMockupPreviewPdf(buf, mockupPreset, activeDocKey ?? 'mockup'));
                     setExportMsg(isAr ? '✓ تم تصدير نموذج العرض للعميل.' : '✓ Exported client approval mockup PDF.');
@@ -237,7 +237,7 @@ export function Phase5DesignerDrawers({
                 void loadActivePdfBuffer()
                   .then(async (buf) => {
                     if (buf === null) return;
-                    const { exportSocialMediaPresetPdf } = await import('@core/engines/phase5/designerPhase5Engine');
+                    const { exportSocialMediaPresetPdf } = await import('@core/engines/designer/designerChecksAndExportsEngine');
                     const { triggerArtifactDownload } = await import('@ui/utils/safeDownload');
                     triggerArtifactDownload(await exportSocialMediaPresetPdf(buf, socialPreset, true, activeDocKey ?? 'social'));
                     setExportMsg(isAr ? '✓ تم تصدير نسخة منصات التواصل مع هوامش الأمان.' : '✓ Exported social media preset with safe margins.');
@@ -292,7 +292,7 @@ export function Phase5DesignerDrawers({
             type="button"
             className="btn btn--sm btn--primary"
             onClick={() => {
-              void import('@core/engines/phase5/designerPhase5Engine')
+              void import('@core/engines/designer/designerChecksAndExportsEngine')
                 .then(({ generateBookSpineCoverTemplatePdf }) =>
                   generateBookSpineCoverTemplatePdf({
                     pageCount: spinePages,

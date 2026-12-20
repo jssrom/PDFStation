@@ -11,15 +11,10 @@ import {
   exportClientMockupPreviewPdf,
   isRgbaFrameChromatic,
   lintArabicTypographyAndDigits,
-} from '@core/engines/phase5/designerPhase5Engine';
-import {
-  buildExamTimetableIcsArtifact,
-  computeOmrItemAnalysis,
-  inspectPdfSafetyTrafficLight,
-  parseExamTimetableRows,
-  prepareDoubleBlindManuscriptPdf,
-  searchNormalizedPagesInMemory,
-} from '@core/engines/phase5/everydayCampusPhase5Engine';
+} from '@core/engines/designer/designerChecksAndExportsEngine';
+import { buildExamTimetableIcsArtifact, parseExamTimetableRows } from '@core/engines/student/examTimetableAndRubricEngine';
+import { computeOmrItemAnalysis, prepareDoubleBlindManuscriptPdf } from '@core/engines/teacher/lecturerReviewEngine';
+import { inspectPdfSafetyTrafficLight, searchNormalizedPagesInMemory } from '@core/engines/everyday/pdfSafetyAndSearchEngine';
 import { asDocumentId } from '@core/types';
 import { safeUnzlibSync } from '@core/utils/safeInflate';
 import { neutralizeCsvFormula } from '@core/utils/securityUtils';

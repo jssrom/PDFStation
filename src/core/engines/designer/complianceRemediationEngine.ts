@@ -1,9 +1,9 @@
 import { PDFArray, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { safeUnzlibSync } from '../../utils/safeInflate';
 import type { OutputArtifact } from '../../types';
-import { compareVectorLogoPaths, type VectorLogoComparisonResult } from '../../utils/designerStage4Utils';
+import { compareVectorLogoPaths, type VectorLogoComparisonResult } from '../../utils/printShopUtils';
 import { getLocalIsoDate, sanitizeFileName } from '../../utils/securityUtils';
-import { parsePdfVectorPathSegments } from '../roadmap/roadmapStage5Engine';
+import { parsePdfVectorPathSegments } from './pressReadinessEngine';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);

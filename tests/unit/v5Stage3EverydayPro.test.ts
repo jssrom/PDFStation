@@ -8,7 +8,7 @@ import {
   executeFindDuplicatePages,
   executeSmartSignatureLines,
   executeSplitByBookmarks,
-} from '@core/engines/everyday/everydayV5Engine';
+} from '@core/engines/everyday/packetsFormsAndSignaturesEngine';
 import { attachRootOutlines, extractRootOutlines } from '@core/engines/structural/outlineBuilder';
 import { computeCurrencyTotals, formatCurrencyTotal } from '@core/engines/student/studentAndBatchEngine';
 import { asDocumentId } from '@core/types';

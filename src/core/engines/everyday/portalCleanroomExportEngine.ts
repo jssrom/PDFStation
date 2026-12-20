@@ -1,7 +1,7 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import type { OutputArtifact } from '../../types';
 import { getLocalIsoDate, sanitizeFileName } from '../../utils/securityUtils';
-import { computePdfSha256Hex } from '../designer/designerStage4Engine';
+import { computePdfSha256Hex } from '../designer/bookProductionEngine';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);

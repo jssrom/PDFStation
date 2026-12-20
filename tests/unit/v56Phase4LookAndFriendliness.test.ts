@@ -9,7 +9,7 @@ import {
   formatDisplayDigits,
   getToolCapabilityFacts,
   getToolIoFlowBadge,
-} from '@core/utils/uiFriendlinessPhase4Utils';
+} from '@core/utils/toolHintsUtils';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 

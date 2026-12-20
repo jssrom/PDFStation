@@ -21,7 +21,7 @@ import {
   tagNumericProvenance,
   togglePerPageCropRestore,
   verifyJobTicketAgainstLoadedDocs,
-} from '@core/utils/roadmapStage6Utils';
+} from '@core/utils/workspacePowerUserUtils';
 
 const REPO_ROOT = path.resolve(__dirname, '../..');
 

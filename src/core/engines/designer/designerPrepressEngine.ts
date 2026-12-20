@@ -17,7 +17,7 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { DesignerToolOperation, SoftProofProfile } from '../../types.designer';
-import { classifyRichBlackStream } from '../../utils/designerStage4Utils';
+import { classifyRichBlackStream } from '../../utils/printShopUtils';
 import {
   getLocalIsoDate,
   sanitizeFileName,

@@ -7,16 +7,16 @@ import {
   auditFamilyPacketsForDuplicates,
   executeFamilyPacketsBundle,
   exportSinglePageQuickShare,
-} from '@core/engines/everyday/everydayStage2Engine';
+} from '@core/engines/everyday/familyPacketsAndQuickShareEngine';
 import {
   buildMistakeReviewSchedule,
   calculatePrintBudgetComparison,
-} from '@core/engines/student/studentStage2Engine';
+} from '@core/engines/student/revisionPlannerEngine';
 import {
   auditExamFormsBalance,
   executeParentFollowUpSheet,
   sanitizeParentSheetAgainstPeerLeak,
-} from '@core/engines/teacher/teacherStage2Engine';
+} from '@core/engines/teacher/parentFollowUpEngine';
 import { PdfToolboxDomainError } from '@core/errors';
 import { asDocumentId } from '@core/types';
 import {

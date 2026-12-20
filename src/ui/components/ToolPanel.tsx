@@ -16,8 +16,8 @@ import type { Stage5OptionsState } from './StudentToolPanels';
 import { formatSelectedIndicesToRange } from '@core/utils/pageSelectionFormatter';
 import type { PreferredDigitStyle } from '@core/utils/preferencesStore';
 import { describePageRangeSentence } from '@core/utils/uxIntelligence';
-import { classifyPaperSizeBadge } from '@core/utils/stage6VisualUtils';
-import { buildArabicRangeThumbnailPreview } from '@core/utils/uxStage5Utils';
+import { classifyPaperSizeBadge } from '@core/utils/catalogAndQualityBadgesUtils';
+import { buildArabicRangeThumbnailPreview } from '@core/utils/workspaceUxUtils';
 import { CompressionProofModal } from './CompressionProofModal';
 import { GlossaryTerm } from './GlossaryTerm';
 import {
@@ -25,7 +25,7 @@ import {
   classifySettingOverrideSource,
   parseSpokenPageRangePhrase,
   resolvePhysicalPageByPrintedLabel,
-} from '@core/utils/roadmapStage6Utils';
+} from '@core/utils/workspacePowerUserUtils';
 import { GuidedHelpClip } from './GuidedHelpClip';
 import { NumericUnitField } from './NumericUnitField';
 import {

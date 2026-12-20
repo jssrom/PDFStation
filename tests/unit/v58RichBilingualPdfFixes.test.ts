@@ -3,7 +3,7 @@ import { PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFString, PageSizes } f
 import { describe, expect, it } from 'vitest';
 import { executeExtractImages } from '@core/engines/campus/extractionEngine';
 import { executeLowResMap, executeTransparencyReport } from '@core/engines/designer/designerPrepressEngine';
-import { executeSplitByBookmarks } from '@core/engines/everyday/everydayV5Engine';
+import { executeSplitByBookmarks } from '@core/engines/everyday/packetsFormsAndSignaturesEngine';
 import { attachRootOutlines } from '@core/engines/structural/outlineBuilder';
 import { unfilterPngPredictorBytes } from '@core/engines/wasm/imageDownsampler';
 import { asDocumentId } from '@core/types';

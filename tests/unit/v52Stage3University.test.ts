@@ -4,7 +4,7 @@ import { evaluateThesisFormatMetrics, executeThesisFormatCheck } from '@core/eng
 import {
   auditAndAnonymizeForPeerReview,
   executeWeeklyReadingPacket,
-} from '@core/engines/student/universityStage3Engine';
+} from '@core/engines/student/universityCourseworkEngine';
 import { extractRootOutlines } from '@core/engines/structural/outlineBuilder';
 import { asDocumentId } from '@core/types';
 import {

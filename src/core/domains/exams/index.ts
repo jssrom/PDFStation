@@ -3,23 +3,16 @@ export {
   parseOmrChoiceMatrix,
   analyzeMisleadingDistractors,
   simulateMarkingChange,
-} from '../../utils/roadmapStage3Utils';
+} from '../../utils/everydayAndClassroomUtils';
 export {
   drawBlindModerationSample,
   buildLabReportAuditExport,
   summarizeRevisedSubmissionTracker,
   analyzeCohortAssessmentLoad,
   auditCourseReaderPermissions,
-} from '../../utils/roadmapStage4Utils';
-export { generateVivaBriefPair } from '../../engines/roadmap/roadmapStage4Engine';
+} from '../../utils/courseAssessmentUtils';
+export { generateVivaBriefPair } from '../../engines/student/vivaBriefEngine';
 export { generateRemedialWorksheetPdf } from '../../engines/teacher/remedialWorksheetEngine';
-export {
-  parseExamTimetableRows,
-  buildExamTimetableIcsArtifact,
-  extractRubricChecklistFromText,
-  exportTickedRubricChecklistReceipt,
-  generateArabicHandwritingSheetPdf,
-  analyzeArabicPassageReadability,
-  prepareDoubleBlindManuscriptPdf,
-  computeOmrItemAnalysis,
-} from '../../engines/phase5/everydayCampusPhase5Engine';
+export { parseExamTimetableRows, buildExamTimetableIcsArtifact, extractRubricChecklistFromText, exportTickedRubricChecklistReceipt } from '../../engines/student/examTimetableAndRubricEngine';
+export { generateArabicHandwritingSheetPdf, analyzeArabicPassageReadability } from '../../engines/teacher/arabicLiteracyEngine';
+export { prepareDoubleBlindManuscriptPdf, computeOmrItemAnalysis } from '../../engines/teacher/lecturerReviewEngine';

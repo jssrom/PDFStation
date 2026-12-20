@@ -1,4 +1,4 @@
-import { describeExactSizeDelta } from '@core/utils/stage6VisualUtils';
+import { describeExactSizeDelta } from '@core/utils/catalogAndQualityBadgesUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface SizeLimitBarProps {

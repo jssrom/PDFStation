@@ -1,5 +1,5 @@
 import { getToolEntry } from '@core/registry/toolRegistry';
-import { resolveToolCardStatus } from '@core/utils/uxStage5Utils';
+import { resolveToolCardStatus } from '@core/utils/workspaceUxUtils';
 import { useState } from 'react';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';

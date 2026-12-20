@@ -14,20 +14,11 @@ import {
   inventoryAndMergeSpotColours,
   lintArabicTypographyAndDigits,
   simulateColourBlindnessRgba,
-} from '@core/engines/phase5/designerPhase5Engine';
-import {
-  analyzeArabicPassageReadability,
-  buildArabicLetterFourForms,
-  buildExamTimetableIcsArtifact,
-  computeOmrItemAnalysis,
-  exportTickedRubricChecklistReceipt,
-  extractRubricChecklistFromText,
-  generateArabicHandwritingSheetPdf,
-  inspectPdfSafetyTrafficLight,
-  parseExamTimetableRows,
-  prepareDoubleBlindManuscriptPdf,
-  searchNormalizedPagesInMemory,
-} from '@core/engines/phase5/everydayCampusPhase5Engine';
+} from '@core/engines/designer/designerChecksAndExportsEngine';
+import { analyzeArabicPassageReadability, buildArabicLetterFourForms, generateArabicHandwritingSheetPdf } from '@core/engines/teacher/arabicLiteracyEngine';
+import { buildExamTimetableIcsArtifact, exportTickedRubricChecklistReceipt, extractRubricChecklistFromText, parseExamTimetableRows } from '@core/engines/student/examTimetableAndRubricEngine';
+import { computeOmrItemAnalysis, prepareDoubleBlindManuscriptPdf } from '@core/engines/teacher/lecturerReviewEngine';
+import { inspectPdfSafetyTrafficLight, searchNormalizedPagesInMemory } from '@core/engines/everyday/pdfSafetyAndSearchEngine';
 import { setBundledArabicFontBytesForTesting } from '@core/utils/localArabicFontLoader';
 import { NESTED_DRAWER_DIRECTORY } from '@core/utils/uxPolishBatch1Utils';
 

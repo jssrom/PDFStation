@@ -1,6 +1,6 @@
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { generateVivaBriefPair } from '@core/engines/roadmap/roadmapStage4Engine';
+import { generateVivaBriefPair } from '@core/engines/student/vivaBriefEngine';
 import {
   analyzeCohortAssessmentLoad,
   auditCourseReaderPermissions,
@@ -10,7 +10,7 @@ import {
   parseAssessmentScheduleCsv,
   parseModerationScriptsCsv,
   summarizeRevisedSubmissionTracker,
-} from '@core/utils/roadmapStage4Utils';
+} from '@core/utils/courseAssessmentUtils';
 
 describe('Clip + Draft Stage 4 Roadmap Suite — University Lecturers (#11–#16)', () => {
   it('#11 Moderate a sample: draws a repeatable blind sample across bands and includes every boundary-adjacent script', () => {

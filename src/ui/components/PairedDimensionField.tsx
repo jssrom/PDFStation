@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { previewPairedDimensions } from '@core/utils/roadmapStage6Utils';
+import { previewPairedDimensions } from '@core/utils/workspacePowerUserUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface PairedDimensionFieldProps {

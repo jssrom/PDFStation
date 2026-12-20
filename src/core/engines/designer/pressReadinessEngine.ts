@@ -26,9 +26,9 @@ import {
   type PressCorrectionPin,
   type WhiteOverprintFinding,
   type WhiteOverprintReport,
-} from '../../utils/roadmapStage5Utils';
+} from '../../utils/pressReadinessUtils';
 import { getLocalIsoDate, sanitizeFileName, sanitizeForWinAnsi, sanitizeZipEntryName } from '../../utils/securityUtils';
-import { computePdfSha256Hex } from '../designer/designerStage4Engine';
+import { computePdfSha256Hex } from './bookProductionEngine';
 
 const MM_TO_PT = 72 / 25.4;
 

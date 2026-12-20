@@ -10,8 +10,8 @@ import {
 import type { PageReference } from '@core/types';
 import { makeThumbnailKey, type ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import type { SourceDocBadge } from '@core/utils/docIdentity';
-import { computeFilteredSelectionSummary } from '@core/utils/roadmapStage6Utils';
-import { classifyPaperSizeBadge } from '@core/utils/stage6VisualUtils';
+import { computeFilteredSelectionSummary } from '@core/utils/workspacePowerUserUtils';
+import { classifyPaperSizeBadge } from '@core/utils/catalogAndQualityBadgesUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface VirtualizedThumbnailGridProps {

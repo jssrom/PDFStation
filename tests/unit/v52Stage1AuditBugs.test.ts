@@ -20,7 +20,7 @@ import {
 } from '@core/engines/structural/outlineBuilder';
 import { executeStructuralOperation } from '@core/engines/structural/structuralEngine';
 import { evaluateThesisFormatMetrics } from '@core/engines/student/studentRevisionEngine';
-import { analyzeThesisConsistency } from '@core/engines/student/studentV5Engine';
+import { analyzeThesisConsistency } from '@core/engines/student/thesisAndStudyAidsEngine';
 import { executeSecurityOperation } from '@core/engines/wasm/securityEngine';
 import { PdfToolboxDomainError } from '@core/errors';
 import { inspectPdfBuffer } from '@core/inspection/pdfInspector';

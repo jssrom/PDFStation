@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { runArabicRepairPipeline } from '@core/engines/arabic/arabicRepairPipeline';
 import { remediatePdfCompliance } from '@core/engines/designer/complianceRemediationEngine';
 import { executeOfficeToPdf } from '@core/engines/everyday/officeToPdfEngine';
-import { executePortalLegalCleanroomExport } from '@core/engines/roadmap/cleanroomPresetEngine';
+import { executePortalLegalCleanroomExport } from '@core/engines/everyday/portalCleanroomExportEngine';
 import { attachRootOutlines, extractRootOutlines } from '@core/engines/structural/outlineBuilder';
 import { executeStructuralOperation } from '@core/engines/structural/structuralEngine';
 import { inspectPdfBuffer } from '@core/inspection/pdfInspector';
