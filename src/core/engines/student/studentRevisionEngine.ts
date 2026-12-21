@@ -54,7 +54,7 @@ export function analyzeCitationCrossCheck(fullText: string): CitationCrossCheckS
   const refSet = new Set<string>();
 
   // 1. Author-Year citations like (Al-Harthi, 2025) or (Smith & Doe, 2024)
-  const apaInText = /\(([A-Z\u0621-\u064A][\w\u0621-\u064A\-'.]+)(?:\s+(?:et\s+al\.|&|and|و)\s+[\w\u0621-\u064A\-'.]+)?,\s*(\d{4})[a-z]?\)/g;
+  const apaInText = /\(([A-Z\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC][\w\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\-'.]+)(?:\s+(?:et\s+al\.|&|and|و)\s+[\w\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\-'.]+)?,\s*(\d{4})[a-z]?\)/g;
   let m = apaInText.exec(bodyText);
   while (m !== null) {
     const surname = (m[1] ?? '').toLowerCase();
@@ -64,7 +64,7 @@ export function analyzeCitationCrossCheck(fullText: string): CitationCrossCheckS
   }
 
   // Author-Year reference entries: "Al-Harthi, F. (2025)."
-  const apaRef = /(?:^|\n)\s*([A-Z\u0621-\u064A][\w\u0621-\u064A\-'.]+),[^\n]{0,120}\((\d{4})[a-z]?\)/g;
+  const apaRef = /(?:^|\n)\s*([A-Z\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC][\w\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\-'.]+),[^\n]{0,120}\((\d{4})[a-z]?\)/g;
   let rm = apaRef.exec(refText);
   while (rm !== null) {
     const surname = (rm[1] ?? '').toLowerCase();

@@ -284,6 +284,11 @@ async function dispatchOperation(
     const { executeExtractImages } = await import('../engines/campus/extractionEngine');
     return { jobId, tool: op.tool, artifacts: await executeExtractImages(op, sourceBuffers, onProgress), durationMs: duration() };
   }
+  if (op.tool === 'pdf-to-word') {
+    const { executePdfToWord } = await import('../engines/campus/pdfToWordEngine');
+    const res = await executePdfToWord(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
   if (op.tool === 'extract-tables-csv') {
     const { executeExtractTablesCsv } = await import('../engines/campus/extractionEngine');
     const res = await executeExtractTablesCsv(op, sourceBuffers, onProgress);
@@ -643,6 +648,27 @@ async function dispatchOperation(
   return { jobId, tool: op.tool, artifacts: await executeCustomPipeline(op, sourceBuffers, onProgress), durationMs: duration() };
 }
 
+/**
+ * Suggestion 4 (v5.9): every PDF the app saves declares its language (/Lang ar or en), so screen
+ * readers pick an Arabic voice. Best effort: a file that cannot be tagged is returned unchanged.
+ */
+async function tagPdfArtifactsWithLanguage(result: OperationResult): Promise<OperationResult> {
+  if (!result.artifacts.some((a) => a.mimeType === 'application/pdf')) return result;
+  const { addPdfLanguageTag } = await import('../utils/pdfLanguageTag');
+  const artifacts = await Promise.all(
+    result.artifacts.map(async (a) => {
+      if (a.mimeType !== 'application/pdf') return a;
+      try {
+        const buffer = await addPdfLanguageTag(a.buffer);
+        return buffer === a.buffer ? a : { ...a, buffer, byteLength: buffer.byteLength };
+      } catch {
+        return a;
+      }
+    }),
+  );
+  return { ...result, artifacts };
+}
+
 self.onmessage = async (event: MessageEvent<UnifiedWorkerRequest>): Promise<void> => {
   const request = event.data;
   if (request.type === 'CANCEL_JOB') {
@@ -679,8 +705,9 @@ self.onmessage = async (event: MessageEvent<UnifiedWorkerRequest>): Promise<void
       return;
     }
 
-    const transferables: Transferable[] = result.artifacts.map((a) => a.buffer);
-    postResponse({ type: 'OPERATION_SUCCESS', jobId: request.jobId, result }, transferables);
+    const tagged = await tagPdfArtifactsWithLanguage(result);
+    const transferables: Transferable[] = tagged.artifacts.map((a) => a.buffer);
+    postResponse({ type: 'OPERATION_SUCCESS', jobId: request.jobId, result: tagged }, transferables);
   } catch (error) {
     cancelledJobs.delete(request.jobId);
     postResponse({ type: 'ERROR', jobId: request.jobId, error: normalizeToToolboxError(error) });

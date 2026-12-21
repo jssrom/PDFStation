@@ -23,6 +23,12 @@ export default defineConfig({
       name: 'webkit-iphone',
       use: { ...devices['iPhone 15'] },
     },
+    {
+      // Suggestion 18 (v5.9): most phones are Android, so the tests also run at phone size with
+      // touch in Chrome, not only on an iPhone.
+      name: 'chromium-android',
+      use: { ...devices['Pixel 7'] },
+    },
   ],
   webServer: {
     command: 'npm run preview',

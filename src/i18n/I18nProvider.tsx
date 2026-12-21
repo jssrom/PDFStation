@@ -3,7 +3,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -43,7 +43,9 @@ export function I18nProvider({ children }: { readonly children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(resolveInitialLocale);
   const dir: TextDirection = locale === 'ar' ? 'rtl' : 'ltr';
 
-  useEffect(() => {
+  // Before the browser paints: index.html starts as lang="ar" dir="rtl", and an English page
+  // painted right-to-left first and then flipped (layout shift 0.56 in Lighthouse).
+  useLayoutEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
     try {

@@ -28,13 +28,20 @@ export type ActiveWorkspaceTool =
   | 'desktop-batch'
   | 'bayan-arabic-studio'
   | 'drawing-measure'
-  | 'multi-pdf-search';
+  | 'multi-pdf-search'
+  | 'verify-signature';
 
 /** Tools whose panel does all the work itself: no worker run, no shared run button. */
-export type PanelOnlyTool = 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure' | 'multi-pdf-search';
+export type PanelOnlyTool = 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure' | 'multi-pdf-search' | 'verify-signature';
 
 export function isPanelOnlyTool(tool: ActiveWorkspaceTool): tool is PanelOnlyTool {
-  return tool === 'desktop-batch' || tool === 'bayan-arabic-studio' || tool === 'drawing-measure' || tool === 'multi-pdf-search';
+  return (
+    tool === 'desktop-batch' ||
+    tool === 'bayan-arabic-studio' ||
+    tool === 'drawing-measure' ||
+    tool === 'multi-pdf-search' ||
+    tool === 'verify-signature'
+  );
 }
 
 export type UnifiedWorkerRequest =

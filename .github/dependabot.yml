@@ -1,0 +1,39 @@
+# Suggestion 13 (v5.9): weekly update pull requests, so security fixes and new versions arrive
+# without anyone having to check by hand. CI runs on each one; merge it when it is green.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+      time: '06:00'
+      timezone: Asia/Muscat
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      # One pull request for all small updates; big (major) updates come one by one.
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # The OCR runtime and its language data are pinned and hash-checked together
+      # (see src/core/engines/campus/ocrAssetCache.ts); update them deliberately.
+      - dependency-name: tesseract.js
+      - dependency-name: tesseract.js-core
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: sunday
+      time: '06:00'
+      timezone: Asia/Muscat
+    labels: [dependencies]
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']

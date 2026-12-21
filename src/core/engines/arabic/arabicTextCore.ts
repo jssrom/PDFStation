@@ -6,7 +6,7 @@ import {
 } from './arabicRepairPipeline';
 
 const ARABIC_SCRIPT_RX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
-const ARABIC_BASE_LETTER_RX = /[\u0621-\u064A\u0671]/;
+const ARABIC_BASE_LETTER_RX = /[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\u0671]/;
 const PRESENTATION_FORM_RX = /[\uFB50-\uFDFF\uFE70-\uFEFF]/;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHAR_RX = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
@@ -67,7 +67,7 @@ export function rejoinSplitArabicLetters(line: string): string {
   // A "single letter" may carry several diacritics (shadda + fatha), and a diacritic next to the
   // run means it belongs to a longer word, so diacritics count as word characters at both edges.
   const singleRunRx =
-    /(?<![\u0621-\u064A\uFB50-\uFEFF]|[\u064B-\u065F\u0670])(?:[\u0621-\u064A\uFB50-\uFEFF][\u064B-\u065F\u0670]*)(?: [\u0621-\u064A\uFB50-\uFEFF][\u064B-\u065F\u0670]*){1,}(?![\u0621-\u064A\uFB50-\uFEFF]|[\u064B-\u065F\u0670])/g;
+    /(?<![\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFEFF]|[\u064B-\u065F\u0670])(?:[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFEFF][\u064B-\u065F\u0670]*)(?: [\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFEFF][\u064B-\u065F\u0670]*){1,}(?![\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFEFF]|[\u064B-\u065F\u0670])/g;
   const joined = marked.replace(singleRunRx, (match) => {
     const parts = match.split(' ');
     if (parts.length === 2 && parts[0] === 'و') return match;
@@ -120,7 +120,10 @@ export function normalizeArabicKeyForMatch(raw: string): string {
   return repairAppleLigatureTranspositions(stripControlAndInvisibleChars(raw).normalize('NFKC'))
     .replace(TASHKEEL_AND_TATWEEL_RX, '')
     .replace(/[أإآٱ]/g, 'ا')
-    .replace(/[یى]/g, 'ي')
+    .replace(/[یىے]/g, 'ي')
+    // Persian and Urdu forms of heh and teh marbuta match the Arabic ones.
+    .replace(/[ہھۀە]/g, 'ه')
+    .replace(/ۃ/g, 'ة')
     .replace(/ک/g, 'ك');
 }
 
@@ -130,7 +133,7 @@ export function countNormalizedWords(rawText: string): number {
   const tokens = cleaned
     .replace(TASHKEEL_AND_TATWEEL_RX, '')
     .split(/\s+/)
-    .filter((tok) => /[A-Za-z0-9\u0621-\u064A\u0660-\u0669]/.test(tok));
+    .filter((tok) => /[A-Za-z0-9\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\u0660-\u0669]/.test(tok));
   return tokens.length;
 }
 

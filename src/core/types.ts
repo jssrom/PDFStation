@@ -178,7 +178,8 @@ export interface OutputArtifact {
     | 'image/svg+xml'
     | 'text/css'
     | 'text/calendar'
-    | 'application/json';
+    | 'application/json'
+    | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   readonly byteLength: number;
   readonly buffer: ArrayBuffer;
 }
@@ -268,6 +269,7 @@ export type PdfToolboxErrorCode =
   | 'ALREADY_UNLOCKED'
   | 'ZIP_LIMIT_EXCEEDED'
   | 'JOB_CANCELLED'
+  | 'NO_TEXT_LAYER'
   | 'UNKNOWN_PROCESSING_ERROR';
 
 export interface PdfToolboxError {

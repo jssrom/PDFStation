@@ -40,6 +40,7 @@ import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
 import type { DesktopBatchProgress } from '@core/types.securityAndBatch';
 import { isPanelOnlyTool, type ActiveWorkspaceTool, type UnifiedToolOperation } from '@core/types.unified';
+import { buildSettingsLink, decodeSettingsFromLink, encodeSettingsForLink, readSettingsParam, type SettingsGroups } from '@core/utils/settingsLink';
 import { getSourceDocBadge, mapWorkerStageToPhase, truncateFilenamePreserveExt, type SourceDocBadge } from '@core/utils/docIdentity';
 import { localizeToolboxError } from '@core/utils/errorLocalizer';
 import { formatPageCount, getCommandShortcutHint } from '@core/utils/i18nHelpers';
@@ -196,6 +197,15 @@ function makeJobId(): JobId {
   return asJobId(`job-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`);
 }
 
+const SETTINGS_LINK_DEFAULTS: SettingsGroups = {
+  o: INITIAL_OPTIONS,
+  c: INITIAL_CAMPUS,
+  e: INITIAL_EVERYDAY,
+  s5: INITIAL_STAGE5,
+  s6: INITIAL_STAGE6,
+  d: INITIAL_DESIGNER,
+};
+
 export function App() {
   const { locale, dict, toggleLocale } = useI18n();
   const isAr = locale === 'ar';
@@ -349,12 +359,18 @@ export function App() {
   const [autoClearMinutes, setAutoClearMinutes] = useState<0 | 10 | 30>(0);
   const [autoClearRemainingSec, setAutoClearRemainingSec] = useState<number | null>(null);
 
+  // Suggestion 6 (v5.9): settings shared in a link (?tool=…&s=…), checked against the defaults.
+  const [linkSettings] = useState(() =>
+    typeof window === 'undefined' ? {} : decodeSettingsFromLink(readSettingsParam(window.location.search), SETTINGS_LINK_DEFAULTS),
+  );
+  const [linkCopied, setLinkCopied] = useState(false);
   const [options, setOptions] = useState<ToolOptionsState>(() => {
     const saved = loadPersistedToolSettings();
     return {
       ...INITIAL_OPTIONS,
       ...(saved.compressionPreset !== undefined ? { compressionPreset: saved.compressionPreset } : {}),
       ...(saved.imageDpi !== undefined ? { exportImageDpi: saved.imageDpi } : {}),
+      ...(linkSettings.o as Partial<ToolOptionsState> | undefined),
     };
   });
   const [campus, setCampus] = useState<CampusOptionsState>(() => {
@@ -367,6 +383,7 @@ export function App() {
       ...(saved.targetSizeMb !== undefined ? { targetSizeMb: saved.targetSizeMb } : {}),
       ...(saved.cropPaddingPt !== undefined ? { cropPaddingPt: saved.cropPaddingPt } : {}),
       ...(saved.cropUniformAllPages !== undefined ? { cropUniformAllPages: saved.cropUniformAllPages } : {}),
+      ...(linkSettings.c as Partial<CampusOptionsState> | undefined),
     };
   });
   const [everyday, setEveryday] = useState<EverydayOptionsState>(() => {
@@ -375,12 +392,25 @@ export function App() {
       ...INITIAL_EVERYDAY,
       ...(saved.grayscaleDpi !== undefined ? { grayscaleDpi: saved.grayscaleDpi } : {}),
       ...(saved.stampSealStyle !== undefined ? { stampSealStyle: saved.stampSealStyle } : {}),
+      ...(linkSettings.e as Partial<EverydayOptionsState> | undefined),
     };
   });
-  const [stage5, setStage5] = useState<Stage5OptionsState>(INITIAL_STAGE5);
-  const [stage6, setStage6] = useState<Stage6OptionsState>(INITIAL_STAGE6);
+  const [stage5, setStage5] = useState<Stage5OptionsState>(() => ({ ...INITIAL_STAGE5, ...(linkSettings.s5 as Partial<Stage5OptionsState> | undefined) }));
+  const [stage6, setStage6] = useState<Stage6OptionsState>(() => ({ ...INITIAL_STAGE6, ...(linkSettings.s6 as Partial<Stage6OptionsState> | undefined) }));
   const [workspaceResetCount, setWorkspaceResetCount] = useState(0);
-  const [designer, setDesigner] = useState<DesignerOptionsState>(INITIAL_DESIGNER);
+  const [designer, setDesigner] = useState<DesignerOptionsState>(() => ({ ...INITIAL_DESIGNER, ...(linkSettings.d as Partial<DesignerOptionsState> | undefined) }));
+
+  const copySettingsLink = useCallback(() => {
+    const encoded = encodeSettingsForLink({ o: options, c: campus, e: everyday, s5: stage5, s6: stage6, d: designer }, SETTINGS_LINK_DEFAULTS);
+    const link = buildSettingsLink(window.location.href, activeTool, encoded);
+    void navigator.clipboard
+      .writeText(link)
+      .then(() => {
+        setLinkCopied(true);
+        window.setTimeout(() => { setLinkCopied(false); }, 2500);
+      })
+      .catch(() => { window.prompt(isAr ? 'انسخ الرابط:' : 'Copy the link:', link); });
+  }, [options, campus, everyday, stage5, stage6, designer, activeTool, isAr]);
 
   useEffect(() => {
     savePersistedToolSettings({
@@ -1596,15 +1626,16 @@ export function App() {
           <button
             type="button"
             className="btn header-search-btn"
-            aria-label={isAr ? 'بحث عن أداة أو مهمة' : 'Search for a tool or task'}
+            aria-keyshortcuts="Control+K Meta+K"
             onClick={() => { setPaletteOpen(true); }}
           >
             <Icon name="search" size={16} />
             <span>{isAr ? 'بحث عن أداة أو مهمة' : 'Search tools or tasks'}</span>
             {getCommandShortcutHint() !== '' && <kbd className="kbd-hint">{getCommandShortcutHint()}</kbd>}
           </button>
-          <button type="button" className="btn btn--sm" onClick={toggleLocale} aria-label={isAr ? 'تبديل اللغة' : 'Switch language'}>
-            {dict.app.switchLanguage}
+          {/* The accessible name starts with the visible word, so voice control ("click English") works. */}
+          <button type="button" className="btn btn--sm" onClick={toggleLocale} aria-label={`${dict.app.switchLanguage} — ${isAr ? 'تبديل اللغة' : 'switch language'}`}>
+            <span lang={isAr ? 'en' : 'ar'}>{dict.app.switchLanguage}</span>
           </button>
           <button
             type="button"
@@ -1662,7 +1693,7 @@ export function App() {
                       }
                     }}
                   />
-                  <span>{isAr ? 'الاحتفاظ بملفاتي على هذا الجهاز مؤقتاً' : 'Keep my files on this device temporarily'}</span>
+                  <span>{isAr ? 'الاحتفاظ بملفاتي على هذا الجهاز مؤقتاً (تُحذف تلقائياً بعد 24 ساعة)' : 'Keep my files on this device temporarily (deleted automatically after 24 hours)'}</span>
                 </label>
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
                   <input
@@ -2501,6 +2532,9 @@ export function App() {
               activeDocName={targetDoc?.report.fileName ?? null}
               isPinned={prefs.pinnedTools.includes(activeTool)}
               onTogglePin={() => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, activeTool) })); }}
+              onCopySettingsLink={copySettingsLink}
+              settingsLinkCopied={linkCopied}
+              settingsFromLink={Object.keys(linkSettings).length > 0}
               options={options}
               onChange={updateOption}
               campus={campus}

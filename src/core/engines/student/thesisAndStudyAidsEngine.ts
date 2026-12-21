@@ -555,7 +555,7 @@ export async function executeThesisConsistencyCheck(
  */
 export function extractBilingualTermsFromText(text: string, pageNumber1: number): readonly GlossaryTermEntry[] {
   const out: GlossaryTermEntry[] = [];
-  const rx = /([\u0621-\u064A][\u0621-\u064A\s]{2,36})\s*\(([A-Za-z][A-Za-z0-9\s-]{2,40})\)/g;
+  const rx = /([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC][\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\s]{2,36})\s*\(([A-Za-z][A-Za-z0-9\s-]{2,40})\)/g;
   const seen = new Set<string>();
   let m = rx.exec(text);
   while (m !== null) {

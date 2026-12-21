@@ -132,7 +132,7 @@ export function rejoinSpacedArabicLetters(line: string): { readonly text: string
 
   // Match 3 or more single Arabic letters (with optional combining diacritics) separated by single spaces
   const spacedRunRegex =
-    /(?<![\u0621-\u064A\uFB50-\uFEFF])(?:[\u0621-\u064A\uFB50-\uFEFF][\u064B-\u065F\u0670]?)(?: [\u0621-\u064A\uFB50-\uFEFF][\u064B-\u065F\u0670]?){2,}(?![\u0621-\u064A\uFB50-\uFEFF])/g;
+    /(?<![\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFEFF])(?:[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFEFF][\u064B-\u065F\u0670]?)(?: [\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFEFF][\u064B-\u065F\u0670]?){2,}(?![\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFEFF])/g;
 
   const collapsed = protectedLine.replace(spacedRunRegex, (match) => {
     rejoinedCount += 1;
@@ -169,7 +169,7 @@ export function scoreLineReversal(rawLine: string): number {
     if (last !== undefined && FINAL_FORMS.has(last)) score -= 3;
 
     // Signal 2: Orthographic rules on normalized Arabic word
-    const norm = rawTok.normalize('NFKC').replace(/[^\u0621-\u064A]/g, '');
+    const norm = rawTok.normalize('NFKC').replace(/[^\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC]/g, '');
     if (norm.length >= 2) {
       // Ta Marbuta (ة) and Alef Maqsura (ى) belong at the END of valid Arabic words
       if (norm.startsWith('ة') || norm.startsWith('ى')) score += 2.5;

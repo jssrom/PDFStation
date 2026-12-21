@@ -17,7 +17,7 @@ import type {
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
 import { CameraScannerPanel } from './CameraScannerPanel';
-import { getOcrCacheReadiness, type OcrCacheReadinessStatus } from '@core/engines/campus/ocrAssetCache';
+import { bestModelDownloadMb, getOcrCacheReadiness, type OcrCacheReadinessStatus } from '@core/engines/campus/ocrAssetCache';
 import { calculatePrintBudgetComparison } from '@core/engines/student/revisionPlannerEngine';
 import { dryRunPipelineSteps } from '@core/utils/uxIntelligence';
 import { GlossaryTerm } from './GlossaryTerm';
@@ -82,6 +82,7 @@ export interface CampusOptionsState {
   readonly ocrLanguage: OcrLanguage;
   readonly ocrDpi: 150 | 200;
   readonly ocrAllowDownload: boolean;
+  readonly ocrHighAccuracy: boolean;
   readonly scannerFilter: ScannerFilter;
   readonly scannerCropInset: number;
   readonly scannerPaperSize: PaperSize;
@@ -179,11 +180,11 @@ export function CampusToolPanels({
     if (activeTool !== 'offline-ocr') return;
     let active = true;
     const isActive = (): boolean => active;
-    void getOcrCacheReadiness(campus.ocrLanguage).then((status) => {
+    void getOcrCacheReadiness(campus.ocrLanguage, campus.ocrHighAccuracy ? 'best' : 'standard').then((status) => {
       if (isActive()) setOcrReadiness(status);
     });
     return () => { active = false; };
-  }, [activeTool, campus.ocrLanguage]);
+  }, [activeTool, campus.ocrLanguage, campus.ocrHighAccuracy]);
 
   const handleFontFile = (e: ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0];
@@ -569,6 +570,14 @@ export function CampusToolPanels({
           </div>
         )}
         <label className="checkbox-label">
+          <input type="checkbox" checked={campus.ocrHighAccuracy} onChange={(e) => { onChange('ocrHighAccuracy', e.target.checked); }} />
+          <span>
+            {isAr
+              ? `دقة أعلى للمسح الضعيف أو القديم (تنزيل لمرة واحدة ≈ ${String(Math.round(bestModelDownloadMb(campus.ocrLanguage)))} ميجابايت، أبطأ قليلاً)`
+              : `Higher accuracy for poor or old scans (one-time download ≈ ${String(Math.round(bestModelDownloadMb(campus.ocrLanguage)))} MB, a little slower)`}
+          </span>
+        </label>
+        <label className="checkbox-label">
           <input type="checkbox" checked={campus.ocrAllowDownload} onChange={(e) => { onChange('ocrAllowDownload', e.target.checked); }} />
           <span>
             {isAr
@@ -605,6 +614,16 @@ export function CampusToolPanels({
 
   if (activeTool === 'extract-images' || activeTool === 'extract-tables-csv' || activeTool === 'print-preflight') {
     return null;
+  }
+
+  if (activeTool === 'pdf-to-word') {
+    return (
+      <p className="field-hint" style={{ margin: 0 }}>
+        {isAr
+          ? 'ينقل النص والعناوين إلى ملف Word قابل للتعديل، مع فقرات عربية من اليمين إلى اليسار. لا تُنقل الصور والجداول والتنسيق الدقيق. للملفات الممسوحة ضوئياً شغّل «استخراج النص (OCR)» أولاً.'
+          : 'Moves the text and headings into an editable Word file, with Arabic paragraphs right-to-left. Pictures, tables and exact layout are not kept. For scanned files, run Extract Text (OCR) first.'}
+      </p>
+    );
   }
 
   if (activeTool === 'markdown-to-pdf') {
