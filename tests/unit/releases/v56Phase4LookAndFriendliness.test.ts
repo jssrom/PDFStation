@@ -23,7 +23,7 @@ describe('v5.6.1 Phase 4 — Look, Organization, UI Clarity & Arabic Friendlines
     expect(getToolEntry('arabic-tech-glossary').group).toBe('arabic-studio');
     expect(getToolEntry('visual-diff').group).toBe('combine-split');
     expect(getToolEntry('run-pipeline').group).toBe('convert-scan');
-    expect(TOOL_REGISTRY.length).toBe(131);
+    expect(TOOL_REGISTRY.length).toBe(132);
 
     const tokensCss = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/styles/tokens.css'), 'utf8');
     expect(tokensCss).toContain('--accent-primary: #6835df');

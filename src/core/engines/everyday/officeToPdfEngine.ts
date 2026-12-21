@@ -20,7 +20,15 @@ export interface ParsedOfficeTable {
 
 export type ParsedOfficeBlock =
   | { readonly kind: 'paragraph'; readonly text: string; readonly isHeading?: boolean }
-  | { readonly kind: 'table'; readonly table: ParsedOfficeTable };
+  | { readonly kind: 'table'; readonly table: ParsedOfficeTable }
+  | { readonly kind: 'pageBreak' };
+
+// A hard page break in Word: <w:br w:type="page"/> inside a run. (<w:lastRenderedPageBreak/> only
+// records where Word happened to break the page last time, so it is not one.)
+const WORD_PAGE_BREAK_RX = /<w:br\b[^>]*w:type="page"[^>]*\/?>/g;
+// "Page break before" on the paragraph, or a section that starts on a new page.
+const WORD_BREAK_BEFORE_RX = /<w:pageBreakBefore(?:\s+w:val="(?:1|true|on)")?\s*\/>/;
+const WORD_SECTION_IN_PARAGRAPH_RX = /<w:pPr\b[\s\S]*?<w:sectPr\b[\s\S]*?<\/w:sectPr>[\s\S]*?<\/w:pPr>/;
 
 export interface ParsedOfficeSection {
   readonly heading: string;
@@ -311,11 +319,22 @@ export function parseOfficeOoxmlBuffer(
         }
       } else {
         const isHeading = /<w:pStyle\b[^>]*w:val="(?:Heading|Title|Subtitle)/i.test(chunk);
-        const runs = extractXmlTagTexts(chunk, /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g);
-        const joined = runs.join('').replace(/\s+/g, ' ').trim();
-        if (joined.length > 0) {
-          blocks.push({ kind: 'paragraph', text: joined, ...(isHeading ? { isHeading: true } : {}) });
-          flatLines.push(joined);
+        if (WORD_BREAK_BEFORE_RX.test(chunk) && blocks.length > 0) blocks.push({ kind: 'pageBreak' });
+        // Text before and after each hard page break inside the paragraph.
+        const parts = chunk.split(WORD_PAGE_BREAK_RX);
+        parts.forEach((part, partIdx) => {
+          if (partIdx > 0) blocks.push({ kind: 'pageBreak' });
+          const runs = extractXmlTagTexts(part, /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g);
+          const joined = runs.join('').replace(/\s+/g, ' ').trim();
+          if (joined.length > 0) {
+            blocks.push({ kind: 'paragraph', text: joined, ...(isHeading ? { isHeading: true } : {}) });
+            flatLines.push(joined);
+          }
+        });
+        // A section break ends this paragraph's section; Word's default section starts on a new page.
+        const sect = WORD_SECTION_IN_PARAGRAPH_RX.exec(chunk);
+        if (sect !== null && !/<w:type\s+w:val="(?:continuous|nextColumn)"/.test(sect[0])) {
+          blocks.push({ kind: 'pageBreak' });
         }
       }
       m = tokenRx.exec(bodyXml);
@@ -683,10 +702,17 @@ export async function executeOfficeToPdf(
     };
 
     if (sec.blocks !== undefined && sec.blocks.length > 0) {
-      for (const blk of sec.blocks) {
-        if (blk.kind === 'table') drawTableBlock(blk.table);
+      const lastIdx = sec.blocks.length - 1;
+      sec.blocks.forEach((blk, blkIdx) => {
+        if (blk.kind === 'pageBreak') {
+          // Skip a break that would only leave an empty last page.
+          if (blkIdx === lastIdx) return;
+          page = doc.addPage(dims);
+          drawHeaderFooterOnPage(page);
+          y = height - 54;
+        } else if (blk.kind === 'table') drawTableBlock(blk.table);
         else drawParagraphBlock(blk.text, blk.isHeading === true);
-      }
+      });
     } else {
       for (const rawLine of sec.lines) drawParagraphBlock(rawLine, false);
     }

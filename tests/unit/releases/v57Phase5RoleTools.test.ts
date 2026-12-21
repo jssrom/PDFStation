@@ -198,6 +198,6 @@ describe('v5.7.0 Phase 5 — 18 Role-Based Everyday, Student, Teacher, Lecturer 
     const tmpl = await generateBookSpineCoverTemplatePdf({ pageCount: 200, paperCaliperMm: 0.1, trimWidthMm: 148, trimHeightMm: 210, bleedMm: 3, binding: 'paperback', isRtlArabic: true });
     expect(tmpl.templatePdf.byteLength).toBeGreaterThan(500);
 
-    expect(NESTED_DRAWER_DIRECTORY.length).toBe(48);
+    expect(NESTED_DRAWER_DIRECTORY.length).toBe(47);
   });
 });

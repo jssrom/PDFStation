@@ -23,7 +23,19 @@ export type UnifiedToolOperation =
   | Stage6ToolOperation
   | DesignerToolOperation;
 
-export type ActiveWorkspaceTool = UnifiedToolOperation['tool'] | 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure';
+export type ActiveWorkspaceTool =
+  | UnifiedToolOperation['tool']
+  | 'desktop-batch'
+  | 'bayan-arabic-studio'
+  | 'drawing-measure'
+  | 'multi-pdf-search';
+
+/** Tools whose panel does all the work itself: no worker run, no shared run button. */
+export type PanelOnlyTool = 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure' | 'multi-pdf-search';
+
+export function isPanelOnlyTool(tool: ActiveWorkspaceTool): tool is PanelOnlyTool {
+  return tool === 'desktop-batch' || tool === 'bayan-arabic-studio' || tool === 'drawing-measure' || tool === 'multi-pdf-search';
+}
 
 export type UnifiedWorkerRequest =
   | {

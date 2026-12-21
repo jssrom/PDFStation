@@ -1,4 +1,4 @@
-import { degrees, PDFDict, PDFHexString, PDFName, PDFOperator, PDFOperatorNames, type Color, type PDFFont, type PDFPage, type Rotation } from 'pdf-lib';
+import { degrees, type Color, type PDFFont, type PDFPage, type Rotation } from 'pdf-lib';
 import { prepareArabicPdfText } from './securityUtils';
 
 export type BiDiRunKind = 'rtl' | 'ltr' | 'an' | 'neutral';
@@ -138,34 +138,11 @@ export function drawBiDiText(
   const sinA = Math.sin(rad);
   const rotObj = options.rotate ?? degrees(0);
 
-  // Logic 8: Wrap Arabic runs with PDF /Span << /ActualText <UTF-16BE> >> BDC ... EMC
-  // so copying or extracting text from generated Arabic PDFs returns logical reading order!
-  const logicalText = prepareArabicPdfText(text);
-  const tagWithActualText = ARABIC_LETTER_REGEX.test(logicalText);
-  if (tagWithActualText) {
-    const propsDict = page.doc.context.obj({
-      ActualText: PDFHexString.fromText(logicalText),
-    });
-    const existingRes = page.node.normalizedEntries().Resources;
-    const resDict =
-      page.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ??
-      (() => {
-        const cloned = page.doc.context.obj({});
-        for (const [k, v] of existingRes.entries()) cloned.set(k, v);
-        page.node.set(PDFName.of('Resources'), cloned);
-        return cloned;
-      })();
-    const propsRaw = resDict.get(PDFName.of('Properties'));
-    const propsResolved = propsRaw !== undefined ? page.doc.context.lookup(propsRaw) : undefined;
-    const propertiesDict = propsResolved instanceof PDFDict ? propsResolved : page.doc.context.obj({});
-    resDict.set(PDFName.of('Properties'), propertiesDict);
-    const propKey = PDFName.of(`MC${String(propertiesDict.entries().length)}`);
-    propertiesDict.set(propKey, page.doc.context.register(propsDict));
-    page.pushOperators(
-      PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [PDFName.of('Span'), propKey]),
-    );
-  }
-
+  // Glyphs go into the page in visual order (left to right), the way Word and Chrome write
+  // Arabic. Every reader (PDFium, Poppler, MuPDF, pdf.js) turns that back into logical order.
+  // An /ActualText span is deliberately NOT added: readers place the logical ActualText on the
+  // visual glyph positions and reverse it a second time, which read OCR layers and added text
+  // backwards in Chrome, Poppler and MuPDF (fixed in v5.9).
   let offset = 0;
   for (const run of runs) {
     if (run.kind === 'an') {
@@ -195,7 +172,4 @@ export function drawBiDiText(
     }
   }
 
-  if (tagWithActualText) {
-    page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent, []));
-  }
 }

@@ -28,6 +28,8 @@ import {
   sanitizeForWinAnsi,
 } from '../../utils/securityUtils';
 import { escapeCsvCell } from '../campus/extractionEngine';
+import { reconstructLinesByCoordinates } from '../campus/arabicTextFixer';
+import { createRobustTextSource } from '../arabic/robustPageText';
 import { extractRootOutlines } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 
@@ -536,23 +538,25 @@ export async function executeChapterWordCount(
   const needVisualHeadingFallback = outlineBookmarks.length < 2;
 
   const pageWords: number[] = [];
-  const sampledHeadingItems: (readonly PdfJsTextItem[])[] = [];
+  const headingItems: (readonly PdfJsTextItem[])[] = [];
+  const textSource = createRobustTextSource(bytes);
   try {
     for (let i = 0; i < totalPages; i += 1) {
       const page = await pdfJsDoc.getPage(i + 1);
       try {
         const tc = await page.getTextContent();
-        if (needVisualHeadingFallback) {
-          sampledHeadingItems.push(tc.items.slice(0, 24));
-        }
-        const str = tc.items.map((it) => it.str ?? '').join(' ');
-        pageWords.push(countNormalizedWords(str));
+        // Words are counted on rebuilt lines, not on pdf.js pieces: LibreOffice and Chrome split
+        // Arabic words into one piece per letter, which counted every letter as a word.
+        const { items } = await textSource.pageItems(i, tc.items);
+        if (needVisualHeadingFallback) headingItems.push(items);
+        pageWords.push(countNormalizedWords(reconstructLinesByCoordinates(items)));
       } finally {
         page.cleanup();
       }
       onProgress(15 + Math.round(((i + 1) / Math.max(1, totalPages)) * 75), 'counting-words');
     }
   } finally {
+    textSource.close();
     await pdfJsDoc.destroy();
   }
 
@@ -561,7 +565,7 @@ export async function executeChapterWordCount(
     !needVisualHeadingFallback
       ? outlineBookmarks
       : (() => {
-          const detected = detectChapterHeadingsFromPageItems(sampledHeadingItems, bodyStart0, bodyEnd0).map((h) => ({
+          const detected = detectChapterHeadingsFromPageItems(headingItems, bodyStart0, bodyEnd0).map((h) => ({
             title: h.title,
             targetPageIndex: h.pageIndex0,
           }));
@@ -569,6 +573,21 @@ export async function executeChapterWordCount(
         })();
 
   if (validBookmarks.length > 0) {
+    // Pages between the cover and the first chapter (introduction, abstract) are counted too.
+    const firstChapter0 = validBookmarks[0]?.targetPageIndex ?? bodyStart0;
+    if (firstChapter0 > bodyStart0) {
+      let introSum = 0;
+      for (let p = bodyStart0; p < firstChapter0; p += 1) introSum += pageWords[p] ?? 0;
+      if (introSum > 0) {
+        chapters.push({
+          chapterTitle: 'Before the first chapter',
+          startPage: bodyStart0 + 1,
+          endPage: firstChapter0,
+          wordCount: introSum,
+          overLimit: op.wordLimitPerChapter > 0 && introSum > op.wordLimitPerChapter,
+        });
+      }
+    }
     for (let i = 0; i < validBookmarks.length; i += 1) {
       const cur = validBookmarks[i];
       if (cur === undefined) continue;

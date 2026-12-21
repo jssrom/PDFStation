@@ -1,11 +1,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import {
-  PDFDict,
   PDFDocument,
-  PDFHexString,
-  PDFName,
-  PDFOperator,
-  PDFOperatorNames,
+  setCharacterSqueeze,
   StandardFonts,
   rgb,
   type PDFFont,
@@ -14,7 +10,6 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
-import { drawBiDiText } from '../../utils/bidiPdfDraw';
 import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { containsArabicScript, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
@@ -61,11 +56,6 @@ function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 /**
- * F21: Draws an invisible OCR text layer in LOGICAL Unicode order (never visually reversed)
- * wrapped in `/Span << /ActualText <UTF-16BE> >> BDC ... EMC` so both Poppler (`pdftotext`)
- * and PDF.js / Acrobat search & copy Arabic phrases like "التربية" in exact logical order.
- */
-/**
  * Splits a logical OCR line into BiDi-safe emission tokens so invisible glyph streams
  * read in exact logical order across PyMuPDF, Poppler, PDF.js, and Acrobat:
  * - Arabic words are emitted as individual grapheme clusters left-to-right so fontkit
@@ -99,11 +89,65 @@ export function splitLogicalOcrEmissionTokens(logicalText: string): readonly str
   return tokens;
 }
 
+const OCR_RTL_CHAR_RX = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+const OCR_LTR_CHAR_RX = /[0-9A-Za-z\u00C0-\u024F\u0660-\u0669\u06F0-\u06F9]/;
+
 /**
- * Critical #4: Draws an invisible OCR text line using intact BiDi runs wrapped in
- * `/Span << /ActualText <UTF-16BE> >> BDC ... EMC` so Poppler (`pdftotext`), MuPDF,
- * and PDF.js extract whole Arabic words in exact logical Unicode order rather than
- * reversed or separated single letters.
+ * Logical OCR text → runs in visual (left-to-right) order, for a right-to-left line: the run
+ * order is reversed, Arabic runs are reversed letter by letter, and runs of digits or Latin keep
+ * their own order. Spaces and punctuation between them belong to the surrounding Arabic run.
+ */
+export function ocrLineToVisualRuns(logicalText: string): readonly { readonly text: string; readonly rtl: boolean }[] {
+  const chars = Array.from(logicalText.normalize('NFC'));
+  const runs: { text: string; rtl: boolean }[] = [];
+  for (const ch of chars) {
+    const isLtr = OCR_LTR_CHAR_RX.test(ch);
+    const last = runs.at(-1);
+    // Punctuation inside a number or word (2026/12/21, COMP-4501, 3.12) stays with it.
+    const joinsLtr = last !== undefined && !last.rtl && /[./:\-+,%@_]/.test(ch);
+    if (last !== undefined && (last.rtl === !isLtr || joinsLtr)) last.text += ch;
+    else runs.push({ text: ch, rtl: !isLtr });
+  }
+  // Trailing punctuation picked up by a left-to-right run goes back to the Arabic text around it.
+  const fixed: { text: string; rtl: boolean }[] = [];
+  for (const r of runs) {
+    const m = !r.rtl ? /[./:\-+,%@_]+$/.exec(r.text) : null;
+    if (m !== null && m.index > 0) {
+      fixed.push({ text: r.text.slice(0, m.index), rtl: false }, { text: m[0], rtl: true });
+    } else fixed.push(r);
+  }
+  return fixed
+    .reverse()
+    .map((r) => (r.rtl ? { text: Array.from(r.text).reverse().join(''), rtl: true } : r));
+}
+
+/**
+ * Shaping features turned off for the invisible OCR font: one plain glyph per letter, so no
+ * lam-alef ligature (Chrome read it back as "أل" instead of "لأ", breaking searches for "الأ…").
+ */
+export const OCR_HIDDEN_FONT_FEATURES = {
+  isol: false,
+  init: false,
+  medi: false,
+  fina: false,
+  rlig: false,
+  liga: false,
+  calt: false,
+  ccmp: false,
+  locl: false,
+  mark: false,
+  mkmk: false,
+  curs: false,
+  kern: false,
+} as const;
+
+/**
+ * Draws one invisible OCR line the way Word and Chrome write Arabic: glyphs in visual order,
+ * left to right, one text run per Arabic phrase (fontkit lays an Arabic string out right to
+ * left). PDFium (Chrome), Poppler, MuPDF and pdf.js all read that back in logical order.
+ * No /ActualText span: readers put the logical ActualText on the visual glyph positions and
+ * reversed it a second time, which is why the old layer read backwards in Chrome, Poppler and
+ * MuPDF.
  */
 export function drawLogicalInvisibleOcrLine(
   page: PDFPage,
@@ -112,51 +156,45 @@ export function drawLogicalInvisibleOcrLine(
   x: number,
   y: number,
   size: number,
+  /** Width of the line in the scan. The text is squeezed to fit it, as Tesseract does. */
+  maxWidth?: number,
 ): void {
-  const clean = prepareArabicPdfText(logicalText).trim();
+  const clean = logicalText.replace(/\s+/g, ' ').trim();
   if (clean.length === 0) return;
-
-  const propsDict = page.doc.context.obj({
-    ActualText: PDFHexString.fromText(clean),
-  });
-  const existingRes = page.node.normalizedEntries().Resources;
-  const resDict =
-    page.node.lookupMaybe(PDFName.of('Resources'), PDFDict) ??
-    (() => {
-      const cloned = page.doc.context.obj({});
-      for (const [k, v] of existingRes.entries()) cloned.set(k, v);
-      page.node.set(PDFName.of('Resources'), cloned);
-      return cloned;
-    })();
-  const propsRaw = resDict.get(PDFName.of('Properties'));
-  const propsResolved = propsRaw !== undefined ? page.doc.context.lookup(propsRaw) : undefined;
-  const propertiesDict = propsResolved instanceof PDFDict ? propsResolved : page.doc.context.obj({});
-  resDict.set(PDFName.of('Properties'), propertiesDict);
-  const propKey = PDFName.of(`OCR${String(propertiesDict.entries().length)}`);
-  propertiesDict.set(propKey, page.doc.context.register(propsDict));
-
-  page.pushOperators(PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [PDFName.of('Span'), propKey]));
-  if (containsArabicScript(clean)) {
-    drawBiDiText(page, clean, {
-      x,
-      y,
-      size,
-      font,
-      color: rgb(0, 0, 0),
-      opacity: 0.001,
-      baseDir: 'rtl',
-    });
-  } else {
-    page.drawText(clean, {
-      x,
-      y,
-      size,
-      font,
-      color: rgb(0, 0, 0),
-      opacity: 0.001,
-    });
+  const style = { size, font, color: rgb(0, 0, 0), opacity: 0.001 } as const;
+  const runs = (OCR_RTL_CHAR_RX.test(clean) ? ocrLineToVisualRuns(clean) : [{ text: clean, rtl: false }])
+    .map((run) => sanitizeForFont(run.rtl ? Array.from(run.text).reverse().join('') : run.text, font))
+    .filter((t) => t.length > 0);
+  // Arabic runs came back reversed for layout; fontkit wants them in logical order (done above).
+  const natural = runs.reduce((sum, t) => sum + font.widthOfTextAtSize(t, size), 0);
+  // Text wider than the scanned line ran off the page, and Poppler, MuPDF and pdf.js drop
+  // anything outside the page: lines lost their first words. Squeeze it horizontally instead.
+  const scale = maxWidth !== undefined && maxWidth > 0 && natural > maxWidth ? maxWidth / natural : 1;
+  if (scale < 1) page.pushOperators(setCharacterSqueeze(Math.round(scale * 1000) / 10));
+  let cursor = x;
+  for (const t of runs) {
+    page.drawText(t, { x: cursor, y, ...style });
+    cursor += font.widthOfTextAtSize(t, size) * scale;
   }
-  page.pushOperators(PDFOperator.of(PDFOperatorNames.EndMarkedContent, []));
+  if (scale < 1) page.pushOperators(setCharacterSqueeze(100));
+}
+
+function sanitizeForFont(text: string, font: PDFFont): string {
+  try {
+    font.encodeText(text);
+    return text;
+  } catch {
+    return Array.from(text)
+      .filter((ch) => {
+        try {
+          font.encodeText(ch);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .join('');
+  }
 }
 
 /**
@@ -246,7 +284,7 @@ export async function executeOfflineOcr(
     outDoc.registerFontkit(fontkit);
     hiddenFont = await outDoc.embedFont(new Uint8Array(unicodeBytes), {
       subset: false,
-      features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
+      features: OCR_HIDDEN_FONT_FEATURES,
     });
   } else {
     hiddenFont = await outDoc.embedFont(StandardFonts.Helvetica);
@@ -300,7 +338,8 @@ export async function executeOfflineOcr(
           const lx = Math.max(4, line.bbox.x0 / scale);
           const ly = Math.max(4, pngRendered.pageHeightPt - line.bbox.y1 / scale);
           const lh = Math.max(6, Math.min(28, (line.bbox.y1 - line.bbox.y0) / scale));
-          drawLogicalInvisibleOcrLine(outPage, safeLine, hiddenFont, lx, ly, lh * 0.78);
+          const lw = Math.max(12, (line.bbox.x1 - line.bbox.x0) / scale);
+          drawLogicalInvisibleOcrLine(outPage, safeLine, hiddenFont, lx, ly, lh * 0.78, lw);
         }
       } else {
         const safeFallback =

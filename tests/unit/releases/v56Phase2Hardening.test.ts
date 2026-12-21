@@ -8,7 +8,7 @@ import {
   PINNED_TESSDATA_COMMIT,
   SELF_HOSTED_OCR_PATHS,
 } from '@core/engines/campus/ocrAssetCache';
-import { drawLogicalInvisibleOcrLine } from '@core/engines/campus/ocrEngine';
+import { drawLogicalInvisibleOcrLine, OCR_HIDDEN_FONT_FEATURES } from '@core/engines/campus/ocrEngine';
 import {
   analyzeLocalizedPixelDiffClusters,
   computeNormalizedPageTextDiff,
@@ -75,21 +75,23 @@ describe('v5.6.0 Phase 2 — Inspector, Visual Diff Clusters, Logical OCR Layer,
     expect(td.changedSnippets.some((s) => s.includes('2026/12/21') && s.includes('2026/12/28'))).toBe(true);
   });
 
-  it('Critical #4: embeds Arabic OCR lines as intact RTL BiDi runs wrapped in /ActualText logical spans', async () => {
+  it('Critical #4 (v5.9): writes Arabic OCR lines as plain visual-order glyphs that readers return in logical order', async () => {
     const fontBytes = fs.readFileSync(BUNDLED_FONT_PATH);
     const doc = await PDFDocument.create();
     doc.registerFontkit(fontkit);
-    const font = await doc.embedFont(new Uint8Array(fontBytes), {
-      subset: false,
-      features: { liga: true, rlig: true, calt: true, mark: true, mkmk: true },
-    });
+    const font = await doc.embedFont(new Uint8Array(fontBytes), { subset: false, features: OCR_HIDDEN_FONT_FEATURES });
     const page = doc.addPage(PageSizes.A4);
     drawLogicalInvisibleOcrLine(page, 'جامعة السلطان قابوس 2026', font, 40, 720, 12);
+    drawLogicalInvisibleOcrLine(page, 'تقرير الأداء الأكاديمي', font, 40, 700, 12);
     const saved = await doc.save({ useObjectStreams: false });
-    const rawPdf = new TextDecoder('latin1').decode(saved);
-    expect(rawPdf).toContain('/ActualText');
-    // UTF-16BE BOM (FEFF) + Arabic letter Jeem (062C) + Alef (0627) confirms logical order inside /ActualText!
-    expect(rawPdf.toUpperCase()).toContain('FEFF062C0627');
+    // No /ActualText: readers reversed it a second time (Chrome, Poppler and MuPDF read it backwards).
+    expect(new TextDecoder('latin1').decode(saved)).not.toContain('/ActualText');
+
+    const mupdf = await import('mupdf');
+    const text = mupdf.Document.openDocument(saved, 'application/pdf').loadPage(0).toStructuredText('').asText();
+    expect(text).toContain('جامعة السلطان قابوس');
+    // One glyph per letter: "الأداء" must not come back as "األداء" (lam-alef ligature reversed).
+    expect(text).toContain('الأداء الأكاديمي');
   });
 
   it('Security #1 & #2 & Logical #3: pins tessdata to immutable commit, ships self-hosted OCR build plugin, Worker CSP SW, and honest OCR telemetry', () => {

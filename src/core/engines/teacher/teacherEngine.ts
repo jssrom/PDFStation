@@ -16,7 +16,8 @@ import type { Stage6ToolOperation } from '../../types.teacher';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
 import { assessTextLayerHealth } from '../arabic/arabicTextCore';
-import { findNormalizedRedactionMatches, pageMatchesAnyNormalizedPattern, type RedactionTermStat, type SearchMatchPreview } from '../../utils/arabicSearchIndex';
+import { pageMatchesAnyNormalizedPattern, type RedactionTermStat, type SearchMatchPreview } from '../../utils/arabicSearchIndex';
+import { createRobustTextSource, findRedactionMatchesWithFallback } from '../arabic/robustPageText';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { parseCsvRows } from '../../utils/csvUtils';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
@@ -747,6 +748,7 @@ export async function previewRedactBySearchMatches(
   if (rawTerms.length === 0) return { previews: [], totalPages: 0, pagesWithTextLayer: 0 };
 
   const pdfJsDoc = await openLocalPdfJsDocument(new Uint8Array(buffer));
+  const textSource = createRobustTextSource(buffer);
   const previews: SearchMatchPreview[] = [];
   let pagesWithTextLayer = 0;
 
@@ -757,7 +759,7 @@ export async function previewRedactBySearchMatches(
         const vp = page.getViewport({ scale: 1 });
         const tc = await page.getTextContent();
         if (tc.items.some((it) => (it.str ?? '').trim().length > 0)) pagesWithTextLayer += 1;
-        const found = findNormalizedRedactionMatches(tc.items, vp, i, rawTerms, caseSensitive);
+        const found = await findRedactionMatchesWithFallback(tc.items, vp, i, rawTerms, caseSensitive, textSource);
         previews.push(...found.previews);
       } finally {
         page.cleanup();
@@ -765,6 +767,7 @@ export async function previewRedactBySearchMatches(
     }
     return { previews, totalPages: pdfJsDoc.numPages, pagesWithTextLayer };
   } finally {
+    textSource.close();
     await pdfJsDoc.destroy();
   }
 }
@@ -799,6 +802,7 @@ export async function executeRedactBySearch(
   onProgress(10, 'searching-text-coordinates');
   const bytes = getBytes(sourceBuffers, op.documentId);
   const pdfJsDoc = await openLocalPdfJsDocument(bytes);
+  const textSource = createRobustTextSource(bytes);
   const boxes: RedactionBox[] = [];
   const allPreviews: SearchMatchPreview[] = [];
   const termCounts = new Map<string, number>(rawTerms.map((t) => [t, 0]));
@@ -814,7 +818,7 @@ export async function executeRedactBySearch(
         if (assessTextLayerHealth(tc.items).isDamagedArabicLayer) {
           damagedTextLayerDetected = true;
         }
-        const found = findNormalizedRedactionMatches(tc.items, vp, i, rawTerms, op.caseSensitive);
+        const found = await findRedactionMatchesWithFallback(tc.items, vp, i, rawTerms, op.caseSensitive, textSource);
         boxes.push(...found.boxes);
         allPreviews.push(...found.previews);
         for (const t of rawTerms) {
@@ -830,6 +834,7 @@ export async function executeRedactBySearch(
       onProgress(10 + Math.round(((i + 1) / Math.max(1, pdfJsDoc.numPages)) * 30), 'locating-matches');
     }
   } finally {
+    textSource.close();
     await pdfJsDoc.destroy();
   }
 

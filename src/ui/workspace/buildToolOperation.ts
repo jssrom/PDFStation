@@ -17,7 +17,7 @@ import type {
 import type { ScannerImageFrame } from '@core/types.campus';
 import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
-import type { ActiveWorkspaceTool, UnifiedToolOperation } from '@core/types.unified';
+import type { ActiveWorkspaceTool, PanelOnlyTool, UnifiedToolOperation } from '@core/types.unified';
 import { computeFeedbackApprovalKey } from '@core/utils/feedbackMapping';
 import { buildCleanOutputName, getLocalIsoDate, sanitizeFileName } from '@core/utils/securityUtils';
 import type { CampusOptionsState } from '@ui/components/CampusToolPanels';
@@ -40,7 +40,7 @@ type ImageUpload = { readonly mimeType: SupportedImageMime; readonly buffer: Arr
 /** Everything from the workspace that a tool's settings can depend on. */
 export interface ToolOperationContext {
   /** executeTool handles these three itself before building an operation. */
-  readonly activeTool: Exclude<ActiveWorkspaceTool, 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure'>;
+  readonly activeTool: Exclude<ActiveWorkspaceTool, PanelOnlyTool>;
   readonly wipeMetadata: boolean;
   readonly isAr: boolean;
   readonly docs: readonly LoadedDocument[];
