@@ -750,7 +750,7 @@
     background: var(--surface-card); border: 1px solid var(--border-subtle); font-size: var(--text-sm);
   }
   @media (min-width: 1200px) {
-    .workspace-layout:not(.workspace-layout--simple) { grid-template-columns: 232px minmax(0, 1fr); gap: 1rem; }
+    .workspace-layout:not(.workspace-layout--simple) { grid-template-columns: 300px minmax(0, 1fr); gap: 1rem; }
   }
   .doc-item--aligned {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 0.6rem;
@@ -851,12 +851,10 @@
   }
 
   /* R55, R56, R63: Compact 2-row mobile header (target 112-128px), primary file action above fold, hide desktop shortcuts on touch */
-  .header-desktop-only { display: inline-flex; }
   .header-search-btn { min-inline-size: 0; }
 
   @media (hover: none) and (pointer: coarse) {
-    .kbd-hint,
-    .header-shortcuts-btn {
+    .kbd-hint {
       display: none !important;
     }
   }
@@ -873,24 +871,10 @@
     .brand-title {
       font-size: 1.15rem;
     }
-    .header-desktop-only,
-    .header-shortcuts-btn {
-      display: none;
-    }
     .header-controls {
       flex: 1 1 auto;
       justify-content: flex-end;
       gap: 0.35rem;
-    }
-    .header-privacy-wrap {
-      order: 9;
-      flex: 0 0 auto;
-    }
-    .header-privacy-wrap .privacy-badge {
-      min-block-size: 32px;
-      padding-block: 0.2rem;
-      padding-inline: 0.55rem;
-      font-size: 0.74rem;
     }
     .header-search-btn {
       order: 10;
@@ -1923,26 +1907,6 @@
     }
   }
 
-  .header-font-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 10px;
-    min-block-size: 36px;
-    border-radius: 999px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-card);
-    color: var(--text-primary);
-    font-size: 0.76rem;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  .header-font-chip:hover {
-    border-color: var(--accent-primary);
-    color: var(--accent-primary);
-  }
 
   .tool-io-badge {
     font-size: 0.68rem;

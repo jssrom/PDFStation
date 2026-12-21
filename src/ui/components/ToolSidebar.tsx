@@ -154,7 +154,7 @@ export function ToolSidebar({
                       onClick={() => { onSelectTool(item.id); }}
                     >
                       <span className="tool-tab-name" title={isAr ? item.nameAr : item.nameEn}>{isAr ? item.nameAr : item.nameEn}</span>
-                      {/* Design 3 preview: the badge only when the result is not a PDF (Word, Excel, images, a report). */}
+                      {/* The badge only when the result is not a PDF (Word, Excel, images, a report): nearly every tool is PDF → PDF. */}
                       {getToolIoFlowBadge(item.id, isAr) !== 'PDF → PDF' && (
                         <span className="tool-io-badge" aria-hidden="true">{getToolIoFlowBadge(item.id, isAr)}</span>
                       )}

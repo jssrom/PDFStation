@@ -20,10 +20,17 @@ async function assertDesignTokensLoaded(page: Page, expectedTheme: 'dark' | 'lig
 }
 
 async function setThemeViaSettingsMenu(page: Page, mode: 'light' | 'dark'): Promise<void> {
-  const menuBtn = page.getByRole('button', { name: /Privacy & Session Menu|إعدادات الخصوصية/i });
+  const menuBtn = page.getByTestId('header-menu-button');
   await menuBtn.click();
-  // The header also has a theme toggle button with a similar label, so ask for the select box.
+  // The menu also has a quick theme button with a similar label, so ask for the select box.
   await page.getByRole('combobox', { name: /Theme mode|المظهر/i }).selectOption(mode);
+  await menuBtn.click();
+}
+
+async function switchLanguageViaMenu(page: Page): Promise<void> {
+  const menuBtn = page.getByTestId('header-menu-button');
+  await menuBtn.click();
+  await page.getByRole('button', { name: /Switch language|تبديل اللغة/i }).click();
   await menuBtn.click();
 }
 
@@ -38,7 +45,10 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+    // The privacy badge lives in the header menu.
+    await page.getByTestId('header-menu-button').click();
     await expect(page.getByTestId('privacy-badge')).toBeVisible();
+    await page.getByTestId('header-menu-button').click();
 
     await assertDesignTokensLoaded(page, 'dark');
     await page.screenshot({ path: 'test-results/visual-snapshots/home-ar-dark.png', fullPage: true });
@@ -47,7 +57,7 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
     await assertDesignTokensLoaded(page, 'light');
     await page.screenshot({ path: 'test-results/visual-snapshots/home-ar-light.png', fullPage: true });
 
-    await page.getByRole('button', { name: /Switch language|تبديل اللغة/i }).click();
+    await switchLanguageViaMenu(page);
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await assertDesignTokensLoaded(page, 'light');
@@ -89,7 +99,7 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
         for (const vp of viewports) {
           await page.setViewportSize(vp);
           await page.goto('/');
-          await expect(page.getByTestId('privacy-badge')).toBeVisible();
+          await expect(page.getByTestId('header-menu-button')).toBeVisible();
           const overflow = await page.evaluate(() => ({
             scrollWidth: document.documentElement.scrollWidth,
             clientWidth: document.documentElement.clientWidth,

@@ -1610,35 +1610,11 @@ export function App() {
               e.target.value = '';
             }}
           />
-          <button
-            type="button"
-            className="header-font-chip header-desktop-only header-extra"
-            title={isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط. اضغط لتغييره.' : 'Your PDF fonts stay untouched — click to change the Arabic font used for added text.'}
-            onClick={() => { globalFontInputRef.current?.click(); }}
-          >
-            <Icon name="pen" size={14} />
-            <span>
-              {options.arabicFontName !== null
-                ? (isAr ? `الخط: ${options.arabicFontName.slice(0, 16)}` : `Font: ${options.arabicFontName.slice(0, 16)}`)
-                : (isAr ? 'الخط العربي: مدمج' : 'Arabic Font: Built-in')}
-            </span>
-          </button>
-          <span className="header-privacy-wrap header-extra">
-            <PrivacyBadge guardState={guardState} capabilities={capabilities} />
-          </span>
           {autoClearRemainingSec !== null && (
             <span className="badge-pill size-check-fail" title={isAr ? 'مؤقت المسح التلقائي للنسخة المحلية على جهاز مشترك' : 'Local shared-computer auto-clear timer'}>
               ⏱ {String(Math.floor(autoClearRemainingSec / 60))}:{String(autoClearRemainingSec % 60).padStart(2, '0')}
             </span>
           )}
-          <button
-            type="button"
-            className={prefs.uiMode === 'advanced' ? 'btn studio-simple header-extra' : 'btn header-desktop-only header-extra'}
-            onClick={() => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); }}
-          >
-            <Icon name={prefs.uiMode === 'simple' ? 'sliders' : 'sparkles'} size={16} />
-            <span>{prefs.uiMode === 'simple' ? (isAr ? 'كل الأدوات' : 'All Tools') : (isAr ? 'الوضع المبسّط' : 'Simple')}</span>
-          </button>
           <button
             type="button"
             className="btn header-search-btn"
@@ -1649,33 +1625,13 @@ export function App() {
             <span>{isAr ? 'بحث عن أداة أو مهمة' : 'Search tools or tasks'}</span>
             {getCommandShortcutHint() !== '' && <kbd className="kbd-hint">{getCommandShortcutHint()}</kbd>}
           </button>
-          {/* The accessible name starts with the visible word, so voice control ("click English") works. */}
-          <button type="button" className="btn btn--sm header-extra" onClick={toggleLocale} aria-label={`${dict.app.switchLanguage} — ${isAr ? 'تبديل اللغة' : 'switch language'}`}>
-            <span lang={isAr ? 'en' : 'ar'}>{dict.app.switchLanguage}</span>
-          </button>
-          <button
-            type="button"
-            className="icon-btn icon-btn--lg header-shortcuts-btn header-extra"
-            aria-label={isAr ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}
-            title="?"
-            onClick={() => { setShortcutsOpen(true); }}
-          >
-            <Icon name="help" size={18} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn icon-btn--lg header-extra"
-            aria-label={dict.app.toggleTheme}
-            onClick={cycleThemePref}
-          >
-            <Icon name={effectiveTheme === 'dark' ? 'sun' : 'moon'} size={18} />
-          </button>
           <div className="privacy-widget">
             <button
               type="button"
               className="icon-btn icon-btn--lg"
               style={{ position: 'relative' }}
               aria-expanded={headerMenuOpen}
+              data-testid="header-menu-button"
               aria-label={isAr ? 'القائمة: اللغة والمظهر والخصوصية' : 'Menu: language, theme and privacy'}
               onClick={() => { setHeaderMenuOpen((prev) => !prev); }}
             >
@@ -1686,13 +1642,14 @@ export function App() {
             </button>
             {headerMenuOpen && (
               <div className="privacy-popover" role="region" aria-label={isAr ? 'خيارات الجلسة' : 'Session Controls'}>
-                {/* Design 2 preview: everything that used to sit in the header, in one place. */}
+                {/* Language, theme, mode, font and shortcuts live here so the header stays small. */}
                 <div className="menu-quick-grid" role="group" aria-label={isAr ? 'إعدادات سريعة' : 'Quick settings'}>
-                  <button type="button" className="menu-quick" onClick={toggleLocale}>
+                  {/* The accessible name starts with the visible word, so voice control ("click English") works. */}
+                  <button type="button" className="menu-quick" onClick={toggleLocale} aria-label={`${dict.app.switchLanguage} — ${isAr ? 'تبديل اللغة' : 'switch language'}`}>
                     <span lang={isAr ? 'en' : 'ar'}>{dict.app.switchLanguage}</span>
                     <small>{isAr ? 'اللغة' : 'Language'}</small>
                   </button>
-                  <button type="button" className="menu-quick" onClick={cycleThemePref}>
+                  <button type="button" className="menu-quick" onClick={cycleThemePref} aria-label={dict.app.toggleTheme}>
                     <Icon name={effectiveTheme === 'dark' ? 'sun' : 'moon'} size={18} />
                     <small>{isAr ? (effectiveTheme === 'dark' ? 'فاتح' : 'داكن') : effectiveTheme === 'dark' ? 'Light' : 'Dark'}</small>
                   </button>
@@ -1700,11 +1657,16 @@ export function App() {
                     <Icon name={prefs.uiMode === 'simple' ? 'sliders' : 'sparkles'} size={18} />
                     <small>{prefs.uiMode === 'simple' ? (isAr ? 'كل الأدوات' : 'All tools') : (isAr ? 'المبسّط' : 'Simple')}</small>
                   </button>
-                  <button type="button" className="menu-quick" onClick={() => { globalFontInputRef.current?.click(); }}>
+                  <button
+                    type="button"
+                    className="menu-quick"
+                    title={isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط. اضغط لتغييره.' : 'Your PDF fonts stay untouched — click to change the Arabic font used for added text.'}
+                    onClick={() => { globalFontInputRef.current?.click(); }}
+                  >
                     <Icon name="pen" size={18} />
                     <small>{options.arabicFontName !== null ? options.arabicFontName.slice(0, 12) : isAr ? 'الخط: مدمج' : 'Font: built-in'}</small>
                   </button>
-                  <button type="button" className="menu-quick menu-quick--wide-hide" onClick={() => { setShortcutsOpen(true); setHeaderMenuOpen(false); }}>
+                  <button type="button" className="menu-quick" onClick={() => { setShortcutsOpen(true); setHeaderMenuOpen(false); }}>
                     <Icon name="help" size={18} />
                     <small>{isAr ? 'الاختصارات' : 'Shortcuts'}</small>
                   </button>
