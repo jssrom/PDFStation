@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import type {
   CornerPlacement,
   FillItemKind,
@@ -182,6 +182,25 @@ export function EverydayToolPanels({
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [savedLayouts, setSavedLayouts] = useState<readonly SavedFormLayout[]>(loadSavedFormLayouts);
+  // Fix a Typo: text size found under each new box, applied to the patch once it is known.
+  const [typoSizeHints, setTypoSizeHints] = useState<Readonly<Record<string, number>>>({});
+  const [typoMatchedSizes, setTypoMatchedSizes] = useState<Readonly<Record<string, number>>>({});
+  useEffect(() => {
+    const ids = Object.keys(typoSizeHints);
+    if (ids.length === 0) return;
+    const patches = everyday.typoPatches;
+    if (patches.some((p) => typoSizeHints[p.id] !== undefined)) {
+      onChange(
+        'typoPatches',
+        patches.map((p) => {
+          const hint = typoSizeHints[p.id];
+          return hint !== undefined ? { ...p, fontSize: hint } : p;
+        }),
+      );
+      setTypoMatchedSizes((prev) => ({ ...prev, ...typoSizeHints }));
+    }
+    setTypoSizeHints({});
+  }, [typoSizeHints, everyday.typoPatches, onChange]);
   const [layoutNameInput, setLayoutNameInput] = useState('');
   const [savedPacketTemplates, setSavedPacketTemplates] = useState<readonly SavedPacketTemplate[]>(loadSavedPacketTemplates);
   const [packetTemplateName, setPacketTemplateName] = useState('');
@@ -982,6 +1001,16 @@ export function EverydayToolPanels({
               fontFamily: everyday.typoDefaultFontFamily,
             };
             onChange('typoPatches', [...everyday.typoPatches, nextPatch]);
+            // Match the size of the text under the box (a heading is not 12 pt).
+            void (async () => {
+              const buf = await loadActivePdfBuffer();
+              if (buf === null) return;
+              const { detectTextSizeUnderBox } = await import('@core/utils/typoFontSize');
+              const size = await detectTextSizeUnderBox(buf, box);
+              if (size === null) return;
+              const fitted = Math.min(36, Math.max(7, size));
+              setTypoSizeHints((prev) => ({ ...prev, [nextPatch.id]: fitted }));
+            })().catch(() => undefined);
           }}
         />
 
@@ -1011,6 +1040,9 @@ export function EverydayToolPanels({
                     onChange('typoPatches', everyday.typoPatches.map((p, i) => (i === idx ? { ...p, fontSize: Math.min(36, Math.max(7, Number(e.target.value) || 12)) } : p)));
                   }}
                 />
+                {typoMatchedSizes[patch.id] === patch.fontSize && (
+                  <small className="field-hint">{isAr ? 'نفس حجم النص الأصلي' : 'Same size as the original text'}</small>
+                )}
                 <button
                   type="button"
                   className="icon-btn"

@@ -82,6 +82,34 @@ function containsBytePattern(haystack: Uint8Array, needleAscii: string): boolean
   return false;
 }
 
+// A PDF name ends at whitespace or a delimiter, so "/AA" must not match inside "/AAAAAA+Cairo-Bold"
+// (the subset-font prefix every Chrome and Skia PDF carries) or "/JS" inside "/JSFoo".
+function isPdfNameTerminator(byte: number | undefined): boolean {
+  if (byte === undefined) return true;
+  return (
+    byte === 0x00 || byte === 0x09 || byte === 0x0a || byte === 0x0c || byte === 0x0d || byte === 0x20 ||
+    byte === 0x28 || byte === 0x29 || byte === 0x3c || byte === 0x3e || byte === 0x5b || byte === 0x5d ||
+    byte === 0x7b || byte === 0x7d || byte === 0x2f || byte === 0x25
+  );
+}
+
+export function containsPdfNameToken(haystack: Uint8Array, nameAscii: string): boolean {
+  const needle = asciiEncoder.encode(nameAscii);
+  if (needle.length === 0 || haystack.length < needle.length) return false;
+  const firstByte = needle[0];
+  if (firstByte === undefined) return false;
+  const limit = haystack.length - needle.length;
+  for (let i = 0; i <= limit; i += 1) {
+    if (haystack[i] !== firstByte) continue;
+    let matched = true;
+    for (let j = 1; j < needle.length; j += 1) {
+      if (haystack[i + j] !== needle[j]) { matched = false; break; }
+    }
+    if (matched && isPdfNameTerminator(haystack[i + needle.length])) return true;
+  }
+  return false;
+}
+
 function extractPdfVersionFromHeader(bytes: Uint8Array): string {
   const headerSlice = bytes.subarray(0, Math.min(64, bytes.byteLength));
   const headerText = new TextDecoder('ascii').decode(headerSlice);
@@ -112,15 +140,15 @@ export async function inspectPdfBuffer(
 
   const rawByteTokenSet = new Set<ScriptToken>();
   for (const token of RAW_UNCONDITIONAL_SCRIPT_TOKENS) {
-    if (containsBytePattern(bytes, token)) {
+    if (containsPdfNameToken(bytes, token)) {
       rawByteTokenSet.add(token);
     }
   }
   if (
-    containsBytePattern(bytes, '/OpenAction') &&
-    (containsBytePattern(bytes, '/JS') ||
-      containsBytePattern(bytes, '/JavaScript') ||
-      containsBytePattern(bytes, '/Launch'))
+    containsPdfNameToken(bytes, '/OpenAction') &&
+    (containsPdfNameToken(bytes, '/JS') ||
+      containsPdfNameToken(bytes, '/JavaScript') ||
+      containsPdfNameToken(bytes, '/Launch'))
   ) {
     rawByteTokenSet.add('/OpenAction');
   }

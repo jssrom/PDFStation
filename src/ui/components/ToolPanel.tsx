@@ -46,6 +46,7 @@ import { UnifiedToolFrame } from './UnifiedToolFrame';
 import { BayanArabicStudio } from './BayanArabicStudio';
 import type { DesignerOptionsState } from './DesignerToolPanels';
 import { DrawingMeasurePanel } from './DrawingMeasurePanel';
+import { MultiPdfSearchPanel } from './MultiPdfSearchPanel';
 import type { Stage6OptionsState } from './TeacherToolPanels';
 
 const CampusToolPanels = lazy(() => import('./CampusToolPanels').then((m) => ({ default: m.CampusToolPanels })));
@@ -337,6 +338,10 @@ export function ToolPanel(props: ToolPanelProps) {
   };
 
   const renderBody = () => {
+    if (activeTool === 'multi-pdf-search') {
+      return <MultiPdfSearchPanel />;
+    }
+
     if (activeTool === 'drawing-measure') {
       return (
         <DrawingMeasurePanel

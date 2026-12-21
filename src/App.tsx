@@ -39,7 +39,7 @@ import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/type
 import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
 import type { DesktopBatchProgress } from '@core/types.securityAndBatch';
-import type { ActiveWorkspaceTool, UnifiedToolOperation } from '@core/types.unified';
+import { isPanelOnlyTool, type ActiveWorkspaceTool, type UnifiedToolOperation } from '@core/types.unified';
 import { getSourceDocBadge, mapWorkerStageToPhase, truncateFilenamePreserveExt, type SourceDocBadge } from '@core/utils/docIdentity';
 import { localizeToolboxError } from '@core/utils/errorLocalizer';
 import { formatPageCount, getCommandShortcutHint } from '@core/utils/i18nHelpers';
@@ -1160,7 +1160,7 @@ export function App() {
 
   const executeTool = useCallback(
     async (wipeMetadata = false) => {
-      if (activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio' || activeTool === 'drawing-measure') return;
+      if (isPanelOnlyTool(activeTool)) return;
       if ((activeTool === 'merge' && workspacePages.length === 0 && docs.length > 0) || (activeTool === 'organize' && activeGridPages.length === 0 && docs.length > 0)) {
         setErrorMsg(isAr ? 'لم تتبقَّ صفحات في الشبكة — اضغط "تراجع" لاستعادتها.' : 'No pages left — click Undo to restore deleted pages.');
         return;
@@ -1339,7 +1339,7 @@ export function App() {
     confirmedFileKey !== activeConfirmKey;
 
   const canRunPrimaryAction = (() => {
-    if (activeJobId !== null || activeTool === 'desktop-batch' || activeTool === 'bayan-arabic-studio' || activeTool === 'drawing-measure') return false;
+    if (activeJobId !== null || isPanelOnlyTool(activeTool)) return false;
     if (needsFileConfirm) return false;
     if (unacknowledgedSignedDocs.length > 0) return false;
     if (activeTool === 'images-to-pdf') return images.length > 0;
@@ -2916,7 +2916,7 @@ export function App() {
                 </>
               );
             })()}
-            {activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
+            {!isPanelOnlyTool(activeTool) && (
               <>
                 <p className="job-plan-summary" role="status">
                   ▸ {buildConcreteJobSummary({
@@ -2962,7 +2962,7 @@ export function App() {
             )}
 
             <div className="unified-status-area" aria-live="assertive" role="status">
-              {disabledReason !== null && !(docs.length === 0 && !hideDropzone && activeTool !== 'images-to-pdf') && activeTool !== 'desktop-batch' && activeTool !== 'bayan-arabic-studio' && activeTool !== 'drawing-measure' && (
+              {disabledReason !== null && !(docs.length === 0 && !hideDropzone && activeTool !== 'images-to-pdf') && !isPanelOnlyTool(activeTool) && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }} role="status">
                   <p className="field-hint" style={{ margin: 0 }}>ℹ {disabledReason}</p>
                   {!hideDropzone && (docs.length === 0 || ((activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && docs.length < 2)) ? (

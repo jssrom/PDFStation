@@ -20,8 +20,6 @@ export function EverydayAndClassroomDrawers({
   const isAr = locale === 'ar';
 
   const [safetyReport, setSafetyReport] = useState<PdfSafetyTrafficLightReport | null>(null);
-  const [multiQuery, setMultiQuery] = useState('');
-  const [multiHits, setMultiHits] = useState<readonly { readonly fileName: string; readonly pageNumber: number; readonly snippet: string }[]>([]);
 
   const [timetableText, setTimetableText] = useState('COMP2101 | 2026-12-28 | 09:00 | Hall B-204\nMATH1040 | 2026-12-30 | 11:30 | Hall A-102');
   const [icsMsg, setIcsMsg] = useState<string | null>(null);
@@ -87,50 +85,6 @@ export function EverydayAndClassroomDrawers({
           </div>
         </details>
 
-        <details className="result-more-menu" data-drawer-id="drawer-multi-pdf-arabic-search">
-          <summary>{isAr ? 'بحث عربي ذكي داخل عدة ملفات PDF دفعة واحدة (يتجاهل التشكيل والهمزات)' : 'Arabic-Aware Search Across Multiple PDFs at Once'}</summary>
-          <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
-            <div className="actions-row" style={{ marginBlockStart: 0 }}>
-              <input
-                type="text"
-                className="text-input"
-                style={{ flex: 1 }}
-                value={multiQuery}
-                onChange={(e) => { setMultiQuery(e.target.value); }}
-                placeholder={isAr ? 'ابحث عن كلمة عربية أو إنجليزية (مثال: اختبار أو البلوشي)...' : 'Search Arabic or English keyword across files...'}
-              />
-              <label className="btn btn--sm btn--primary">
-                <span>{isAr ? 'اختر ملفات PDF للبحث' : 'Pick PDFs to Search'}</span>
-                <input
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  multiple
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    const list = Array.from(e.target.files ?? []);
-                    if (list.length === 0 || multiQuery.trim().length === 0) return;
-                    void Promise.all(list.map(async (f) => ({ fileName: f.name, buffer: await f.arrayBuffer() })))
-                      .then(async (loaded) => {
-                        const { searchAcrossMultiplePdfsArabicAware } = await import('@core/engines/everyday/pdfSafetyAndSearchEngine');
-                        setMultiHits(await searchAcrossMultiplePdfsArabicAware(loaded, multiQuery));
-                      })
-                      .catch(() => { setMultiHits([]); });
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
-            {multiHits.length > 0 && (
-              <ul className="doc-list">
-                {multiHits.slice(0, 12).map((h, i) => (
-                  <li key={`mh-${String(i)}`} style={{ fontSize: '0.82rem' }}>
-                    <strong><bdi>{h.fileName}</bdi></strong> (p.{String(h.pageNumber)}): {h.snippet}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </details>
       </>
     );
   }

@@ -3,6 +3,9 @@ import { inspectPdfBuffer } from '../../inspection/pdfInspector';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { asDocumentId } from '../../types';
 import { cleanArabicExtractedText, normalizeArabicKeyForMatch } from '../arabic/arabicTextCore';
+import { DEFAULT_ARABIC_REPAIR_OPTIONS, runArabicRepairPipeline } from '../arabic/arabicRepairPipeline';
+import { createRobustTextSource } from '../arabic/robustPageText';
+import { reconstructLinesByCoordinates } from '../campus/arabicTextFixer';
 
 /* ============================================================================
  * 1. Normal User #1: "Is this PDF safe to open?" Traffic-Light Inspector
@@ -273,19 +276,26 @@ export async function searchAcrossMultiplePdfsArabicAware(
 ): Promise<readonly MultiPdfSearchHit[]> {
   const loadedDocs: { readonly fileName: string; readonly pageTexts: readonly string[] }[] = [];
   for (const f of files) {
-    const doc = await openLocalPdfJsDocument(new Uint8Array(f.buffer));
+    const bytes = new Uint8Array(f.buffer);
+    const doc = await openLocalPdfJsDocument(bytes);
+    // Pages are read as rebuilt lines, with the same Arabic repair and MuPDF fallback as the
+    // Fix Arabic Text tool; joining raw pdf.js pieces split Arabic words into single letters.
+    const textSource = createRobustTextSource(bytes);
     const pageTexts: string[] = [];
     try {
       for (let i = 1; i <= doc.numPages; i += 1) {
         const p = await doc.getPage(i);
         try {
           const tc = await p.getTextContent();
-          pageTexts.push(tc.items.map((it) => it.str ?? '').join(' '));
+          const { items } = await textSource.pageItems(i - 1, tc.items);
+          const lines = reconstructLinesByCoordinates(items);
+          pageTexts.push(runArabicRepairPipeline(lines, { ...DEFAULT_ARABIC_REPAIR_OPTIONS, directionMode: 'auto' }).repairedText);
         } finally {
           p.cleanup();
         }
       }
     } finally {
+      textSource.close();
       await doc.destroy();
     }
     loadedDocs.push({ fileName: f.fileName, pageTexts });

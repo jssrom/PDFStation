@@ -7,6 +7,7 @@ import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { cleanArabicExtractedText, stripControlAndInvisibleChars } from '../arabic/arabicTextCore';
+import { createRobustTextSource } from '../arabic/robustPageText';
 import {
   clampCanvasDimensions,
   containsArabicScript,
@@ -436,14 +437,16 @@ export async function executeExtractTablesCsv(
   onProgress(10, 'loading-table-parser');
   const doc = await openLocalPdfJsDocument(new Uint8Array(buf));
   const csvLines: string[] = [];
+  const textSource = createRobustTextSource(buf);
 
   try {
     for (let i = 0; i < doc.numPages; i += 1) {
       const page = await doc.getPage(i + 1);
       try {
         const content = await page.getTextContent();
+        const { items } = await textSource.pageItems(i, content.items);
         const cells: PositionedTextCell[] = [];
-        for (const item of content.items) {
+        for (const item of items) {
           const text = stripControlAndInvisibleChars(item.str ?? '').trim();
           const transform = item.transform;
           if (text.length === 0 || transform === undefined) continue;
@@ -466,6 +469,7 @@ export async function executeExtractTablesCsv(
       onProgress(15 + Math.round(((i + 1) / Math.max(1, doc.numPages)) * 80), 'extracting-tables');
     }
   } finally {
+    textSource.close();
     await doc.destroy();
   }
 

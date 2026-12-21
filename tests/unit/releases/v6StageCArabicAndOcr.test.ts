@@ -1,5 +1,4 @@
-import { unzlibSync } from 'fflate';
-import { PDFArray, PDFDocument, PDFName, PDFRawStream, PDFRef, PageSizes, StandardFonts } from 'pdf-lib';
+import { PDFDocument, PageSizes, StandardFonts } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ARABIC_REPAIR_OPTIONS,
@@ -35,7 +34,7 @@ const MOCK_VP = {
 };
 
 describe('v5.0.4 Stage C Arabic Text, Search Redaction & Offline OCR Suite (F21â€“F24)', () => {
-  it('F21: blocks searchable Arabic OCR PDF without an Arabic font and embeds logical /ActualText OCR layers cleanly', async () => {
+  it('F21: blocks searchable Arabic OCR PDF without an Arabic font and writes a plain, extractable OCR layer', async () => {
     const doc = await PDFDocument.create();
     doc.addPage(PageSizes.A4);
     const bytes = await doc.save();
@@ -64,18 +63,10 @@ describe('v5.0.4 Stage C Arabic Text, Search Redaction & Offline OCR Suite (F21â
     drawLogicalInvisibleOcrLine(page, 'Searchable OCR Phrase 2026', font, 20, 700, 12);
     const saved = await outDoc.save({ useObjectStreams: false });
     const rawPdf = new TextDecoder('latin1').decode(saved);
-    expect(rawPdf).toContain('/ActualText');
-    const reloaded = await PDFDocument.load(saved);
-    const contentsObj = reloaded.getPage(0).node.get(PDFName.of('Contents'));
-    const streamRef = contentsObj instanceof PDFArray ? contentsObj.get(0) : contentsObj;
-    const rawStream = streamRef instanceof PDFRef ? reloaded.context.lookup(streamRef) : streamRef;
-    expect(rawStream instanceof PDFRawStream).toBe(true);
-    if (rawStream instanceof PDFRawStream) {
-      const decodedStream = new TextDecoder('latin1').decode(unzlibSync(rawStream.contents));
-      expect(decodedStream).toContain('/Span');
-      expect(decodedStream).toContain('BDC');
-      expect(decodedStream).toContain('EMC');
-    }
+    expect(rawPdf).not.toContain('/ActualText');
+    const mupdf = await import('mupdf');
+    const text = mupdf.Document.openDocument(saved, 'application/pdf').loadPage(0).toStructuredText('').asText();
+    expect(text).toContain('Searchable OCR Phrase 2026');
   });
 
   it('F22: pins all OCR assets under one versioned jsDelivr origin and rejects uncached offline runs without remote download', async () => {
