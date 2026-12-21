@@ -129,6 +129,26 @@ function toolLandingPagesPlugin(): Plugin {
 
 const PKG_VERSION = (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { readonly version: string }).version;
 
+type ModuleInfoLookup = (id: string) => { isEntry: boolean; importers: readonly string[] } | null;
+const loadedAtStart = new Map<string, boolean>();
+
+/** True when a module is reached from the page entry through static imports only. */
+function isLoadedAtStart(id: string, getModuleInfo: ModuleInfoLookup, seen = new Set<string>()): boolean {
+  const known = loadedAtStart.get(id);
+  if (known !== undefined) return known;
+  if (seen.has(id)) return false;
+  seen.add(id);
+  const info = getModuleInfo(id);
+  if (!info) return false;
+  if (info.isEntry) return false; // the entry itself stays in index.js
+  const result = info.importers.some((importer) => {
+    const importerInfo = getModuleInfo(importer);
+    return importerInfo?.isEntry === true || isLoadedAtStart(importer, getModuleInfo, seen);
+  });
+  if (result) loadedAtStart.set(id, true);
+  return result;
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(PKG_VERSION),
@@ -225,31 +245,30 @@ export default defineConfig({
         );
       },
     },
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         hoistTransitiveImports: false,
-        manualChunks(id: string): string | undefined {
-          const norm = id.replace(/\\/g, '/');
-          if (
-            norm.includes('__vite-browser-external') ||
-            norm.includes('commonjsHelpers') ||
-            norm.includes('preload-helper') ||
-            norm.includes('modulepreload-polyfill') ||
-            norm.includes('dynamic-import-helper') ||
-            norm.includes('node_modules/react') ||
-            norm.includes('node_modules/scheduler')
-          ) {
-            return 'vendor-react';
-          }
-          if (norm.includes('node_modules/pdf-lib') || norm.includes('node_modules/@pdf-lib')) {
-            return 'engine-structural';
-          }
-          if (norm.includes('node_modules/pdfjs-dist')) return 'engine-pdfjs';
-          if (norm.includes('node_modules/fflate')) return 'engine-zip';
-          if (norm.includes('node_modules/tesseract.js')) return 'engine-ocr';
-          // Let `mupdf` split naturally from its dynamic import() in wasmLoader.ts
-          // so Rollup never attaches shared helpers or hoists it into index.js.
-          return undefined;
+        codeSplitting: {
+          groups: [
+            {
+              // React plus the small helpers every page needs.
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]|__vite-browser-external|commonjsHelpers|preload-helper|modulepreload-polyfill|dynamic-import-helper/,
+              priority: 50,
+            },
+            { name: 'engine-structural', test: /node_modules[\\/](pdf-lib|@pdf-lib)[\\/]/, priority: 40 },
+            { name: 'engine-pdfjs', test: /node_modules[\\/]pdfjs-dist[\\/]/, priority: 40 },
+            { name: 'engine-zip', test: /node_modules[\\/]fflate[\\/]/, priority: 40 },
+            { name: 'engine-ocr', test: /node_modules[\\/]tesseract\.js[\\/]/, priority: 40 },
+            // `mupdf` splits naturally from its dynamic import() in wasmLoader.ts.
+            {
+              // Everything the start page loads anyway, kept in one file instead of
+              // many small shared chunks (Rolldown splits more finely than Rollup did).
+              name: (id, ctx) => (isLoadedAtStart(id, (m) => ctx.getModuleInfo(m)) ? 'app-shell' : null),
+              test: (id) => !/node_modules[\\/]mupdf[\\/]/.test(id),
+              priority: 10,
+            },
+          ],
         },
       },
     },

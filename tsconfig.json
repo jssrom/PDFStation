@@ -25,12 +25,11 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
 
-    "baseUrl": ".",
     "paths": {
-      "@core/*": ["src/core/*"],
-      "@i18n/*": ["src/i18n/*"],
-      "@ui/*": ["src/ui/*"],
-      "@pwa/*": ["src/pwa/*"]
+      "@core/*": ["./src/core/*"],
+      "@i18n/*": ["./src/i18n/*"],
+      "@ui/*": ["./src/ui/*"],
+      "@pwa/*": ["./src/pwa/*"]
     }
   },
   "include": ["src", "tests", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"],

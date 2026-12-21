@@ -16,9 +16,10 @@ function createTabSessionId(): string {
   return `tab-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-interface IterableDirectoryHandle extends FileSystemDirectoryHandle {
-  entries?: () => AsyncIterableIterator<[string, FileSystemHandle]>;
-}
+// Newer DOM types declare entries() themselves; older browsers may not have it, so keep it optional.
+type IterableDirectoryHandle = Omit<FileSystemDirectoryHandle, 'entries'> & {
+  entries?: () => AsyncIterable<[string, FileSystemHandle]>;
+};
 
 /**
  * Pure lease-expiry check used to decide whether another tab's OPFS temp directory is abandoned (F08).
