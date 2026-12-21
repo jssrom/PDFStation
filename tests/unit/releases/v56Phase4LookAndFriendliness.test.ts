@@ -55,8 +55,10 @@ describe('v5.6.1 Phase 4 — Look, Organization, UI Clarity & Arabic Friendlines
     expect(diagSrc).toContain("kind === 'watermark'");
 
     const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
-    expect(appSrc).toContain('header-font-chip');
-    expect(appSrc).toContain('الخط العربي: مدمج');
+    // v5.9: the font chip moved from the header into the header menu (design 2).
+    expect(appSrc).toContain('className="menu-quick-grid"');
+    expect(appSrc).toContain('globalFontInputRef.current?.click()');
+    expect(appSrc).toContain('الخط: مدمج');
   });
 
   it('Friendliness #1–#8: clean Arabic errors (no English brackets), Arabic ARIA, plain helper panel, OCR ETA, mobile RAM warning & Gulf keywords', () => {

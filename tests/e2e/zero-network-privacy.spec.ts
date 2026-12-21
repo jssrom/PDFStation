@@ -154,7 +154,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
   test('Critical 5: works offline after initial load and processes a PDF without network', async ({ page, context }) => {
     test.setTimeout(90_000); // includes waiting for the ~21 MB precache on slower CI runners
     await page.goto('/', { waitUntil: 'networkidle' });
-    await expect(page.getByTestId('privacy-badge')).toBeVisible();
+    await expect(page.getByTestId('header-menu-button')).toBeVisible();
 
     const samplePdf = await buildRealPdfBuffer();
     const fileInput = page.locator('input[type="file"][accept*="pdf"]').first();

@@ -270,6 +270,7 @@ export function App() {
   const [openingStudio, setOpeningStudio] = useState(() => typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('tool'));
   const [homeGridOpen, setHomeGridOpen] = useState(false);
   const [fileStart, setFileStart] = useState(false);
+  const [recentSheetOpen, setRecentSheetOpen] = useState(false);
   const [progressStageKey, setProgressStageKey] = useState<string>('');
   const [sampleOutcomeNote, setSampleOutcomeNote] = useState<string | null>(null);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
@@ -1609,35 +1610,11 @@ export function App() {
               e.target.value = '';
             }}
           />
-          <button
-            type="button"
-            className="header-font-chip header-desktop-only"
-            title={isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط. اضغط لتغييره.' : 'Your PDF fonts stay untouched — click to change the Arabic font used for added text.'}
-            onClick={() => { globalFontInputRef.current?.click(); }}
-          >
-            <Icon name="pen" size={14} />
-            <span>
-              {options.arabicFontName !== null
-                ? (isAr ? `الخط: ${options.arabicFontName.slice(0, 16)}` : `Font: ${options.arabicFontName.slice(0, 16)}`)
-                : (isAr ? 'الخط العربي: مدمج' : 'Arabic Font: Built-in')}
-            </span>
-          </button>
-          <span className="header-privacy-wrap">
-            <PrivacyBadge guardState={guardState} capabilities={capabilities} />
-          </span>
           {autoClearRemainingSec !== null && (
             <span className="badge-pill size-check-fail" title={isAr ? 'مؤقت المسح التلقائي للنسخة المحلية على جهاز مشترك' : 'Local shared-computer auto-clear timer'}>
               ⏱ {String(Math.floor(autoClearRemainingSec / 60))}:{String(autoClearRemainingSec % 60).padStart(2, '0')}
             </span>
           )}
-          <button
-            type="button"
-            className={prefs.uiMode === 'advanced' ? 'btn studio-simple' : 'btn header-desktop-only'}
-            onClick={() => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); }}
-          >
-            <Icon name={prefs.uiMode === 'simple' ? 'sliders' : 'sparkles'} size={16} />
-            <span>{prefs.uiMode === 'simple' ? (isAr ? 'كل الأدوات' : 'All Tools') : (isAr ? 'الوضع المبسّط' : 'Simple')}</span>
-          </button>
           <button
             type="button"
             className="btn header-search-btn"
@@ -1648,43 +1625,53 @@ export function App() {
             <span>{isAr ? 'بحث عن أداة أو مهمة' : 'Search tools or tasks'}</span>
             {getCommandShortcutHint() !== '' && <kbd className="kbd-hint">{getCommandShortcutHint()}</kbd>}
           </button>
-          {/* The accessible name starts with the visible word, so voice control ("click English") works. */}
-          <button type="button" className="btn btn--sm" onClick={toggleLocale} aria-label={`${dict.app.switchLanguage} — ${isAr ? 'تبديل اللغة' : 'switch language'}`}>
-            <span lang={isAr ? 'en' : 'ar'}>{dict.app.switchLanguage}</span>
-          </button>
-          <button
-            type="button"
-            className="icon-btn icon-btn--lg header-shortcuts-btn"
-            aria-label={isAr ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}
-            title="?"
-            onClick={() => { setShortcutsOpen(true); }}
-          >
-            <Icon name="help" size={18} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn icon-btn--lg"
-            aria-label={dict.app.toggleTheme}
-            onClick={cycleThemePref}
-          >
-            <Icon name={effectiveTheme === 'dark' ? 'sun' : 'moon'} size={18} />
-          </button>
           <div className="privacy-widget">
             <button
               type="button"
               className="icon-btn icon-btn--lg"
               style={{ position: 'relative' }}
               aria-expanded={headerMenuOpen}
-              aria-label={isAr ? 'إعدادات الخصوصية والجلسة' : 'Privacy & Session Menu'}
+              data-testid="header-menu-button"
+              aria-label={isAr ? 'القائمة: اللغة والمظهر والخصوصية' : 'Menu: language, theme and privacy'}
               onClick={() => { setHeaderMenuOpen((prev) => !prev); }}
             >
-              <Icon name="settings" size={18} />
+              <Icon name="menu" size={20} />
               {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
                 <span className="menu-dot" aria-label={isAr ? `تحديث جديد في ${APP_VERSION}` : `New in ${APP_VERSION}`} />
               )}
             </button>
             {headerMenuOpen && (
               <div className="privacy-popover" role="region" aria-label={isAr ? 'خيارات الجلسة' : 'Session Controls'}>
+                {/* Language, theme, mode, font and shortcuts live here so the header stays small. */}
+                <div className="menu-quick-grid" role="group" aria-label={isAr ? 'إعدادات سريعة' : 'Quick settings'}>
+                  {/* The accessible name starts with the visible word, so voice control ("click English") works. */}
+                  <button type="button" className="menu-quick" onClick={toggleLocale} aria-label={`${dict.app.switchLanguage} — ${isAr ? 'تبديل اللغة' : 'switch language'}`}>
+                    <span lang={isAr ? 'en' : 'ar'}>{dict.app.switchLanguage}</span>
+                    <small>{isAr ? 'اللغة' : 'Language'}</small>
+                  </button>
+                  <button type="button" className="menu-quick" onClick={cycleThemePref} aria-label={dict.app.toggleTheme}>
+                    <Icon name={effectiveTheme === 'dark' ? 'sun' : 'moon'} size={18} />
+                    <small>{isAr ? (effectiveTheme === 'dark' ? 'فاتح' : 'داكن') : effectiveTheme === 'dark' ? 'Light' : 'Dark'}</small>
+                  </button>
+                  <button type="button" className="menu-quick" onClick={() => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); setHeaderMenuOpen(false); }}>
+                    <Icon name={prefs.uiMode === 'simple' ? 'sliders' : 'sparkles'} size={18} />
+                    <small>{prefs.uiMode === 'simple' ? (isAr ? 'كل الأدوات' : 'All tools') : (isAr ? 'المبسّط' : 'Simple')}</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="menu-quick"
+                    title={isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط. اضغط لتغييره.' : 'Your PDF fonts stay untouched — click to change the Arabic font used for added text.'}
+                    onClick={() => { globalFontInputRef.current?.click(); }}
+                  >
+                    <Icon name="pen" size={18} />
+                    <small>{options.arabicFontName !== null ? options.arabicFontName.slice(0, 12) : isAr ? 'الخط: مدمج' : 'Font: built-in'}</small>
+                  </button>
+                  <button type="button" className="menu-quick" onClick={() => { setShortcutsOpen(true); setHeaderMenuOpen(false); }}>
+                    <Icon name="help" size={18} />
+                    <small>{isAr ? 'الاختصارات' : 'Shortcuts'}</small>
+                  </button>
+                </div>
+                <div className="menu-privacy-line"><PrivacyBadge guardState={guardState} capabilities={capabilities} /></div>
                 <h3 className="popover-title">{isAr ? 'إعدادات الخصوصية والجلسة' : 'Privacy & Session'}</h3>
                 {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
                   <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
@@ -3212,6 +3199,21 @@ export function App() {
         </main>
       </div>
 
+      {(studioHome || homeGridOpen || showFileStart) && (
+        <nav className="phone-bottom-bar" aria-label={isAr ? 'التنقل' : 'Navigation'}>
+          <button type="button" onClick={() => { setHomeGridOpen(true); window.scrollTo({ top: 0 }); }}><Icon name="layout-grid" size={22} /><span>{isAr ? 'الأدوات' : 'Tools'}</span></button>
+          <button type="button" onClick={() => { setPaletteOpen(true); }}><Icon name="search" size={22} /><span>{isAr ? 'بحث' : 'Search'}</span></button>
+          <button type="button" onClick={() => { setHeaderMenuOpen(false); setRecentSheetOpen((o) => !o); }} aria-expanded={recentSheetOpen}><Icon name="undo" size={22} /><span>{isAr ? 'الأخيرة' : 'Recent'}</span></button>
+          <button type="button" onClick={() => { setRecentSheetOpen(false); setHeaderMenuOpen(true); window.scrollTo({ top: 0 }); }}><Icon name="settings" size={22} /><span>{isAr ? 'الإعدادات' : 'Settings'}</span></button>
+        </nav>
+      )}
+      {recentSheetOpen && (studioHome || homeGridOpen || showFileStart) && (
+        <div className="phone-recent-sheet" role="dialog" aria-label={isAr ? 'الأدوات الأخيرة' : 'Recent tools'}>
+          {prefs.recentTools.length === 0 ? <p className="field-hint">{isAr ? 'لا أدوات بعد.' : 'No tools yet.'}</p> : prefs.recentTools.slice(0, 6).map((t) => (
+            <button key={t} type="button" className="btn" onClick={() => { setRecentSheetOpen(false); selectTool(t); }}>{toolLabelById.get(t) ?? t}</button>
+          ))}
+        </div>
+      )}
       <AppFooter
         appVersion={APP_VERSION}
         activeTool={activeTool}

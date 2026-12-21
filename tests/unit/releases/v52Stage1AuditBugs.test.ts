@@ -261,7 +261,8 @@ describe('v5.2.0 Stage 1 Review Bug Fixes Suite (Bugs 01–17)', () => {
     expect(INITIAL_STAGE6.omrReadQuestionCount).toBe(40);
 
     const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
-    expect(appSrc).toContain('className="header-privacy-wrap"');
+    // v5.9: the privacy badge moved from the header into the header menu (design 2).
+    expect(appSrc).toContain('className="menu-privacy-line"');
     expect(appSrc).toContain("if (activeTool === 'sign-handwritten') return docs.length > 0 && signaturePng !== null;");
 
     const intentSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/components/IntentHome.tsx'), 'utf8');
