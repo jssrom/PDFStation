@@ -176,6 +176,7 @@ import { ShortcutsModal } from '@ui/components/ShortcutsModal';
 import { StyleGuideView } from '@ui/components/StyleGuideView';
 import { WelcomeRoleCard } from '@ui/components/WelcomeRoleCard';
 import { IntentHome } from '@ui/components/IntentHome';
+import { FileStartPanel } from '@ui/components/FileStartPanel';
 import { LightboxModal } from '@ui/components/LightboxModal';
 import { PanicClearButton } from '@ui/components/PanicClearButton';
 import { PrivacyBadge } from '@ui/components/PrivacyBadge';
@@ -268,6 +269,7 @@ export function App() {
   const [shelfExpanded, setShelfExpanded] = useState(false);
   const [openingStudio, setOpeningStudio] = useState(() => typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('tool'));
   const [homeGridOpen, setHomeGridOpen] = useState(false);
+  const [fileStart, setFileStart] = useState(false);
   const [progressStageKey, setProgressStageKey] = useState<string>('');
   const [sampleOutcomeNote, setSampleOutcomeNote] = useState<string | null>(null);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
@@ -1360,6 +1362,19 @@ export function App() {
 
   const studioHome = prefs.uiMode === 'simple' && docs.length === 0 && activeTool === 'merge' &&
     openingStudio && errorMsg === null && result === null && activeJobId === null;
+
+  // Design 1 (v5.9): files added from the home screen open "What do you want to do with this
+  // file?" (facts + fitting tools) instead of dropping straight into Merge.
+  const wasStudioHomeRef = useRef(false);
+  const prevDocCountRef = useRef(0);
+  if (studioHome) wasStudioHomeRef.current = true;
+  useEffect(() => {
+    if (prevDocCountRef.current === 0 && docs.length > 0 && wasStudioHomeRef.current) setFileStart(true);
+    if (docs.length === 0) setFileStart(false);
+    if (docs.length > 0) wasStudioHomeRef.current = false;
+    prevDocCountRef.current = docs.length;
+  }, [docs.length]);
+  const showFileStart = fileStart && docs.length > 0 && prefs.uiMode === 'simple' && result === null && activeJobId === null;
   const hideDropzone = getToolEntry(activeTool).hideDropzone === true;
 
   const activeConfirmKey = targetDoc !== null ? `${activeTool}:${targetDoc.id}` : null;
@@ -2078,7 +2093,15 @@ export function App() {
         </details>
       )}
 
-      {prefs.uiMode === 'simple' && !studioHome && !homeGridOpen && (
+      {showFileStart && (
+        <FileStartPanel
+          reports={docs.map((d) => d.report)}
+          onPickTool={(tool) => { setFileStart(false); selectTool(tool); }}
+          onShowAllTools={() => { setFileStart(false); setHomeGridOpen(true); }}
+        />
+      )}
+
+      {prefs.uiMode === 'simple' && !studioHome && !homeGridOpen && !showFileStart && (
         <nav className="active-job-breadcrumb" aria-label={isAr ? 'مسار الأداة الحالية' : 'Active tool breadcrumb'}>
           <span>
             {isAr ? 'المهمة الحالية' : 'Active job'} › <strong>{toolLabelById.get(activeTool) ?? activeTool}</strong>
@@ -2094,7 +2117,7 @@ export function App() {
         </nav>
       )}
 
-      <div hidden={studioHome} className={prefs.uiMode === 'simple' ? 'workspace-layout workspace-layout--simple' : 'workspace-layout'}>
+      <div hidden={studioHome || showFileStart} className={prefs.uiMode === 'simple' ? 'workspace-layout workspace-layout--simple' : 'workspace-layout'}>
         {prefs.uiMode === 'advanced' && (
           <ToolSidebar
             activeTool={activeTool}
@@ -3140,6 +3163,7 @@ export function App() {
               onArtifactDownloaded={() => { setHasUndownloadedOutput(false); }}
               onRepeatOnAnotherFile={() => { void handleRepeatOnAnotherFile(); }}
               onStartOver={() => { void clearWorkspace(); }}
+              {...(lastComparedDocId !== null ? { sourceBytes: docs.find((d) => d.id === lastComparedDocId)?.report.fileSizeBytes ?? 0 } : {})}
             />
           )}
           {sessionOutputs.length > 0 && (
