@@ -6,7 +6,7 @@
   .tool-tab--active:hover {
     background: var(--accent-strong);
     border-color: var(--accent-strong);
-    color: #ffffff;
+    color: var(--accent-on-primary);
   }
 
   .audience-filter-bar {
@@ -29,7 +29,7 @@
   .audience-pill--active {
     background: var(--accent-strong);
     border-color: var(--accent-strong);
-    color: #ffffff;
+    color: var(--accent-on-primary); /* dark text on the light violet in dark mode (contrast 4.5:1+) */
   }
   .sidebar-group-toggle {
     inline-size: 100%;
@@ -90,7 +90,7 @@
   }
   .unified-mode-tab--active {
     background: var(--accent-strong);
-    color: #ffffff;
+    color: var(--accent-on-primary); /* dark text on the light violet in dark mode (contrast 4.5:1+) */
   }
   .working-on-chip {
     display: inline-flex;
@@ -108,7 +108,7 @@
   .btn--primary {
     background: var(--accent-strong);
     border-color: var(--accent-strong);
-    color: #ffffff;
+    color: var(--accent-on-primary);
   }
   .btn--primary:hover:not(:disabled) {
     filter: brightness(1.08);
@@ -224,7 +224,7 @@
   }
   .segmented-option--active {
     background: var(--accent-strong);
-    color: #ffffff;
+    color: var(--accent-on-primary); /* dark text on the light violet in dark mode (contrast 4.5:1+) */
   }
 
   /* UI 5: Unified Status Area */
@@ -1120,14 +1120,6 @@
     color: var(--status-info);
     border-color: var(--status-info-border);
     background: var(--status-info-bg);
-  }
-
-  .mobile-drawer-toggle { display: none; }
-  @media (max-width: 768px) {
-    .mobile-drawer-toggle { display: inline-flex; }
-    .tool-panel-drawer-wrap[data-drawer-open='false'] {
-      display: none;
-    }
   }
 
   [data-low-vision='true'] {

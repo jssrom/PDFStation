@@ -193,8 +193,6 @@ export interface ToolPanelProps {
   readonly activeDocAttachmentCount?: number;
   readonly activeDocAttachmentNames?: readonly string[];
   readonly presentationMode?: boolean;
-  readonly canRunPrimaryAction?: boolean;
-  readonly hasResult?: boolean;
   readonly plainLanguageMode?: boolean;
 }
 
@@ -1066,9 +1064,6 @@ export function ToolPanel(props: ToolPanelProps) {
       activeDocName={props.activeDocName}
       totalDocsCount={props.totalDocsCount}
       isDesktopRuntime={props.isDesktopRuntime}
-      hasRequiredFiles={props.hasDocs}
-      canRun={props.canRunPrimaryAction === true}
-      hasResult={props.hasResult === true}
       plainLanguageMode={props.plainLanguageMode === true}
       {...(props.defaultDigits !== undefined ? { digitStyle: props.defaultDigits } : {})}
     >

@@ -17,9 +17,8 @@ const PAGES: readonly { readonly name: string; readonly path: string }[] = [
   { name: 'search many PDFs', path: '/?tool=multi-pdf-search' },
 ];
 
-// Known, tracked: the colour-contrast of a few small badges is being reworked with the design
-// changes (see docs/ARCHITECTURE.md, "Design"). Everything else must pass.
-const TEMPORARILY_TOLERATED = new Set<string>(['color-contrast']);
+// Nothing is tolerated: colour contrast is checked too (v5.9, suggestion 15).
+const TEMPORARILY_TOLERATED = new Set<string>();
 
 async function scan(page: Page): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -34,13 +33,14 @@ async function scan(page: Page): Promise<void> {
   ).toEqual([]);
 }
 
-for (const locale of ['ar', 'en'] as const) {
-  test.describe(`accessibility (${locale})`, () => {
+for (const locale of ['ar', 'en'] as const) for (const theme of ['dark', 'light'] as const) {
+  test.describe(`accessibility (${locale}, ${theme})`, () => {
     test.beforeEach(async ({ page }) => {
-      await page.addInitScript((loc) => {
+      await page.addInitScript(([loc, thm]) => {
         window.localStorage.setItem('pdftoolbox.locale', loc);
+        window.localStorage.setItem('pdftoolbox.theme.mode.v1', thm);
         window.localStorage.setItem('pdfstation.spotlight.v55.dismissed', '1');
-      }, locale);
+      }, [locale, theme] as const);
     });
 
     for (const p of PAGES) {

@@ -82,3 +82,17 @@ export function localizeToolboxError(
     ? 'تعذّر إكمال المعالجة المحلية لهذا الملف. تحقّق من سلامة الملف أو جرّب أداة «إصلاح ملف PDF تالف».'
     : 'An unexpected error occurred during local processing. Please try again.';
 }
+
+const KNOWN_CODES: ReadonlySet<string> = new Set<PdfToolboxErrorCode>([
+  'UNSUPPORTED_FILE_TYPE', 'ENCRYPTED_PDF_REQUIRES_PASSWORD', 'CORRUPTED_PDF_STRUCTURE', 'INVALID_PAGE_RANGE',
+  'EMPTY_PAGE_SELECTION', 'MEMORY_LIMIT_EXCEEDED', 'OPFS_NOT_AVAILABLE', 'WASM_MODULE_LOAD_FAILED',
+  'OCR_MODELS_NOT_INSTALLED', 'ARABIC_FONT_REQUIRED', 'ALREADY_UNLOCKED', 'ZIP_LIMIT_EXCEEDED',
+  'JOB_CANCELLED', 'NO_TEXT_LAYER', 'UNKNOWN_PROCESSING_ERROR',
+]);
+
+/** The error's type, when the worker or an engine gave one (used to pick a fix button). */
+export function toolboxErrorCodeOf(err: unknown): PdfToolboxErrorCode | null {
+  if (typeof err !== 'object' || err === null) return null;
+  const code = (err as { readonly code?: unknown }).code;
+  return typeof code === 'string' && KNOWN_CODES.has(code) ? (code as PdfToolboxErrorCode) : null;
+}

@@ -74,8 +74,10 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
 
     await page.getByRole('button', { name: /Back to App|العودة للتطبيق/i }).click();
     await page.getByRole('button', { name: /All Tools|كل الأدوات/i }).first().click();
-    await expect(page.getByRole('tab', { name: /Student|طالب/i })).toBeVisible();
-    await expect(page.getByRole('tab', { name: /Teacher|معلم/i })).toBeVisible();
+    // One "Tools for" choice instead of a row of role chips (v5.9).
+    const roleChoice = page.getByRole('combobox', { name: /Filter tools by role|تصفية الأدوات حسب الاستخدام/i });
+    await expect(roleChoice.locator('option', { hasText: /Students|الطلاب/ })).toHaveCount(1);
+    await expect(roleChoice.locator('option', { hasText: /Teachers|المعلمين/ })).toHaveCount(1);
   });
 
   test('audits zero horizontal overflow across 320px, 390px, 768px & 1280px in AR/EN and Light/Dark', async ({ page }) => {

@@ -27,7 +27,8 @@ export function normalizeToToolboxError(error: unknown): PdfToolboxError {
     return error.toPayload();
   }
   if (error instanceof Error) {
-    if (error.message.includes('Encrypted')) {
+    // pdf-lib says "Encrypted"; MuPDF and pdf.js say "password" or "encrypted".
+    if (/encrypt|password/i.test(error.message)) {
       return {
         code: 'ENCRYPTED_PDF_REQUIRES_PASSWORD',
         message: 'Document is encrypted and requires a password.',
