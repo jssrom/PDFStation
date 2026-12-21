@@ -23,6 +23,11 @@ updates:
       # (see src/core/engines/campus/ocrAssetCache.ts); update them deliberately.
       - dependency-name: tesseract.js
       - dependency-name: tesseract.js-core
+      # TypeScript is installed twice: "typescript7" does the fast type check, and
+      # "typescript" stays on 6.0 because the lint tool (typescript-eslint) can't use 7 yet.
+      # Move "typescript" to 7 when typescript-eslint supports it.
+      - dependency-name: typescript
+        versions: ['>=6.1.0']
 
   - package-ecosystem: github-actions
     directory: /
