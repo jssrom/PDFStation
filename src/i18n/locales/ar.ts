@@ -32,7 +32,7 @@ export const arDictionary: I18nDictionary = {
     clearAll: 'مسح الكل',
     wipeMetadataForPrivacy: 'مسح جميع البيانات الوصفية للخصوصية',
   },
-  audiences: { all: 'الكل', everyday: 'يومي', student: 'طالب', teacher: 'معلم' },
+  audiences: { all: 'الكل', everyday: 'يومي', student: 'طالب', teacher: 'معلم', designer: 'مصمم' },
   workspace: {
     workingOn: 'يعمل حالياً على:',
     modeSwitchLabel: 'اختر وضع التشغيل',

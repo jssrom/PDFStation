@@ -39,6 +39,7 @@ export interface I18nDictionary {
     readonly everyday: string;
     readonly student: string;
     readonly teacher: string;
+    readonly designer: string;
   };
   readonly workspace: {
     readonly workingOn: string;
