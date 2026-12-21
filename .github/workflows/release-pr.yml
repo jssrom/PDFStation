@@ -1,0 +1,101 @@
+name: Release — Version Number & Changelog
+
+# Suggestion 14 (v5.9). After every push to main:
+# - If new features or fixes have landed, open (or update) a pull request "Release X.Y.Z" that
+#   raises the version everywhere (scripts/bump-version.mjs) and adds them to CHANGELOG.md.
+# - When that pull request is merged, tag vX.Y.Z and publish the GitHub release.
+# Needs: Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      released: ${{ steps.check.outputs.released }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+      - name: Did this push merge a release?
+        id: check
+        run: |
+          now=$(node -p "require('./package.json').version")
+          before=$(git show HEAD^1:package.json 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).version)}catch{console.log('')}})")
+          echo "version=$now" >> "$GITHUB_OUTPUT"
+          if [ "$now" != "$before" ] && ! git rev-parse -q --verify "refs/tags/v$now" >/dev/null; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  tag:
+    needs: plan
+    if: needs.plan.outputs.released == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Tag v${{ needs.plan.outputs.version }}
+        run: |
+          git tag "v${{ needs.plan.outputs.version }}"
+          git push origin "v${{ needs.plan.outputs.version }}"
+
+  publish:
+    # A tag pushed with GITHUB_TOKEN does not start other workflows, so call the release one here.
+    needs: [plan, tag]
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: v${{ needs.plan.outputs.version }}
+    permissions:
+      contents: write
+
+  open-release-pr:
+    needs: plan
+    if: needs.plan.outputs.released != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+      - name: Work out the next version
+        id: next
+        run: node scripts/release-pr.mjs
+      - name: Open or update the release pull request
+        if: steps.next.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.next.outputs.version }}
+          NOTES: ${{ steps.next.outputs.notes }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B release/next
+          git commit -am "chore(release): v$VERSION"
+          git push --force origin release/next
+          body="$(printf 'Merging this publishes **v%s**: the version number changes everywhere, CHANGELOG.md gets the notes below, and a GitHub release is created.\n\n%s' "$VERSION" "$(cat "$NOTES")")"
+          existing=$(gh pr list --head release/next --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --title "Release $VERSION" --body "$body"
+          else
+            gh pr create --base main --head release/next --title "Release $VERSION" --body "$body" \
+              || echo "::warning::Could not open the release pull request. Turn on Settings → Actions → General → 'Allow GitHub Actions to create and approve pull requests'."
+          fi

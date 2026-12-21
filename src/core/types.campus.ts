@@ -212,6 +212,8 @@ export type CampusToolOperation =
       readonly language: OcrLanguage;
       readonly dpi: 150 | 200;
       readonly allowRemoteModelDownload?: boolean;
+      /** 'best': larger, more accurate language models (one-time download, then offline). */
+      readonly modelQuality?: 'standard' | 'best';
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     }
@@ -234,6 +236,11 @@ export type CampusToolOperation =
     }
   | {
       readonly tool: 'extract-tables-csv';
+      readonly documentId: DocumentId;
+      readonly outputFileName: string;
+    }
+  | {
+      readonly tool: 'pdf-to-word';
       readonly documentId: DocumentId;
       readonly outputFileName: string;
     }

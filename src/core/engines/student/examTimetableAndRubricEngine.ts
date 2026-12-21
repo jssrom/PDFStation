@@ -68,7 +68,7 @@ export function parseExamTimetableRows(rawText: string): readonly ExamScheduleEv
     const startTime24 = `${String(rawH).padStart(2, '0')}:${String(rawM).padStart(2, '0')}`;
 
     const courseMatch = /[A-Z]{2,5}\s?\d{3,4}/.exec(line);
-    const hallMatch = /(?:Hall|Room|قاعة|مبنى)\s*[:#-]?\s*([A-Za-z0-9\u0621-\u064A-]+)/i.exec(line);
+    const hallMatch = /(?:Hall|Room|قاعة|مبنى)\s*[:#-]?\s*([A-Za-z0-9\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC-]+)/i.exec(line);
     const strippedCourse = line
       .replace(/\d{4}[/-]\d{1,2}[/-]\d{1,2}/g, '')
       .replace(/\d{1,2}[/-]\d{1,2}[/-]\d{4}/g, '')

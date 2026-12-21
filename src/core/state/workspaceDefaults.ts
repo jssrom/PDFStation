@@ -96,6 +96,7 @@ export const INITIAL_CAMPUS: CampusOptionsState = {
   ocrLanguage: 'ara+eng',
   ocrDpi: 150,
   ocrAllowDownload: false,
+  ocrHighAccuracy: false,
   scannerFilter: 'whiteboard-clean',
   scannerCropInset: 0.04,
   scannerPaperSize: 'A4',

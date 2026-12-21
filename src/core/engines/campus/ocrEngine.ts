@@ -262,7 +262,7 @@ export async function executeOfflineOcr(
     return { text: mapped.map((m) => m.text).join('\n'), lines: mapped };
   };
 
-  const prepared = await prepareLocalOcrWorkerOptions(op.language, op.allowRemoteModelDownload === true);
+  const prepared = await prepareLocalOcrWorkerOptions(op.language, op.allowRemoteModelDownload === true, op.modelQuality ?? 'standard');
   let tesseractWorker: TesseractWorkerLike;
 
   try {

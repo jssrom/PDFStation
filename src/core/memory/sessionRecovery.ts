@@ -4,6 +4,13 @@ import { documentStore } from './opfsStorage';
 
 const RECOVERY_META_KEY = 'pdftoolbox.recovery.session.v1';
 
+/**
+ * Suggestion 7 (v5.9): files kept for "Keep my files on this device temporarily" now really are
+ * temporary. After 24 hours they are no longer offered, and the next start of the app deletes them
+ * (they are not in the keep list given to purgeAbandonedTempSessions).
+ */
+export const SESSION_BACKUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 export interface RecoverableDocMeta {
   readonly id: DocumentId;
   readonly fileName: string;
@@ -33,8 +40,10 @@ export function loadRecoverableSession(): readonly RecoverableDocMeta[] {
     if (raw === null) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
     return parsed
       .filter(isValidMeta)
+      .filter((item) => now - item.savedAt <= SESSION_BACKUP_MAX_AGE_MS && item.savedAt <= now + 60_000)
       .slice(0, 20)
       .map((item) => ({
         id: asDocumentId(item.id),

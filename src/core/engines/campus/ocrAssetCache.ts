@@ -20,6 +20,25 @@ export const PINNED_OCR_ASSETS = {
   langBaseUrl: `https://cdn.jsdelivr.net/gh/naptha/tessdata@${PINNED_TESSDATA_COMMIT}/4.0.0`,
 } as const;
 
+/**
+ * Optional high-accuracy models ("best" LSTM, float) from the same pinned commit: about 11 MB
+ * for Arabic and 12 MB for English instead of 1.7 MB and 10.9 MB. Hashes pinned at build time.
+ */
+export type OcrModelQuality = 'standard' | 'best';
+
+export const BEST_TESSDATA_BASE_URL = `https://cdn.jsdelivr.net/gh/naptha/tessdata@${PINNED_TESSDATA_COMMIT}/4.0.0-best`;
+
+export const BEST_TESSDATA_SHA256: Readonly<Record<string, string>> = {
+  ara: '25c2033f39754d769029183f5f8d9726bd062990260dd1434968e70aa42b6add',
+  eng: '341ff75b44432480cf6cab965c3e7c23fae4de240dfb49fa9604e6008f95a708',
+};
+
+/** Download size of the high-accuracy pack for these languages, in MB, for the UI. */
+export function bestModelDownloadMb(language: string): number {
+  const sizes: Readonly<Record<string, number>> = { ara: 11.5, eng: 12.8 };
+  return parseOcrLanguageCodes(language).reduce((sum, code) => sum + (sizes[code] ?? 0), 0);
+}
+
 export interface OcrAssetIntegritySpec {
   readonly kind: 'js' | 'wasm' | 'gzip';
   readonly minBytes: number;
@@ -43,8 +62,9 @@ export function parseOcrLanguageCodes(language: string): readonly string[] {
   );
 }
 
-export function getPinnedTrainedDataUrl(langCode: string): string {
-  return `${PINNED_OCR_ASSETS.langBaseUrl}/${langCode}.traineddata.gz`;
+export function getPinnedTrainedDataUrl(langCode: string, quality: OcrModelQuality = 'standard'): string {
+  const base = quality === 'best' ? BEST_TESSDATA_BASE_URL : PINNED_OCR_ASSETS.langBaseUrl;
+  return `${base}/${langCode}.traineddata.gz`;
 }
 
 export async function computeBytesSha256Hex(bytes: Uint8Array): Promise<string> {
@@ -137,7 +157,10 @@ export interface OcrCacheReadinessStatus {
 /**
  * Bug 12: Separates OCR runtime readiness (worker + WASM core) from language-pack readiness.
  */
-export async function getOcrCacheReadiness(language: string): Promise<OcrCacheReadinessStatus> {
+export async function getOcrCacheReadiness(
+  language: string,
+  quality: OcrModelQuality = 'standard',
+): Promise<OcrCacheReadinessStatus> {
   const langs = parseOcrLanguageCodes(language);
   const swControlling =
     typeof navigator !== 'undefined' &&
@@ -171,8 +194,8 @@ export async function getOcrCacheReadiness(language: string): Promise<OcrCacheRe
         selfHosted?.langBaseUrl !== undefined &&
         typeof selfHosted.hashes[`${code}.traineddata.gz`] === 'string' &&
         selfHosted.hashes[`${code}.traineddata.gz`]?.length === 64;
-      if (hasBundledLang) continue;
-      if ((await cache.match(getPinnedTrainedDataUrl(code))) === undefined) {
+      if (hasBundledLang && quality === 'standard') continue;
+      if ((await cache.match(getPinnedTrainedDataUrl(code, quality))) === undefined) {
         missingLanguages.push(code);
       }
     }
@@ -295,6 +318,7 @@ async function resolveSelfHostedOcrRuntime(): Promise<{
 export async function prepareLocalOcrWorkerOptions(
   language: string,
   allowRemoteModelDownload: boolean,
+  quality: OcrModelQuality = 'standard',
 ): Promise<PreparedOcrWorkerConfig> {
   const langs = parseOcrLanguageCodes(language);
   const downloadedAssets: string[] = [];
@@ -303,7 +327,9 @@ export async function prepareLocalOcrWorkerOptions(
   const activeWorkerUrl = selfHosted?.workerUrl ?? PINNED_OCR_ASSETS.workerUrl;
   const activeCoreJsUrl = selfHosted?.coreJsUrl ?? PINNED_OCR_ASSETS.coreJsUrl;
   const activeCoreWasmUrl = selfHosted?.coreWasmUrl ?? PINNED_OCR_ASSETS.coreWasmUrl;
+  const wantsBest = quality === 'best' && langs.every((code) => BEST_TESSDATA_SHA256[code] !== undefined);
   const bundledLangBaseUrl =
+    !wantsBest &&
     selfHosted !== null &&
     selfHosted.langBaseUrl !== null &&
     langs.every((code) => {
@@ -313,8 +339,10 @@ export async function prepareLocalOcrWorkerOptions(
       ? selfHosted.langBaseUrl
       : null;
   const allLangsBundledLocally = bundledLangBaseUrl !== null;
-  const activeLangBaseUrl = bundledLangBaseUrl ?? PINNED_OCR_ASSETS.langBaseUrl;
-  const sourceLabel = allLangsBundledLocally
+  const activeLangBaseUrl = bundledLangBaseUrl ?? (wantsBest ? BEST_TESSDATA_BASE_URL : PINNED_OCR_ASSETS.langBaseUrl);
+  const sourceLabel = wantsBest
+    ? 'high-accuracy language pack (jsDelivr, commit f3b43dc, SHA-256 pinned)'
+    : allLangsBundledLocally
     ? 'bundled in-app OCR pack (0 external requests)'
     : selfHosted !== null
       ? 'self-hosted runtime + jsDelivr tessdata (commit f3b43dc)'
@@ -351,7 +379,11 @@ export async function prepareLocalOcrWorkerOptions(
         },
       },
       ...langs.map((code) => {
-        const bundledHash = allLangsBundledLocally ? selfHosted?.hashes[`${code}.traineddata.gz`] : undefined;
+        const bundledHash = wantsBest
+          ? BEST_TESSDATA_SHA256[code]
+          : allLangsBundledLocally
+            ? selfHosted?.hashes[`${code}.traineddata.gz`]
+            : undefined;
         return {
           label: `${code}.traineddata.gz`,
           url: `${activeLangBaseUrl}/${code}.traineddata.gz`,

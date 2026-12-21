@@ -99,6 +99,12 @@ export function getToolIoFlowBadge(toolId: ActiveWorkspaceTool, isAr: boolean): 
   if (toolId === 'photo-to-text') {
     return isAr ? `نص${arrow}صورة` : `Photo${arrow}TXT`;
   }
+  if (toolId === 'pdf-to-word') {
+    return isAr ? `Word${arrow}PDF` : `PDF${arrow}Word`;
+  }
+  if (toolId === 'verify-signature') {
+    return isAr ? `تقرير${arrow}PDF` : `PDF${arrow}Report`;
+  }
   if (toolId === 'multi-pdf-search') {
     return isAr ? `نتائج بحث${arrow}PDF` : `PDFs${arrow}Matches`;
   }

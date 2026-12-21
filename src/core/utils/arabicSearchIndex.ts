@@ -16,7 +16,10 @@ export function normalizeArabicForSearch(raw: string, caseSensitive = false): st
   )
     .replace(TASHKEEL_AND_TATWEEL_RX, '')
     .replace(/[أإآٱ]/g, 'ا')
-    .replace(/[یى]/g, 'ي')
+    .replace(/[یىے]/g, 'ي')
+    // Persian and Urdu forms of heh and teh marbuta match the Arabic ones.
+    .replace(/[ہھۀە]/g, 'ه')
+    .replace(/ۃ/g, 'ة')
     .replace(/ک/g, 'ك');
   return caseSensitive ? step : step.toLowerCase();
 }

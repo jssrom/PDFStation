@@ -58,6 +58,7 @@ function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
     case 'text/css': return '.css';
     case 'text/calendar': return '.ics';
     case 'application/json': return '.json';
+    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': return '.docx';
   }
 }
 

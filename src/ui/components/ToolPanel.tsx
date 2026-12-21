@@ -47,6 +47,7 @@ import { BayanArabicStudio } from './BayanArabicStudio';
 import type { DesignerOptionsState } from './DesignerToolPanels';
 import { DrawingMeasurePanel } from './DrawingMeasurePanel';
 import { MultiPdfSearchPanel } from './MultiPdfSearchPanel';
+import { SignatureCheckPanel } from './SignatureCheckPanel';
 import type { Stage6OptionsState } from './TeacherToolPanels';
 
 const CampusToolPanels = lazy(() => import('./CampusToolPanels').then((m) => ({ default: m.CampusToolPanels })));
@@ -107,6 +108,9 @@ export interface ToolPanelProps {
   readonly activeDocName: string | null;
   readonly isPinned: boolean;
   readonly onTogglePin: () => void;
+  readonly onCopySettingsLink?: () => void;
+  readonly settingsLinkCopied?: boolean;
+  readonly settingsFromLink?: boolean;
   readonly options: ToolOptionsState;
   readonly onChange: <K extends keyof ToolOptionsState>(key: K, value: ToolOptionsState[K]) => void;
   readonly campus: CampusOptionsState;
@@ -340,6 +344,10 @@ export function ToolPanel(props: ToolPanelProps) {
   const renderBody = () => {
     if (activeTool === 'multi-pdf-search') {
       return <MultiPdfSearchPanel />;
+    }
+
+    if (activeTool === 'verify-signature') {
+      return <SignatureCheckPanel docKey={props.selectedDocId} loadPdfBuffer={props.loadActivePdfBuffer} />;
     }
 
     if (activeTool === 'drawing-measure') {
@@ -1076,11 +1084,27 @@ export function ToolPanel(props: ToolPanelProps) {
           </button>
           {showGuide && <span className="micro-guide-text">{isAr ? guide.ar : guide.en}</span>}
         </div>
+        {props.onCopySettingsLink !== undefined && (
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={props.onCopySettingsLink}
+            title={isAr ? 'انسخ رابطاً يفتح هذه الأداة بنفس الإعدادات (دون ملفات أو نصوص شخصية)' : 'Copy a link that opens this tool with the same settings (no files, no personal text)'}
+          >
+            <Icon name="share" size={14} />{' '}
+            {props.settingsLinkCopied === true ? (isAr ? 'نُسخ الرابط ✓' : 'Link copied ✓') : isAr ? 'رابط بالإعدادات' : 'Settings link'}
+          </button>
+        )}
         <button type="button" className="btn btn--sm" onClick={onTogglePin} title={isAr ? 'تثبيت في المفضلة' : 'Pin to Favorites'}>
           <Icon name={isPinned ? 'star-filled' : 'star'} size={14} />{' '}
           {isAr ? (isPinned ? 'مثبّت' : 'تثبيت') : isPinned ? 'Pinned' : 'Pin'}
         </button>
       </div>
+      {props.settingsFromLink === true && (
+        <p className="field-hint" role="status" style={{ marginBlock: '0.4rem 0' }}>
+          🔗 {isAr ? 'فُتحت الأداة بإعدادات من رابط مُشارك. راجعها قبل التنفيذ.' : 'Opened with settings from a shared link. Check them before you run.'}
+        </p>
+      )}
       {props.showDocSelector && props.availableDocs.length > 1 && (
         <label className="field" style={{ marginBlockStart: '0.75rem', maxInlineSize: '360px' }}>
           <span>{isAr ? 'الملف المستهدف للمعالجة' : 'Target Document to Process'}</span>

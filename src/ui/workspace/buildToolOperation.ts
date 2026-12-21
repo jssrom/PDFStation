@@ -883,6 +883,7 @@ export async function buildToolOperation(
         language: campus.ocrLanguage,
         dpi: campus.ocrDpi,
         allowRemoteModelDownload: campus.ocrAllowDownload,
+        ...(campus.ocrHighAccuracy ? { modelQuality: 'best' as const } : {}),
         ...(arabicFontBuffer !== null
           ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) }
           : {}),
@@ -904,6 +905,11 @@ export async function buildToolOperation(
       if (primaryDoc === null) return;
       await loadNeeded([primaryDoc.id]);
       operation = { tool: 'extract-images', documentId: primaryDoc.id, outputBaseName: baseName };
+      break;
+    case 'pdf-to-word':
+      if (primaryDoc === null) return;
+      await loadNeeded([primaryDoc.id]);
+      operation = { tool: 'pdf-to-word', documentId: primaryDoc.id, outputFileName: `${baseName}.docx` };
       break;
     case 'extract-tables-csv':
       if (primaryDoc === null) return;

@@ -238,7 +238,7 @@ export function analyzeArabicPassageReadability(rawPassage: string): ArabicReada
   const words = cleaned
     .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
     .split(/\s+/)
-    .map((w) => w.replace(/[^\u0621-\u064AA-Za-z]/g, ''))
+    .map((w) => w.replace(/[^\u0621-\u064A\u066E-\u06D3\u06FA-\u06FCA-Za-z]/g, ''))
     .filter((w) => w.length > 0);
 
   const wordCount = words.length;

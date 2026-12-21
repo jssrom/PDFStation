@@ -23,6 +23,7 @@ export const TEXT_DEPENDENT_TOOLS = new Set<ActiveWorkspaceTool>([
   'chapter-word-count',
   'arabic-text-fixer',
   'extract-tables-csv',
+  'pdf-to-word',
   'fix-typo',
   'auto-straighten',
 ]);

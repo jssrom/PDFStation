@@ -4,11 +4,13 @@ import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { buildLandingPageFiles } from './src/core/registry/toolLandingPages';
 
 const OCR_CDN_PATHS = [
   'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/',
   'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.0/',
   'https://cdn.jsdelivr.net/gh/naptha/tessdata@f3b43dc/4.0.0/',
+  'https://cdn.jsdelivr.net/gh/naptha/tessdata@f3b43dc/4.0.0-best/',
 ].join(' ');
 
 const PROD_CSP = [
@@ -77,6 +79,54 @@ function selfHostOcrRuntimePlugin(): Plugin {
   };
 }
 
+/**
+ * Suggestion 17 (v5.9): the two web fonts were only requested once the app had rendered text, so
+ * the page re-flowed ~0.4 s after load (Lighthouse layout shift 0.59). Preloading them from the HTML
+ * starts both downloads with the page.
+ */
+function preloadWebFontsPlugin(): Plugin {
+  let base = '/';
+  return {
+    name: 'pdfstation-preload-fonts',
+    apply: 'build',
+    configResolved(config): void {
+      base = config.base;
+    },
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        const fonts = Object.keys(ctx.bundle ?? {}).filter((f) => f.endsWith('.woff2') && /(dm-sans|alexandria)/i.test(f));
+        const links = fonts
+          .map((f) => `<link rel="preload" href="${base}${f}" as="font" type="font/woff2" crossorigin />`)
+          .join('\n    ');
+        return links.length > 0 ? html.replace('</title>', `</title>\n    ${links}`) : html;
+      },
+    },
+  };
+}
+
+/**
+ * Suggestion 9 (v5.9): writes dist/tools/<id>/index.html for every tool, sitemap.xml and robots.txt
+ * so search engines can find each tool. See src/core/registry/toolLandingPages.ts.
+ */
+function toolLandingPagesPlugin(): Plugin {
+  let base = '/';
+  return {
+    name: 'pdfstation-tool-landing-pages',
+    apply: 'build',
+    configResolved(config): void {
+      base = config.base;
+    },
+    generateBundle(): void {
+      const origin = process.env.SITE_ORIGIN ?? 'https://jssrom.github.io';
+      const lastModified = new Date().toISOString().slice(0, 10);
+      for (const file of buildLandingPageFiles({ origin, base }, lastModified)) {
+        this.emitFile({ type: 'asset', fileName: file.fileName, source: file.source });
+      }
+    },
+  };
+}
+
 const PKG_VERSION = (JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf8')) as { readonly version: string }).version;
 
 export default defineConfig({
@@ -87,6 +137,8 @@ export default defineConfig({
   plugins: [
     react(),
     strictProductionCspPlugin(),
+    preloadWebFontsPlugin(),
+    toolLandingPagesPlugin(),
     selfHostOcrRuntimePlugin(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -94,10 +146,13 @@ export default defineConfig({
       workbox: {
         importScripts: ['./sw-worker-csp.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf,wasm,mjs}'],
-        globIgnores: ['**/engine-ocr*', '**/ocr/**'],
+        // Tool landing pages are for search engines and first visits; the app does not need them offline.
+        globIgnores: ['**/engine-ocr*', '**/ocr/**', '**/tools/**', 'sitemap.xml', 'robots.txt'],
         maximumFileSizeToCacheInBytes: 35 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
+        // Let /tools/<id>/ load its own page even when the service worker controls the site.
+        navigateFallbackDenylist: [/\/tools\//],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/(?:npm\/(?:@?tesseract\.js[^/]*)|gh\/naptha\/tessdata)/i,

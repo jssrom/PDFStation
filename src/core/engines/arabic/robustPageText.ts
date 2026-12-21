@@ -54,11 +54,11 @@ interface MuPdfTextDocument {
 // eslint-disable-next-line no-control-regex
 const CONTROL_RX = /[\u0001-\u0008\u000B\u000C\u000E-\u001F]/g;
 const LATIN_GLUED_TO_ARABIC_RX =
-  /(?:[A-Za-z][\u0621-\u064A\uFB50-\uFDFF\uFE70-\uFEFF])|(?:[\u0621-\u064A\uFB50-\uFDFF\uFE70-\uFEFF][A-Za-z])/g;
+  /(?:[A-Za-z][\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFDFF\uFE70-\uFEFF])|(?:[\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC\uFB50-\uFDFF\uFE70-\uFEFF][A-Za-z])/g;
 const SYMBOL_AFTER_ARABIC_RX = /[\u0621-\u065F][#$&*@^_|~`\\]/g;
 // The same vowel mark twice in a row, or a letter-and-mark pair repeated, never occurs in real
 // text: it is how a doubled ActualText reading of vowelled LibreOffice text looks.
-const DOUBLED_MARK_RX = /([\u064B-\u0652])\1|([\u0621-\u064A])([\u064B-\u0652])\2\3/g;
+const DOUBLED_MARK_RX = /([\u064B-\u0652])\1|([\u0621-\u064A\u066E-\u06D3\u06FA-\u06FC])([\u064B-\u0652])\2\3/g;
 
 /**
  * How damaged a page's text items look: letters lost to U+0000 (Chrome), raw glyph codes left as
