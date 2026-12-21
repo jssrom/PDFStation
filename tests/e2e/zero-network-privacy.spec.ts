@@ -1,5 +1,19 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
+
+/**
+ * Since v5.9, a file added from the home screen opens "What do you want to do with this file?".
+ * These tests then run Merge on it, as before.
+ */
+async function chooseMergeIfAsked(page: Page): Promise<void> {
+  const start = page.getByTestId('file-start');
+  await start.or(page.locator('.doc-item')).first().waitFor({ timeout: 15_000 });
+  if (await start.isVisible()) {
+    await start.getByRole('button', { name: /كل الأدوات|All tools/ }).click();
+    await page.getByRole('button', { name: /^(دمج الملفات|Merge files|دمج ملفات PDF|Merge PDFs)/ }).first().click();
+  }
+}
+
 
 async function buildRealPdfBuffer(): Promise<Buffer> {
   const doc = await PDFDocument.create();
@@ -125,12 +139,13 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
       buffer: pdfBytes,
     });
 
+    await chooseMergeIfAsked(page);
     await expect(page.locator('.doc-item', { hasText: 'sensitive-contract.pdf' }).first()).toBeVisible({ timeout: 15_000 });
 
     // Switch to full Airplane Mode before running local PDF processing
     await context.setOffline(true);
 
-    await page.getByRole('button', { name: /بدء المعالجة|Process Locally|Start Processing|دمج\s+\d+|دمج ملفات|Merge\s+\d+|Merge PDFs/i }).click();
+    await page.locator('.sticky-action-bar > button.btn--primary').click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 15_000 });
 
     expect(externalOrUploadRequests).toEqual([]);
@@ -149,12 +164,13 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
       buffer: samplePdf,
     });
 
+    await chooseMergeIfAsked(page);
     await expect(page.locator('.doc-item', { hasText: 'offline-test.pdf' }).first()).toBeVisible({ timeout: 15_000 });
     // "After initial load" means after the service worker has finished precaching and controls the
     // page. Before that, tool code that has not been fetched yet cannot load offline.
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 45_000 });
     await context.setOffline(true);
-    await page.getByRole('button', { name: /بدء المعالجة|Start Processing|دمج\s+\d+|دمج ملفات|Merge\s+\d+|Merge PDFs/i }).click();
+    await page.locator('.sticky-action-bar > button.btn--primary').click();
     await expect(page.getByTestId('result-card')).toBeVisible({ timeout: 20_000 });
     await context.setOffline(false);
   });

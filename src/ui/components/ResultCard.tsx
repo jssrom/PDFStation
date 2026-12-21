@@ -24,6 +24,7 @@ import {
   type DirectoryHandleLike,
 } from '@core/utils/uxPolishBatch3Utils';
 import { ReadabilityLoupeModal } from './ReadabilityLoupeModal';
+import { ResultThumbnail } from './ResultThumbnail';
 import { getPostSaveLocationHint } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
@@ -82,9 +83,11 @@ export interface ResultCardProps {
   readonly onArtifactDownloaded?: (fileName: string) => void;
   readonly onRepeatOnAnotherFile?: () => void;
   readonly onStartOver: () => void;
+  /** Size of the input file, to show "before → after" on PDF results. */
+  readonly sourceBytes?: number;
 }
 
-export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onJumpToFixTool, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver }: ResultCardProps) {
+export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onJumpToFixTool, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver, sourceBytes }: ResultCardProps) {
   const [downloadedItem, setDownloadedItem] = useState<{ readonly index: number; readonly fileName: string } | null>(null);
   const [feedbackGiven, setFeedbackGiven] = useState<'yes' | 'no' | null>(null);
   const { locale, dict } = useI18n();
@@ -541,54 +544,80 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
 
         return (
           <div key={`${artifact.fileName}-${String(idx)}`} className="artifact-row">
+            {/* Design 5 (v5.9): picture of page 1, before → after size, and the common actions up front. */}
             <div className="result-hero-block">
               <div className="result-hero-meta">
-                <span className="result-hero-thumb" aria-hidden="true">{isPdf ? '📄' : '📦'}</span>
+                {isPdf ? (
+                  <ResultThumbnail
+                    buffer={artifact.buffer}
+                    label={isAr ? 'معاينة النتيجة' : 'Preview the result'}
+                    onOpen={() => { onOpenQuickViewer(safeFinalName, artifact.buffer); }}
+                  />
+                ) : (
+                  <span className="result-hero-thumb" aria-hidden="true">📦</span>
+                )}
                 <div style={{ minInlineSize: 0 }}>
                   <strong className="result-hero-name" title={safeFinalName}><bdi>{safeFinalName}</bdi></strong>
                   <div className="field-hint tabular-num" style={{ margin: 0 }}>
                     <span className="badge-pill">{isAr ? variant.roleLabelAr : variant.roleLabelEn}</span>{' '}
-                    {formatBytes(artifact.byteLength)} · {artifact.mimeType.split('/')[1]?.toUpperCase() ?? 'FILE'}
+                    {formatBytes(artifact.byteLength)} · {artifact.mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ? 'DOCX' : (artifact.mimeType.split('/')[1]?.toUpperCase() ?? 'FILE')}
                   </div>
+                  {isPdf && sourceBytes !== undefined && sourceBytes > 0 && result.artifacts.length === 1 && result.compressionReport === undefined && (
+                    <div className="result-size-change tabular-num" data-testid="result-size-change">
+                      {isAr ? 'قبل' : 'Before'} {formatBytes(sourceBytes)} → {isAr ? 'بعد' : 'after'} {formatBytes(artifact.byteLength)}{' '}
+                      {(() => {
+                        const pct = Math.round(((artifact.byteLength - sourceBytes) / sourceBytes) * 100);
+                        if (pct === 0) return null;
+                        return (
+                          <span className={pct < 0 ? 'result-size-change__down' : 'result-size-change__up'}>
+                            ({pct < 0 ? '−' : '+'}{String(Math.abs(pct))}%)
+                          </span>
+                        );
+                      })()}
+                    </div>
+                  )}
                 </div>
               </div>
+            </div>
+            <div className="result-primary-actions">
               <button
                 type="button"
-                className="btn btn--primary"
+                className="btn btn--primary result-download-btn"
                 disabled={(result.redactionReport?.missedTerms.length ?? 0) > 0 && !partialRedactionConfirmed}
                 onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedItem({ index: idx, fileName: safeFinalName }); onArtifactDownloaded?.(safeFinalName); }}
               >
                 ⬇ {dict.actions.download} ({formatBytes(artifact.byteLength)})
               </button>
-            </div>
-            <div className="actions-row" style={{ marginBlockStart: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div className="actions-row" style={{ marginBlockStart: 0 }}>
-                {isPdf && canCompareBeforeAfter && (
-                  <button type="button" className="btn btn--sm" onClick={() => { onOpenBeforeAfter(artifact.buffer); }}>
-                    ◧ {isAr ? 'مقارنة قبل ↔ بعد' : 'Compare Before ↔ After'}
-                  </button>
-                )}
-                {isPdf && (
-                  <button type="button" className="btn btn--sm" onClick={() => { setLoupeTarget({ fileName: safeFinalName, buffer: artifact.buffer }); }}>
-                    🔎 {isAr ? 'عدسة الوضوح 1:1' : '1:1 Loupe'}
-                  </button>
-                )}
-                {isPdf && (
-                  <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace'); }}>
-                    ➜ {isAr ? 'إرسال إلى أداة أخرى' : 'Send to another tool'}
-                  </button>
-                )}
-              </div>
+              {shareSupportByIdx[idx] === true && (
+                <button type="button" className="btn" onClick={() => { void handleShare(artifact, safeFinalName); }}>
+                  📤 {isAr ? 'مشاركة' : 'Share'}
+                </button>
+              )}
               {isPdf && (
-                <div className="send-badges">
-                  {badges.map((b) => (
-                    <span key={b.label} className={b.ok ? 'send-badge send-badge--ok' : 'send-badge send-badge--over'}>
-                      {b.ok ? '✓' : '×'} {b.label}
-                    </span>
-                  ))}
-                </div>
+                <button type="button" className="btn" onClick={() => { onOpenQuickViewer(safeFinalName, artifact.buffer); }}>
+                  👁 {isAr ? 'معاينة' : 'Preview'}
+                </button>
+              )}
+              {isPdf && (
+                <button type="button" className="btn" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace'); }}>
+                  ➜ {isAr ? 'متابعة بأداة أخرى' : 'Continue with another tool'}
+                </button>
+              )}
+              {isPdf && canCompareBeforeAfter && (
+                <button type="button" className="btn" onClick={() => { onOpenBeforeAfter(artifact.buffer); }}>
+                  ◧ {isAr ? 'قبل ↔ بعد' : 'Before ↔ After'}
+                </button>
               )}
             </div>
+            {isPdf && (
+              <div className="send-badges" style={{ marginBlockStart: '0.5rem' }}>
+                {badges.map((b) => (
+                  <span key={b.label} className={b.ok ? 'send-badge send-badge--ok' : 'send-badge send-badge--over'}>
+                    {b.ok ? '✓' : '×'} {b.label}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {isPdf && (
               <div className="next-best-step-bar" role="region" aria-label={isAr ? 'الخطوة التالية المقترحة' : 'Suggested next steps'}>
@@ -630,7 +659,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             </div>
 
             <details className="result-more-menu">
-              <summary>⋯ {isAr ? 'خيارات إضافية (معاينة، متابعة، إعادة تسمية، مشاركة)' : 'More actions (preview, chain, rename, share)'}</summary>
+              <summary>⋯ {isAr ? 'المزيد (إعادة تسمية، الاحتفاظ بالنسختين، عدسة، تكرار)' : 'More (rename, keep both, loupe, repeat)'}</summary>
               <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
                 <label className="field">
                   <span>{isAr ? 'إعادة تسمية الملف قبل التنزيل' : 'Rename file before download'}</span>
@@ -638,28 +667,13 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                 </label>
                 <div className="actions-row" style={{ marginBlockStart: 0 }}>
                   {isPdf && (
-                    <button type="button" className="btn btn--sm" onClick={() => { onOpenQuickViewer(safeFinalName, artifact.buffer); }}>
-                      👁 {isAr ? 'معاينة النتيجة' : 'Preview output'}
-                    </button>
-                  )}
-                  {isPdf && canCompareBeforeAfter && (
-                    <button type="button" className="btn btn--sm" onClick={() => { onOpenBeforeAfter(artifact.buffer); }}>
-                      ◧ {isAr ? 'مقارنة قبل ↔ بعد' : 'Before ↔ After'}
+                    <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'keep-both'); }}>
+                      + {isAr ? 'إضافة بجانب الأصلي' : 'Keep both'}
                     </button>
                   )}
                   {isPdf && (
-                    <>
-                      <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'replace'); }}>
-                        ➜ {isAr ? 'استبدال الأصلي ومتابعة التعديل' : 'Continue (replace original)'}
-                      </button>
-                      <button type="button" className="btn btn--sm" onClick={() => { onContinueWithArtifact(safeFinalName, artifact.buffer, 'keep-both'); }}>
-                        + {isAr ? 'إضافة بجانب الأصلي' : 'Keep both'}
-                      </button>
-                    </>
-                  )}
-                  {shareSupportByIdx[idx] === true && (
-                    <button type="button" className="btn btn--sm" onClick={() => { void handleShare(artifact, safeFinalName); }}>
-                      📤 {isAr ? 'مشاركة فورية' : 'Share'}
+                    <button type="button" className="btn btn--sm" onClick={() => { setLoupeTarget({ fileName: safeFinalName, buffer: artifact.buffer }); }}>
+                      🔎 {isAr ? 'عدسة الوضوح 1:1' : '1:1 Loupe'}
                     </button>
                   )}
                   {onRepeatOnAnotherFile !== undefined && (

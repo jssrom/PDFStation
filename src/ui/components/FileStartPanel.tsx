@@ -1,0 +1,129 @@
+import type { PdfInspectionReport } from '@core/types';
+import type { ActiveWorkspaceTool } from '@core/types.unified';
+import { getToolEntry } from '@core/registry/toolRegistry';
+import { useI18n } from '@i18n/I18nProvider';
+import { Icon } from './Icon';
+
+/**
+ * Design 1 (v5.9): start from the file.
+ *
+ * When files are added from the home screen, the app used to jump straight into Merge. It now
+ * shows what it found in the file (pages, size, scanned or not, password, signature, forms) and
+ * the six tools that fit it best, each with the reason it is suggested.
+ */
+
+export interface FileSuggestion {
+  readonly tool: ActiveWorkspaceTool;
+  readonly reasonAr: string;
+  readonly reasonEn: string;
+}
+
+const PORTAL_LIMIT_BYTES = 2 * 1024 * 1024;
+
+/** The tools that fit these files, most useful first (at most six). */
+export function suggestToolsForFiles(reports: readonly PdfInspectionReport[]): readonly FileSuggestion[] {
+  const out: FileSuggestion[] = [];
+  const add = (tool: ActiveWorkspaceTool, reasonAr: string, reasonEn: string): void => {
+    if (!out.some((s) => s.tool === tool)) out.push({ tool, reasonAr, reasonEn });
+  };
+  const totalBytes = reports.reduce((n, r) => n + r.fileSizeBytes, 0);
+  const anyScanned = reports.some((r) => r.estimatedHasTextLayer === false);
+  const anyEncrypted = reports.some((r) => r.isEncrypted);
+  const anySigned = reports.some((r) => r.hasDigitalSignature);
+  const anyForms = reports.some((r) => r.hasFormFields);
+  const anyMixedSizes = reports.some((r) => r.firstPageGeometryMm?.mixedSizes === true);
+
+  if (reports.length >= 2) add('merge', `لديك ${String(reports.length)} ملفات: اجمعها في ملف واحد`, `You added ${String(reports.length)} files: combine them into one`);
+  if (anyEncrypted) add('unlock', 'الملف محمي بكلمة مرور', 'The file is password-protected');
+  if (anyScanned) add('offline-ocr', 'الملف صور ممسوحة: اجعل نصه قابلاً للبحث والنسخ', 'It is a scan: make its text searchable and copyable');
+  if (anySigned) add('verify-signature', 'الملف موقَّع رقمياً: تحقق من التوقيع', 'It is digitally signed: check the signature');
+  if (anyForms) add('type-and-fill', 'فيه حقول نموذج للتعبئة', 'It has form fields to fill in');
+  if (totalBytes > PORTAL_LIMIT_BYTES) add('compress', 'أكبر من 2 ميجابايت، وهو حد كثير من البوابات', 'Bigger than 2 MB, the limit of many portals');
+  if (anyMixedSizes) add('normalize-pages', 'صفحاته بمقاسات مختلفة', 'Its pages have different sizes');
+  if (!anyScanned) add('pdf-to-word', 'حوّله إلى Word لتعديل النص', 'Turn it into Word to edit the text');
+  add('sign-handwritten', 'وقّعه بخط يدك', 'Sign it by hand');
+  add('organize', 'رتّب الصفحات أو دوّرها أو احذف بعضها', 'Reorder, rotate or delete pages');
+  add('split', 'خذ صفحات معيّنة منه', 'Take some pages out of it');
+  add('compress', 'صغّر حجمه للإرسال', 'Make it smaller to send');
+  add('encrypt', 'احمه بكلمة مرور قبل الإرسال', 'Protect it with a password before sending');
+  return out.slice(0, 6);
+}
+
+function formatBytes(n: number, isAr: boolean): string {
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} ${isAr ? 'ميجابايت' : 'MB'}`;
+  return `${String(Math.max(1, Math.round(n / 1024)))} ${isAr ? 'كيلوبايت' : 'KB'}`;
+}
+
+interface FileStartPanelProps {
+  readonly reports: readonly PdfInspectionReport[];
+  readonly onPickTool: (tool: ActiveWorkspaceTool) => void;
+  readonly onShowAllTools: () => void;
+}
+
+export function FileStartPanel({ reports, onPickTool, onShowAllTools }: FileStartPanelProps) {
+  const { locale } = useI18n();
+  const isAr = locale === 'ar';
+  const suggestions = suggestToolsForFiles(reports);
+
+  return (
+    <section className="file-start" aria-labelledby="file-start-title" data-testid="file-start">
+      <h2 id="file-start-title" className="file-start__title">
+        {reports.length > 1
+          ? isAr ? `ماذا تريد أن تفعل بهذه الملفات (${String(reports.length)})؟` : `What do you want to do with these ${String(reports.length)} files?`
+          : isAr ? 'ماذا تريد أن تفعل بهذا الملف؟' : 'What do you want to do with this file?'}
+      </h2>
+
+      <ul className="file-start__files">
+        {reports.map((r) => {
+          const facts: { readonly key: string; readonly text: string; readonly tone?: 'warn' | 'info' }[] = [
+            { key: 'pages', text: isAr ? `${String(r.pageCount)} صفحة` : `${String(r.pageCount)} page${r.pageCount === 1 ? '' : 's'}` },
+            { key: 'size', text: formatBytes(r.fileSizeBytes, isAr), ...(r.fileSizeBytes > PORTAL_LIMIT_BYTES ? { tone: 'warn' as const } : {}) },
+            r.estimatedHasTextLayer === false
+              ? { key: 'scan', text: isAr ? 'ممسوح ضوئياً (صور بلا نص)' : 'Scanned (images, no text)', tone: 'warn' as const }
+              : { key: 'text', text: isAr ? 'نصه قابل للبحث' : 'Searchable text' },
+          ];
+          if (r.isEncrypted) facts.push({ key: 'lock', text: isAr ? 'محمي بكلمة مرور' : 'Password-protected', tone: 'warn' });
+          if (r.hasDigitalSignature) facts.push({ key: 'sig', text: isAr ? 'موقَّع رقمياً' : 'Digitally signed', tone: 'info' });
+          if (r.hasFormFields) facts.push({ key: 'form', text: isAr ? 'فيه حقول نموذج' : 'Has form fields', tone: 'info' });
+          if ((r.attachmentCount ?? 0) > 0) facts.push({ key: 'att', text: isAr ? `${String(r.attachmentCount ?? 0)} مرفق` : `${String(r.attachmentCount ?? 0)} attachment(s)` });
+          return (
+            <li key={r.documentId} className="file-start__file">
+              <Icon name="file" size={22} />
+              <div>
+                <strong className="file-start__name"><bdi>{r.fileName}</bdi></strong>
+                <ul className="file-start__facts" aria-label={isAr ? 'معلومات الملف' : 'About this file'}>
+                  {facts.map((f) => (
+                    <li key={f.key} className={f.tone !== undefined ? `file-fact file-fact--${f.tone}` : 'file-fact'}>{f.text}</li>
+                  ))}
+                </ul>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <h3 className="file-start__subtitle">
+        {reports.length > 1 ? (isAr ? 'أدوات تناسب ملفاتك' : 'Tools that fit your files') : isAr ? 'أدوات تناسب ملفك' : 'Tools that fit your file'}
+      </h3>
+      <div className="file-start__grid">
+        {suggestions.map((s, i) => {
+          const entry = getToolEntry(s.tool);
+          return (
+            <button
+              key={s.tool}
+              type="button"
+              className={i === 0 ? 'file-start__tool file-start__tool--first' : 'file-start__tool'}
+              onClick={() => { onPickTool(s.tool); }}
+            >
+              <strong>{isAr ? entry.nameAr : entry.nameEn}</strong>
+              <span>{isAr ? s.reasonAr : s.reasonEn}</span>
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" className="btn file-start__all" onClick={onShowAllTools}>
+        <Icon name="layout-grid" size={18} /> {isAr ? 'كل الأدوات' : 'All tools'}
+      </button>
+    </section>
+  );
+}
