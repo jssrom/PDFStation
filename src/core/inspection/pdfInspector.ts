@@ -373,6 +373,9 @@ export async function inspectPdfBuffer(
   } catch {
     isCorrupted = true;
   }
+  // A download that was cut off still opens, but with no pages in it.
+  if (pageCount === 0 && !isEncrypted) isCorrupted = true;
+  if (pageCount === 0) estimatedHasTextLayer = false;
 
   // F12: Separate confirmed parsed-object scripts from unverified raw byte matches.
   // If parsing failed (isCorrupted), fall back conservatively to raw byte matches.

@@ -270,6 +270,7 @@ export type PdfToolboxErrorCode =
   | 'ZIP_LIMIT_EXCEEDED'
   | 'JOB_CANCELLED'
   | 'NO_TEXT_LAYER'
+  | 'NETWORK_UNAVAILABLE'
   | 'UNKNOWN_PROCESSING_ERROR';
 
 export interface PdfToolboxError {

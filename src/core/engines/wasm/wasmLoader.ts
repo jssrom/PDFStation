@@ -105,3 +105,13 @@ export async function loadMuPdfWasm(): Promise<MuPdfWasmRuntime> {
   }
   return runtimePromise;
 }
+
+/**
+ * MuPDF opens badly damaged files (a download that was cut off, for example) as a document with no
+ * pages, and saving that gives a tiny "successful" blank file. Call this before processing.
+ */
+export function assertHasPages(doc: MuPdfDocument): void {
+  if (doc.countPages() === 0) {
+    throw new PdfToolboxDomainError('CORRUPTED_PDF_STRUCTURE', 'No readable pages were found. The file is damaged or was not fully downloaded.');
+  }
+}

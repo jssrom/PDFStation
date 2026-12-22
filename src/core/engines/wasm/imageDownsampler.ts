@@ -2,6 +2,7 @@ import { MAX_SAFE_IMAGE_DEFLATE_BYTES, safeUnzlibSync } from '../../utils/safeIn
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from 'pdf-lib';
 import type { CompressionProfile } from '../../types';
 import { clampCanvasDimensions } from '../../utils/securityUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MIN_IMAGE_BYTES_TO_RECOMPRESS = 16 * 1024;
 
@@ -240,5 +241,5 @@ export async function downsampleEmbeddedImages(
     modifiedAnyImage = true;
   }
 
-  return modifiedAnyImage ? doc.save({ useObjectStreams: true }) : originalBytes;
+  return modifiedAnyImage ? savePdfClean(doc) : originalBytes;
 }

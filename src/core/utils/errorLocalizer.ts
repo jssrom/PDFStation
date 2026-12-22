@@ -50,6 +50,16 @@ export function localizeToolboxError(
       ? 'حزمة لغة التعرّف الضوئي (OCR) غير محفوظة على جهازك بعد. فعّل خيار «تنزيل حزمة اللغة لمرة واحدة (حتى 20.9 MB)» أعلاه لحفظها والعمل لاحقاً بدون إنترنت.'
       : 'Offline OCR language pack is not cached on this device yet. Enable the one-time download option (up to 20.9 MB from jsDelivr, Wi-Fi recommended) above to save it locally.';
   }
+  if (code === 'NETWORK_UNAVAILABLE') {
+    return isAr
+      ? 'لا يوجد اتصال بالإنترنت. ملفك سليم، لكن هذه الخطوة تحتاج إلى تنزيل حزمة اللغة مرة واحدة. اتصل بالإنترنت ثم أعد المحاولة، وبعدها تعمل دون إنترنت.'
+      : 'No internet connection. Your file is fine, but this step needs to download the language pack once. Connect and try again; after that it works offline.';
+  }
+  if (code === 'CORRUPTED_PDF_STRUCTURE') {
+    return isAr
+      ? 'هذا الملف تالف أو لم يكتمل تنزيله، ولا يمكن قراءة صفحاته. نزّله مرة أخرى من مصدره، أو جرّب أداة «إصلاح ملف PDF تالف».'
+      : 'This file is damaged or was not fully downloaded, so its pages can’t be read. Download it again from where you got it, or try Repair PDF.';
+  }
   if (code === 'WASM_MODULE_LOAD_FAILED') {
     return isAr
       ? 'تعذر تشغيل محرك المعالجة المحلي. تأكد من تحديث المتصفح أو أعد تحميل الصفحة ثم حاول مجدداً.'
@@ -87,7 +97,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<PdfToolboxErrorCode>([
   'UNSUPPORTED_FILE_TYPE', 'ENCRYPTED_PDF_REQUIRES_PASSWORD', 'CORRUPTED_PDF_STRUCTURE', 'INVALID_PAGE_RANGE',
   'EMPTY_PAGE_SELECTION', 'MEMORY_LIMIT_EXCEEDED', 'OPFS_NOT_AVAILABLE', 'WASM_MODULE_LOAD_FAILED',
   'OCR_MODELS_NOT_INSTALLED', 'ARABIC_FONT_REQUIRED', 'ALREADY_UNLOCKED', 'ZIP_LIMIT_EXCEEDED',
-  'JOB_CANCELLED', 'NO_TEXT_LAYER', 'UNKNOWN_PROCESSING_ERROR',
+  'JOB_CANCELLED', 'NO_TEXT_LAYER', 'NETWORK_UNAVAILABLE', 'UNKNOWN_PROCESSING_ERROR',
 ]);
 
 /** The error's type, when the worker or an engine gave one (used to pick a fix button). */
