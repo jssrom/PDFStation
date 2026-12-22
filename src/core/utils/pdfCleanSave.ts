@@ -176,9 +176,55 @@ export async function copyPagesClean(outDoc: PDFDocument, srcDoc: PDFDocument, i
     }
   }
 
+  keepLayersSwitchedOff(outDoc, srcDoc, known);
   keepOnlyFieldsOnPages(outDoc, out);
   if (wanted.size < srcPages.length) for (const page of out) dropPicturesOfOtherPages(outDoc, page);
   return out;
+}
+
+/**
+ * Which layers are switched off is written in the document, not on the page. Without that list every
+ * layer of a copied page would be shown, also the ones its author had hidden.
+ */
+function keepLayersSwitchedOff(outDoc: PDFDocument, srcDoc: PDFDocument, copied: ReadonlyMap<PDFObject, PDFObject>): void {
+  const srcProps = srcDoc.catalog.lookup(N('OCProperties'));
+  const srcLayers = srcProps instanceof PDFDict ? srcProps.lookup(N('OCGs')) : undefined;
+  if (!(srcProps instanceof PDFDict) || !(srcLayers instanceof PDFArray)) return;
+  const srcState = srcProps.lookup(N('D'));
+  const listed = (key: string): ReadonlySet<PDFObject> => {
+    const list = srcState instanceof PDFDict ? srcState.lookup(N(key)) : undefined;
+    return new Set(list instanceof PDFArray ? list.asArray() : []);
+  };
+  const on = listed('ON');
+  const off = listed('OFF');
+  const startsOff = srcState instanceof PDFDict && srcState.get(N('BaseState')) === N('OFF');
+
+  const childDict = (parent: PDFDict, key: string): PDFDict => {
+    const found = parent.lookup(N(key));
+    if (found instanceof PDFDict) return found;
+    const made = PDFDict.withContext(outDoc.context);
+    parent.set(N(key), made);
+    return made;
+  };
+  const childList = (parent: PDFDict, key: string): PDFArray => {
+    const found = parent.lookup(N(key));
+    if (found instanceof PDFArray) return found;
+    const made = PDFArray.withContext(outDoc.context);
+    parent.set(N(key), made);
+    return made;
+  };
+  for (const layer of srcLayers.asArray()) {
+    // Layers of pages that were not copied have no counterpart, and stay behind.
+    const newRef = copied.get(layer);
+    if (!(newRef instanceof PDFRef)) continue;
+    const props = childDict(outDoc.catalog, 'OCProperties');
+    const layers = childList(props, 'OCGs');
+    if (layers.asArray().includes(newRef)) continue;
+    layers.push(newRef);
+    const state = childDict(props, 'D');
+    childList(state, 'Order').push(newRef);
+    if (off.has(layer) || (startsOff && !on.has(layer))) childList(state, 'OFF').push(newRef);
+  }
 }
 
 /** The page's drawing instructions as text, or null when some part cannot be read. */

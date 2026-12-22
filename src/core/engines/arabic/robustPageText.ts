@@ -130,7 +130,8 @@ function pageRotation(page: MuPdfTextPage): number {
   return 0;
 }
 
-interface CharBox {
+/** One letter as MuPDF places it: x from the left, baseline from the top. */
+export interface MuPdfCharBox {
   readonly c: string;
   readonly x0: number;
   readonly x1: number;
@@ -156,7 +157,7 @@ function runKind(c: string): 'space' | 'arabic' | 'ltr' | 'other' {
  * - A letter drawn as a dotless base plus a dot (Chrome PDFs) gets a zero-width box at its left
  *   edge; its right edge is where the next character to its right starts (capped at 0.45 em).
  */
-function cleanLineChars(line: readonly CharBox[]): CharBox[] {
+function cleanLineChars(line: readonly MuPdfCharBox[]): MuPdfCharBox[] {
   const deduped = line.filter((ch, i) => {
     if (ch.x1 - ch.x0 >= 0.5) return true;
     const neighbours = [line[i - 1], line[i + 1]];
@@ -178,13 +179,13 @@ function cleanLineChars(line: readonly CharBox[]): CharBox[] {
  * character is not next to the one before it (MuPDF sometimes puts a line's last Arabic letter at
  * the start of the line; as its own item it lands back in place when items are sorted by x).
  */
-function lineToItems(chars: readonly CharBox[], pageH: number, cropX0: number): PdfJsTextItem[] {
+function lineToItems(chars: readonly MuPdfCharBox[], pageH: number, cropX0: number): PdfJsTextItem[] {
   const out: PdfJsTextItem[] = [];
   // Separate dot glyphs report their own, shifted origins; one baseline per line keeps every
   // word of the line on the same row for the table and line builders.
   const baselines = chars.filter((c) => !/\s/.test(c.c)).map((c) => c.baseline).sort((a, b) => a - b);
   const baseline = baselines[Math.floor(baselines.length / 2)] ?? 0;
-  let run: CharBox[] = [];
+  let run: MuPdfCharBox[] = [];
   let kind: ReturnType<typeof runKind> | null = null;
 
   const flush = (): void => {
@@ -197,9 +198,9 @@ function lineToItems(chars: readonly CharBox[], pageH: number, cropX0: number): 
     // The sort is stable, so a vowel mark stays after the letter it shares a position with.
     // A mark drawn over the middle of its letter counts as standing where the letter starts.
     const letters = run.filter((r) => !/\p{M}/u.test(r.c));
-    const placeOf = (r: CharBox): number =>
+    const placeOf = (r: MuPdfCharBox): number =>
       /\p{M}/u.test(r.c) ? (letters.find((l) => r.x0 >= l.x0 - 0.1 && r.x0 < l.x1 - 0.1)?.x0 ?? r.x0) : r.x0;
-    const isMark = (r: CharBox): number => (/\p{M}/u.test(r.c) ? 1 : 0);
+    const isMark = (r: MuPdfCharBox): number => (/\p{M}/u.test(r.c) ? 1 : 0);
     const indexed = run.map((r, i) => ({ r, i, x: placeOf(r) }));
     const ordered = (
       kind === 'arabic'
@@ -239,12 +240,17 @@ function lineToItems(chars: readonly CharBox[], pageH: number, cropX0: number): 
   return rejoinLoneLetters(out, chars.filter((c) => runKind(c.c) === 'space'));
 }
 
+/** The words of one MuPDF line, with Arabic letters in reading order. */
+export function muPdfLineItems(chars: readonly MuPdfCharBox[], pageHeight: number): readonly PdfJsTextItem[] {
+  return lineToItems(cleanLineChars(chars), pageHeight, 0);
+}
+
 /**
  * Puts a word's last letter back on it: "ف" + "ي" is "في". MuPDF hands that letter over apart from
  * its word, and in some fonts a small gap is left between the two. A letter is only a word of its
  * own when the file has a space there, so without one it belongs to the word on its right.
  */
-function rejoinLoneLetters(items: readonly PdfJsTextItem[], spaces: readonly CharBox[]): PdfJsTextItem[] {
+function rejoinLoneLetters(items: readonly PdfJsTextItem[], spaces: readonly MuPdfCharBox[]): PdfJsTextItem[] {
   if (spaces.length === 0) return [...items];
   const out = [...items];
   for (const lone of items) {
@@ -316,7 +322,7 @@ export function createRobustTextSource(pdfBytes: ArrayBuffer | Uint8Array): Robu
           const cropY1 = crop?.[3] ?? (bounds[3] ?? 0) - (bounds[1] ?? 0);
           const st = page.toStructuredText('inhibit-spaces,preserve-whitespace');
           const items: PdfJsTextItem[] = [];
-          let line: CharBox[] = [];
+          let line: MuPdfCharBox[] = [];
           st.walk({
             beginLine: () => {
               line = [];

@@ -93,6 +93,22 @@ function stringsOfAnnotation(annot: PDFDict, doc: PDFDocument): readonly string[
   return out.map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
+/** The text of some entries of an annotation, such as its note ("/Contents") or its author ("/T"). */
+export function annotationStrings(annot: PDFDict, doc: PDFDocument, keys: readonly string[]): readonly string[] {
+  const out: string[] = [];
+  for (const key of keys) {
+    let holder: PDFObject | undefined = annot;
+    // A form box can take its value from its parent.
+    for (let hops = 0; holder instanceof PDFDict && hops < 12; hops += 1) {
+      const value: PDFObject | undefined = holder.get(N(key.slice(1)));
+      if (value !== undefined) { collectStrings(value, doc, out, new Set(), 0); break; }
+      if (key !== '/V') break;
+      holder = holder.lookup(N('Parent'));
+    }
+  }
+  return out.map((s) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).filter((s) => s.length > 0);
+}
+
 /** The annotation's rectangle as page ratios from the top left, with the page's rotation applied. */
 function boxOfAnnotation(annot: PDFDict, doc: PDFDocument, pageIndex: number): RedactionBox {
   const page = doc.getPage(pageIndex);

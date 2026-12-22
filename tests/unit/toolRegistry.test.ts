@@ -19,9 +19,9 @@ describe('Modular Tool Registry (Job Groups, Folded Modes & Audience Filters)', 
     }
   });
 
-  it('folds near-duplicate tools into primary mode-switched entries (134 registered, 71 visible)', () => {
-    expect(TOOL_REGISTRY.length).toBe(134);
-    expect(getVisibleSidebarToolCount(false)).toBe(71);
+  it('folds near-duplicate tools into primary mode-switched entries (135 registered, 72 visible)', () => {
+    expect(TOOL_REGISTRY.length).toBe(135);
+    expect(getVisibleSidebarToolCount(false)).toBe(72);
     expect(getPrimaryToolFor('compress-target-size').id).toBe('compress');
     expect(getPrimaryToolFor('redact-by-search').id).toBe('true-redaction');
     expect(getPrimaryToolFor('per-page-qr').id).toBe('qr-stamper');

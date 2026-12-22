@@ -102,7 +102,7 @@ export function getToolIoFlowBadge(toolId: ActiveWorkspaceTool, isAr: boolean): 
   if (toolId === 'pdf-to-word') {
     return isAr ? `Word${arrow}PDF` : `PDF${arrow}Word`;
   }
-  if (toolId === 'verify-signature') {
+  if (toolId === 'verify-signature' || toolId === 'check-redaction') {
     return isAr ? `تقرير${arrow}PDF` : `PDF${arrow}Report`;
   }
   if (toolId === 'multi-pdf-search') {

@@ -31,6 +31,7 @@ export function suggestToolsForFiles(reports: readonly PdfInspectionReport[]): r
   const anyScanned = reports.some((r) => r.estimatedHasTextLayer === false);
   const anyEncrypted = reports.some((r) => r.isEncrypted);
   const anySigned = reports.some((r) => r.hasDigitalSignature);
+  const namedAsRedacted = reports.some((r) => /redact|censor|طمس|مطموس|محجوب|حجب/i.test(r.fileName));
   const anyForms = reports.some((r) => r.hasFormFields);
   const anyMixedSizes = reports.some((r) => r.firstPageGeometryMm?.mixedSizes === true);
 
@@ -38,6 +39,7 @@ export function suggestToolsForFiles(reports: readonly PdfInspectionReport[]): r
   if (anyEncrypted) add('unlock', 'الملف محمي بكلمة مرور', 'The file is password-protected');
   if (anyScanned) add('offline-ocr', 'الملف صور ممسوحة: اجعل نصه قابلاً للبحث والنسخ', 'It is a scan: make its text searchable and copyable');
   if (anySigned) add('verify-signature', 'الملف موقَّع رقمياً: تحقق من التوقيع', 'It is digitally signed: check the signature');
+  if (namedAsRedacted) add('check-redaction', 'يبدو أنه ملف مطموس: تأكد أن النص حُذف فعلاً', 'It looks like a redacted file: make sure the text is really gone');
   if (anyForms) add('type-and-fill', 'فيه حقول نموذج للتعبئة', 'It has form fields to fill in');
   if (totalBytes > PORTAL_LIMIT_BYTES) add('compress', 'أكبر من 2 ميجابايت، وهو حد كثير من البوابات', 'Bigger than 2 MB, the limit of many portals');
   if (anyMixedSizes) add('normalize-pages', 'صفحاته بمقاسات مختلفة', 'Its pages have different sizes');

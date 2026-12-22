@@ -513,8 +513,10 @@ export async function executeTrueRedaction(
   onProgress: ProgressCallback,
   /** Comments and links to take off pages that are not turned into a flat picture (page → positions). */
   annotationsToRemove: ReadonlyMap<number, ReadonlySet<number>> = new Map(),
+  /** Pages to turn into a picture of what is seen, with or without boxes. An empty set still writes the file afresh. */
+  picturePages: ReadonlySet<number> | null = null,
 ): Promise<readonly OutputArtifact[]> {
-  if (op.boxes.length === 0 && annotationsToRemove.size === 0) {
+  if (op.boxes.length === 0 && annotationsToRemove.size === 0 && picturePages === null) {
     throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No redaction areas specified.');
   }
 
@@ -542,16 +544,17 @@ export async function executeTrueRedaction(
   for (const box of op.boxes) boxesByPage.set(box.pageIndex, [...(boxesByPage.get(box.pageIndex) ?? []), box]);
 
   const unredactedIndices = Array.from({ length: total }, (_, idx) => idx).filter(
-    (idx) => (boxesByPage.get(idx)?.length ?? 0) === 0,
+    (idx) => (boxesByPage.get(idx)?.length ?? 0) === 0 && picturePages?.has(idx) !== true,
   );
+  const copiedPages = new Set(unredactedIndices);
   const copiedUnredacted =
     unredactedIndices.length > 0 ? await copyPagesClean(outDoc, srcDoc, unredactedIndices) : [];
   let unredactedCursor = 0;
 
   try {
     for (let i = 0; i < total; i += 1) {
-      const pageBoxes = boxesByPage.get(i);
-      if (pageBoxes === undefined || pageBoxes.length === 0) {
+      const pageBoxes = boxesByPage.get(i) ?? [];
+      if (copiedPages.has(i)) {
         const copied = copiedUnredacted[unredactedCursor];
         unredactedCursor += 1;
         if (copied !== undefined) outDoc.addPage(copied);

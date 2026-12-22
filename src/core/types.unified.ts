@@ -11,6 +11,7 @@ import type { EverydayToolOperation } from './types.everyday';
 import type { Stage5ToolOperation } from './types.student';
 import type { DesignerToolOperation } from './types.designer';
 import type { Stage6ToolOperation } from './types.teacher';
+import type { RedactionCheckOperation } from './types.redaction';
 import type { SecurityOperation, WatermarkAndNumberingOperation } from './types.securityAndBatch';
 
 export type UnifiedToolOperation =
@@ -21,7 +22,8 @@ export type UnifiedToolOperation =
   | EverydayToolOperation
   | Stage5ToolOperation
   | Stage6ToolOperation
-  | DesignerToolOperation;
+  | DesignerToolOperation
+  | RedactionCheckOperation;
 
 export type ActiveWorkspaceTool =
   | UnifiedToolOperation['tool']
@@ -31,8 +33,8 @@ export type ActiveWorkspaceTool =
   | 'multi-pdf-search'
   | 'verify-signature';
 
-/** Tools whose panel does all the work itself: no worker run, no shared run button. */
-export type PanelOnlyTool = 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure' | 'multi-pdf-search' | 'verify-signature';
+/** Tools whose panel does all the work itself: no shared run button. */
+export type PanelOnlyTool = 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure' | 'multi-pdf-search' | 'verify-signature' | 'check-redaction';
 
 export function isPanelOnlyTool(tool: ActiveWorkspaceTool): tool is PanelOnlyTool {
   return (
@@ -40,7 +42,8 @@ export function isPanelOnlyTool(tool: ActiveWorkspaceTool): tool is PanelOnlyToo
     tool === 'bayan-arabic-studio' ||
     tool === 'drawing-measure' ||
     tool === 'multi-pdf-search' ||
-    tool === 'verify-signature'
+    tool === 'verify-signature' ||
+    tool === 'check-redaction'
   );
 }
 
