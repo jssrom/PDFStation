@@ -247,3 +247,14 @@ test('on an iPhone or iPad, "Install the app" shows the three steps', async ({ p
   await page.getByRole('button', { name: 'Install the app' }).click();
   await expect(page.getByRole('dialog', { name: 'Install the app' }).getByRole('listitem')).toHaveCount(3);
 });
+
+test('a page for a tool leads into the app, in its own language', async ({ page }) => {
+  await page.addInitScript(() => { window.localStorage.setItem('pdfstation.spotlight.v55.dismissed', '1'); });
+  await page.goto('/ar/tools/merge/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('دمج ملفات PDF');
+  await page.getByRole('link', { name: 'English' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Merge PDFs');
+  await page.getByRole('link', { name: /Open the tool/ }).click();
+  await expect(page.locator('.tool-intro-title')).toHaveText('Merge PDFs');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
