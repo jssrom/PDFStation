@@ -1,6 +1,6 @@
 {
   "name": "pdf-station",
-  "version": "5.8.3",
+  "version": "5.9.0",
   "private": false,
   "type": "module",
   "description": "PDF Station (محطة PDF) — All-in-one zero-backend, offline-first PDF workspace powered by WebAssembly and Web Workers.",

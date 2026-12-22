@@ -20,8 +20,8 @@
     "path": "./android.keystore",
     "alias": "pdfstation-upload"
   },
-  "appVersionName": "5.8.3",
-  "appVersionCode": 50803,
+  "appVersionName": "5.9.0",
+  "appVersionCode": 50900,
   "shortcuts": [
     {
       "name": "Compress PDF",
