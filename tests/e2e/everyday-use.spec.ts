@@ -147,7 +147,8 @@ test('phones show two pages in a row, with buttons on the page that was tapped',
   await open(page, 'organize');
   await addReport(page);
   const [first, second, third] = await page.locator('.thumb-tile').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, right: r.right })));
-  expect(second?.y).toBe(first?.y);
+  // To the nearest pixel: browsers place cards with tiny fractions.
+  expect(Math.abs((second?.y ?? 0) - (first?.y ?? 0))).toBeLessThan(1);
   expect(third?.y).toBeGreaterThan(first?.y ?? 0);
   expect(second?.right).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
   await expect(page.locator('.thumb-actions:visible')).toHaveCount(0);
