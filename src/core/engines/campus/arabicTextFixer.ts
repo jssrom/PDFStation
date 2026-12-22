@@ -6,13 +6,15 @@ import { stripControlAndInvisibleChars } from '../arabic/arabicTextCore';
 import { createRobustTextSource } from '../arabic/robustPageText';
 import {
   DEFAULT_ARABIC_REPAIR_OPTIONS,
-  isLowConfidenceArabicLine,
   runArabicRepairPipeline,
   scoreLineReversal,
   type ArabicRepairOptions,
 } from '../arabic/arabicRepairPipeline';
+import { judgePageText, pageNotice, type PageTextVerdict } from '../arabic/pageTextVerdict';
+import { isMostlyArabic, readPlacedLine } from '../arabic/visualLineOrder';
 import { parseRangeExpression } from '../structural/pageRangeParser';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { splitIntoReadingBlocks } from './columnLayout';
 
 const ARABIC_SCRIPT_RX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const UNMAPPED_SYMBOL_AFTER_ARABIC_RX = /(?<=[\u0621-\u065F\u0670-\u06D3\uFB50-\uFDFF\uFE70-\uFEFF])[#$&*@^_|~`\\]+/g;
@@ -62,6 +64,7 @@ function joinRowFragmentsWithRealGaps(
 function reconstructColumnLines(
   fragments: readonly PositionedFragment[],
   rowTolerancePt: number,
+  arabicPage: boolean,
 ): string {
   if (fragments.length === 0) return '';
   // Group by baseline. Shaped Arabic (LibreOffice, vowelled text) moves single glyphs up or down by
@@ -107,13 +110,11 @@ function reconstructColumnLines(
       const multiCharArabic = arabicFrags.filter((f) => f.str.trim().length >= 2);
       const tokenScoreSum = multiCharArabic.reduce((acc, f) => acc + scoreLineReversal(f.str), 0);
       const looksLogicalRtlPlaced =
-        multiCharArabic.length >= 2 &&
         multiCharArabic.length >= arabicFrags.length * 0.5 &&
-        tokenScoreSum <= 0;
+        (multiCharArabic.length >= 2 ? tokenScoreSum <= 0 : multiCharArabic.length === 1 && tokenScoreSum < 0);
 
       if (looksLogicalRtlPlaced || row.every((f) => f.logicalOrder)) {
-        const rtlSorted = [...row].sort((a, b) => b.x - a.x);
-        return joinRowFragmentsWithRealGaps(rtlSorted, true, false);
+        return readPlacedLine(row, arabicPage);
       }
 
       const singleGlyphCount = arabicFrags.filter((f) => f.str.trim().length === 1).length;
@@ -171,6 +172,47 @@ export function reconstructLinesByCoordinates(
   items: readonly PdfJsTextItem[],
   rowTolerancePt = 3.5,
 ): string {
+  const upright = turnUpright(items);
+  const arabicPage = isMostlyArabic(upright.map((it) => ({ str: it.str ?? '' })));
+  const blocks = splitIntoReadingBlocks(upright);
+  return blocks
+    .map((block) => reconstructBlock(block, rowTolerancePt, arabicPage))
+    .filter((text) => text.length > 0)
+    .join(blocks.length > 1 ? '\n\n' : '\n');
+}
+
+/**
+ * Turns text that runs up, down or upside down (a landscape table on a portrait page) so that its
+ * lines are level. Only the direction most of the page's text runs in is turned.
+ */
+function turnUpright(items: readonly PdfJsTextItem[]): readonly PdfJsTextItem[] {
+  const lettersByTurn = [0, 0, 0, 0];
+  const turnOf = (tr: readonly number[]): number => ((Math.round(Math.atan2(tr[1] ?? 0, tr[0] ?? 1) / (Math.PI / 2)) % 4) + 4) % 4;
+  for (const it of items) {
+    const letters = (it.str ?? '').trim().length;
+    if (letters === 0 || it.transform === undefined) continue;
+    const turn = turnOf(it.transform);
+    lettersByTurn[turn] = (lettersByTurn[turn] ?? 0) + letters;
+  }
+  const main = lettersByTurn.indexOf(Math.max(...lettersByTurn));
+  if (main === 0) return items;
+  const [cos, sin] = ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[main] ?? [1, 0];
+  const turnBack = (x: number, y: number): readonly [number, number] => [x * cos + y * sin, y * cos - x * sin];
+  return items.map((it) => {
+    const tr = it.transform;
+    if (tr === undefined) return it;
+    const along = turnBack(tr[0] ?? 0, tr[1] ?? 0);
+    const up = turnBack(tr[2] ?? 0, tr[3] ?? 0);
+    const at = turnBack(tr[4] ?? 0, tr[5] ?? 0);
+    return { ...it, transform: [...along, ...up, ...at] };
+  });
+}
+
+function reconstructBlock(
+  items: readonly PdfJsTextItem[],
+  rowTolerancePt: number,
+  arabicPage: boolean,
+): string {
   const fragments: PositionedFragment[] = [];
   for (const item of items) {
     if (typeof item.str !== 'string' || item.str.length === 0) continue;
@@ -195,36 +237,7 @@ export function reconstructLinesByCoordinates(
   }
   if (fragments.length === 0) return '';
 
-  const minX = Math.min(...fragments.map((f) => f.x));
-  const maxX = Math.max(...fragments.map((f) => f.x + f.width));
-  const pageSpan = maxX - minX;
-  // Column detection needs real glyph widths: with unmeasured glyphs nothing ever "crosses" the
-  // middle, and a one-column vowelled page was split down the middle.
-  const unmeasuredShare = fragments.filter((f) => !f.measured).length / fragments.length;
-  // One line of text is never two columns, however its words fall around the middle.
-  const manyLines = Math.max(...fragments.map((f) => f.y)) - Math.min(...fragments.map((f) => f.y)) > 24;
-  if (manyLines && fragments.length >= 12 && pageSpan >= 280 && unmeasuredShare < 0.2) {
-    const midX = (minX + maxX) / 2;
-    const gutterHalf = Math.max(12, pageSpan * 0.03);
-    // A word lying inside the gutter counts too: it would land in both columns and appear twice.
-    const crossing = fragments.filter((f) => (f.x < midX - gutterHalf) === (f.x + f.width > midX + gutterHalf));
-    const leftCol = fragments.filter((f) => f.x + f.width <= midX + gutterHalf);
-    const rightCol = fragments.filter((f) => f.x >= midX - gutterHalf);
-    if (crossing.length === 0 && leftCol.length >= 4 && rightCol.length >= 4) {
-      const arabicCount = fragments.filter((f) => ARABIC_SCRIPT_RX.test(f.str)).length;
-      const isArabicPage = arabicCount >= fragments.length * 0.4;
-      const firstCol = isArabicPage ? rightCol : leftCol;
-      const secondCol = isArabicPage ? leftCol : rightCol;
-      return [
-        reconstructColumnLines(firstCol, rowTolerancePt),
-        reconstructColumnLines(secondCol, rowTolerancePt),
-      ]
-        .filter((b) => b.length > 0)
-        .join('\n\n');
-    }
-  }
-
-  return reconstructColumnLines(fragments, rowTolerancePt);
+  return reconstructColumnLines(fragments, rowTolerancePt, arabicPage);
 }
 
 /**
@@ -243,7 +256,7 @@ export async function extractArabicTextFromPdfBuffer(
   pageRangeExpr?: string,
   repairOptions?: ArabicRepairOptions,
   onProgress?: ProgressCallback,
-): Promise<{ readonly rawText: string; readonly repairedText: string; readonly lowConfidencePages: readonly number[] }> {
+): Promise<{ readonly rawText: string; readonly repairedText: string; readonly pageVerdicts: readonly PageTextVerdict[] }> {
   onProgress?.(10, 'loading-text-extractor');
   const doc = await openLocalPdfJsDocument(new Uint8Array(buffer));
 
@@ -257,7 +270,7 @@ export async function extractArabicTextFromPdfBuffer(
   }
 
   const rawBlocks: string[] = [];
-  const lowConfidencePages: number[] = [];
+  const pageVerdicts: PageTextVerdict[] = [];
   const textSource = createRobustTextSource(buffer);
   try {
     for (let idx = 0; idx < targetIndices.length; idx += 1) {
@@ -266,11 +279,9 @@ export async function extractArabicTextFromPdfBuffer(
       const page = await doc.getPage(pageIndex0 + 1);
       try {
         const content = await page.getTextContent();
-        const { items } = await textSource.pageItems(pageIndex0, content.items);
+        const { items, ...counted } = await textSource.pageItems(pageIndex0, content.items);
         const reconstructed = reconstructLinesByCoordinates(items);
-        if (reconstructed.split('\n').some(isLowConfidenceArabicLine)) {
-          lowConfidencePages.push(pageIndex0 + 1);
-        }
+        pageVerdicts.push(judgePageText(pageIndex0 + 1, reconstructed, counted));
         rawBlocks.push(reconstructed);
       } finally {
         page.cleanup();
@@ -285,7 +296,7 @@ export async function extractArabicTextFromPdfBuffer(
   const rawText = rawBlocks.join('\n\n');
   const repaired = runArabicRepairPipeline(rawText, repairOptions ?? DEFAULT_ARABIC_REPAIR_OPTIONS);
   onProgress?.(100, 'done');
-  return { rawText, repairedText: repaired.repairedText, lowConfidencePages };
+  return { rawText, repairedText: repaired.repairedText, pageVerdicts };
 }
 
 export async function executeArabicTextFixer(
@@ -309,21 +320,22 @@ export async function executeArabicTextFixer(
       const page = await doc.getPage(i + 1);
       try {
         const content = await page.getTextContent();
-        const { items } = await textSource.pageItems(i, content.items);
+        const { items, ...counted } = await textSource.pageItems(i, content.items);
         const reconstructed = reconstructLinesByCoordinates(items);
         const repaired = runArabicRepairPipeline(reconstructed, {
           ...DEFAULT_ARABIC_REPAIR_OPTIONS,
           directionMode: 'auto',
         });
+        const notice = pageNotice(judgePageText(i + 1, reconstructed, counted));
         const lowLines = repaired.diagnostics.lowConfidenceLines ?? [];
-        if (lowLines.length > 0) {
+        if (notice === null && lowLines.length > 0) {
           lowConfidenceNotes.push(`Page ${String(i + 1)} (line(s) ${lowLines.slice(0, 5).join(', ')})`);
         }
         const heading =
           op.outputFormat === 'md'
             ? `## Page ${String(i + 1)}\n\n`
             : `--- Page ${String(i + 1)} ---\n`;
-        repairedBlocks.push(`${heading}${repaired.repairedText}`);
+        repairedBlocks.push(`${heading}${notice === null ? '' : `${notice}\n`}${repaired.repairedText}`);
         originalBlocks.push(`--- Page ${String(i + 1)} (Original Raw) ---\n${reconstructed}`);
       } finally {
         page.cleanup();

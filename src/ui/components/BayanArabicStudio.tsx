@@ -8,6 +8,7 @@ import {
   type ArabicRepairOptions,
   type NumeralUnificationMode,
 } from '@core/engines/arabic/arabicRepairPipeline';
+import type { PageTextVerdict } from '@core/engines/arabic/pageTextVerdict';
 import { extractArabicTextFromPdfBuffer } from '@core/engines/campus/arabicTextFixer';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
@@ -361,6 +362,41 @@ function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: stri
   return true;
 }
 
+/** Says which pages gave no text or incomplete text, so an empty result is never a silent one. */
+function PageVerdictNotice({ verdicts, isAr }: { readonly verdicts: readonly PageTextVerdict[]; readonly isAr: boolean }) {
+  const pages = (match: (v: PageTextVerdict) => boolean): string =>
+    verdicts.filter(match).map((v) => String(v.page)).join(isAr ? '، ' : ', ');
+  const noText = pages((v) => v.state === 'needs-ocr' && v.reason === 'no-text');
+  const unreadable = pages((v) => v.state === 'needs-ocr' && v.reason !== 'no-text');
+  const partial = pages((v) => v.state === 'partial');
+  if (noText === '' && unreadable === '' && partial === '') return null;
+  return (
+    <div className="alert-banner alert-banner--warn" role="status" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.25rem' }}>
+      {noText !== '' && (
+        <span>
+          {isAr
+            ? `صفحات بلا نص (فارغة أو صورة): ${noText}. إن كانت صورة فاستخدم أداة «استخراج النص من PDF أو صورة».`
+            : `Pages with no text (blank or a picture): ${noText}. For a picture, use “OCR Scanned PDF or Photo”.`}
+        </span>
+      )}
+      {unreadable !== '' && (
+        <span>
+          {isAr
+            ? `صفحات لا يعرّف الملف كثيرًا من حروفها: ${unreadable}. استخدم أداة «استخراج النص من PDF أو صورة» لقراءتها.`
+            : `Pages where the file does not name many of the letters: ${unreadable}. Use “OCR Scanned PDF or Photo” to read them.`}
+        </span>
+      )}
+      {partial !== '' && (
+        <span>
+          {isAr
+            ? `صفحات فيها حروف ناقصة ظهرت بالرمز �: ${partial}. راجعها مع الملف الأصلي.`
+            : `Pages with some missing letters, shown as �: ${partial}. Check them against the PDF.`}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function BayanArabicStudio({
   hasActivePdf,
   activePdfName,
@@ -374,6 +410,7 @@ export function BayanArabicStudio({
   const [pageRangeExpr, setPageRangeExpr] = useState('');
   const [extractingPdf, setExtractingPdf] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
+  const [pageVerdicts, setPageVerdicts] = useState<readonly PageTextVerdict[]>([]);
   const [printBlockedError, setPrintBlockedError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -399,12 +436,14 @@ export function BayanArabicStudio({
 
   const handleExtractFromLoadedPdf = async (): Promise<void> => {
     setExtractError(null);
+    setPageVerdicts([]);
     setExtractingPdf(true);
     try {
       const buf = await loadActivePdfBuffer();
       if (buf === null) return;
       const extracted = await extractArabicTextFromPdfBuffer(buf, pageRangeExpr, repairOpts);
       setRawInput(extracted.rawText);
+      setPageVerdicts(extracted.pageVerdicts);
     } catch (err) {
       setExtractError(err instanceof Error ? err.message : 'PDF extraction failed.');
     } finally {
@@ -468,7 +507,7 @@ export function BayanArabicStudio({
                 key={fx.id}
                 type="button"
                 className="btn btn--sm"
-                onClick={() => { setRawInput(fx.sample); }}
+                onClick={() => { setRawInput(fx.sample); setPageVerdicts([]); }}
               >
                 🧪 {isAr ? fx.labelAr : fx.labelEn}
               </button>
@@ -503,6 +542,7 @@ export function BayanArabicStudio({
           {extractError !== null && (
             <div className="alert-banner alert-banner--danger" role="alert">{extractError}</div>
           )}
+          <PageVerdictNotice verdicts={pageVerdicts} isAr={isAr} />
 
           <div className="form-grid">
             <label className="field">

@@ -20,6 +20,8 @@ project are fictional.
 | `chrome-exam-notice-v2.pdf` | Chrome 158 | Same notice with the date 2026/12/21 → 2026/12/28 and COMP2101 → COMP2102 (for Visual Diff) |
 | `chrome-exam-notice-highlighted.pdf` | Chrome 158 + PyMuPDF | The notice with one highlight annotation and an Arabic note |
 | `chrome-two-columns.pdf` | Chrome 158 (Noto Naskh Arabic) | Title, two justified columns, then a table; MuPDF returns each line's last letter apart from its word |
+| `chrome-mixed-lines.pdf` | Chrome 158 (DejaVu Sans) | 28 lines with known text: numbers, units, brackets, links, English and vowels inside Arabic; pdf.js returns it one letter at a time |
+| `libreoffice-mixed-lines.pdf` | LibreOffice 24.2 (DejaVu Sans) | The same 28 lines; dots and hamzas are separate glyphs, and `لا` is named `لًا` in the font |
 | `scanned-report-page-1.pdf` | Page 1 of the LibreOffice report, rendered at 150 dpi, rotated 1.5°, noise, JPEG | Image-only scan (no text layer), for OCR and scan detection |
 
 ## Third-party files
