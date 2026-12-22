@@ -38,7 +38,7 @@ describe('v5.2.0 Stage 5 UI Clarity, UX Flows & Ease-of-Use Suite (Suggestions 3
     ]);
     expect(summary.docCount).toBe(2);
     expect(summary.totalPages).toBe(10);
-    expect(summary.labelEn).toContain('2.00 MB');
+    expect(summary.labelEn).toContain('2 MB');
 
     expect(filterKeyboardShortcuts('تدوير').length).toBeGreaterThan(0);
     expect(filterKeyboardShortcuts('undo').length).toBeGreaterThan(0);

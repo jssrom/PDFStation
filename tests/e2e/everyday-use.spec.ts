@@ -64,7 +64,7 @@ test('Undo after Continue brings back deleted and turned pages as they were', as
   await page.locator('.sticky-action-bar .btn--primary').first().click();
   const card = page.getByTestId('result-card');
   await expect(card).toBeVisible({ timeout: 60_000 });
-  await card.getByRole('button', { name: /^➜? ?Continue/ }).first().click();
+  await card.getByRole('button', { name: /Continue with another tool/ }).first().click();
   await page.getByRole('button', { name: 'Undo', exact: true }).first().click();
   await expect(page.locator('.thumb-tile')).toHaveCount(2);
   await expect(page.locator('.thumb-rot-badge')).toHaveText(['90°']);
@@ -80,4 +80,41 @@ test('auto-clear empties typed text when its time is up', async ({ page }) => {
   await page.getByTestId('header-menu-button').click();
   await page.clock.runFor(11 * 60_000);
   await expect.poll(() => page.locator('input[type="text"], textarea').evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value).filter((v) => v.includes('Private')).length)).toBe(0);
+});
+
+test('the result offers a few clear buttons, and Clear All is far from Run', async ({ page }) => {
+  await open(page, 'compress');
+  await addReport(page);
+  // The name and the size are written once, and the Run button only says what it does.
+  await expect(page.locator('main').getByText('libreoffice-report-3-pages.pdf')).toHaveCount(1);
+  await expect(page.locator('main').getByText('64 KB')).toHaveCount(1);
+  await expect(page.locator('.sticky-action-bar button')).toHaveText(['Compress PDF']);
+  await page.locator('.sticky-action-bar .btn--primary').click();
+  const card = page.getByTestId('result-card');
+  await expect(card).toBeVisible({ timeout: 60_000 });
+  const choices = await card.locator('.result-primary-actions button').allInnerTexts();
+  expect(choices.length).toBeLessThanOrEqual(3);
+  expect(choices[0]?.trim()).toBe('Download');
+  // Everything else is folded: only the page picture is another button.
+  await expect(card.locator('button:visible')).toHaveCount(choices.length + 1);
+  await expect(page.locator('.tool-intro').getByRole('button', { name: 'Clear All' })).toBeVisible();
+});
+
+test('a damaged file is flagged when it is added, with the fix beside it', async ({ page }) => {
+  await open(page, 'compress');
+  await page.locator('input[type="file"][accept*="pdf"]').first().setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 cut off') });
+  const row = page.locator('.file-row');
+  await expect(row).toContainText('damaged');
+  await row.getByRole('button', { name: 'Repair' }).click();
+  await expect(page.locator('.tool-intro-title')).toHaveText(/Repair/);
+});
+
+test('search understands everyday words', async ({ page }) => {
+  await open(page, 'merge');
+  for (const [words, tool] of [['باسورد', 'Protect with Password'], ['حذف صفحة', 'Organize & Rotate Pages'], ['تفريغ', 'OCR Scanned PDF or Photo'], ['make it smaller', 'Compress PDF']] as const) {
+    await page.keyboard.press('Control+k');
+    await page.locator('.command-input').fill(words);
+    await expect(page.locator('.command-list [role="option"]').first()).toContainText(tool);
+    await page.keyboard.press('Escape');
+  }
 });

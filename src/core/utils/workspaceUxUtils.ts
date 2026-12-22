@@ -1,3 +1,4 @@
+import { formatBytes } from './formatBytes';
 import { isUniversityLabModeActive } from './preferencesStore';
 import { parseRangeExpression } from '../engines/structural/pageRangeParser';
 import type { ActiveWorkspaceTool } from '../types.unified';
@@ -62,12 +63,6 @@ export interface BatchSummaryInfo {
   readonly labelEn: string;
 }
 
-export function formatCompactSize(bytes: number): string {
-  if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(2)} MB`;
-  if (bytes >= 1000) return `${String(Math.round(bytes / 1000))} KB`;
-  return `${String(Math.max(0, Math.round(bytes)))} B`;
-}
-
 export function computeBatchSummary(
   docs: readonly { readonly pageCount: number; readonly fileSizeBytes: number }[],
   overridePageCount?: number,
@@ -78,7 +73,7 @@ export function computeBatchSummary(
       ? overridePageCount
       : docs.reduce((s, d) => s + Math.max(0, d.pageCount), 0);
   const totalBytes = docs.reduce((s, d) => s + Math.max(0, d.fileSizeBytes), 0);
-  const sizeStr = formatCompactSize(totalBytes);
+  const sizeStr = formatBytes(totalBytes);
   return {
     docCount,
     totalPages,

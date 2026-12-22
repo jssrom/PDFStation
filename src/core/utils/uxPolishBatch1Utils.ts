@@ -1,6 +1,7 @@
 import type { PdfInspectionReport } from '../types';
 import type { ActiveWorkspaceTool } from '../types.unified';
-import { formatBytes } from '../state/workspaceDefaults';
+import { formatBytes } from './formatBytes';
+import { formatFileCount, formatPageCount } from './i18nHelpers';
 
 /* ============================================================================
  * #2: Nested Drawer Directory for Command Palette Search + Auto-Expand
@@ -162,10 +163,8 @@ export function applyPlainLanguageText(raw: string, enabled: boolean, isAr: bool
 
 export interface ConcreteJobSummaryInput {
   readonly activeTool: ActiveWorkspaceTool;
-  readonly toolLabel: string;
   readonly docCount: number;
   readonly totalPages: number;
-  readonly totalBytes: number;
   readonly targetSizeMb?: number;
   readonly splitKind?: string;
   readonly splitRangeExpr?: string;
@@ -173,37 +172,31 @@ export interface ConcreteJobSummaryInput {
   readonly isAr: boolean;
 }
 
+/** What Run will do, only for tools where that is not plain from the name and the settings. */
 export function buildConcreteJobSummary(input: ConcreteJobSummaryInput): string {
-  const { activeTool, toolLabel, docCount, totalPages, totalBytes, isAr } = input;
-  if (docCount === 0) {
-    return isAr
-      ? `${toolLabel} — أضف ملفاً أولاً لبدء المعالجة المحلية على جهازك.`
-      : `${toolLabel} — add a file first to process locally on your device.`;
-  }
-  const sizeTxt = formatBytes(totalBytes);
+  const { activeTool, docCount, totalPages, isAr } = input;
+  if (docCount === 0) return '';
   if (activeTool === 'merge') {
+    if (docCount === 1) return isAr ? 'أضف ملفاً آخر لدمجه مع هذا الملف.' : 'Add another file to join with this one.';
     return isAr
-      ? `سيتم دمج ${String(docCount)} ملفات (${String(totalPages)} صفحة · ${sizeTxt}) في ملف PDF واحد مرتّب مع حفظ الفهارس.`
-      : `Merging ${String(docCount)} PDF(s) (${String(totalPages)} pages · ${sizeTxt}) → 1 ordered PDF · Bookmarks preserved.`;
+      ? `ملف واحد من ${formatFileCount(docCount, 'ar')} (${formatPageCount(totalPages, 'ar')}) بهذا الترتيب.`
+      : `${formatFileCount(docCount, 'en')} (${formatPageCount(totalPages, 'en')}) become one PDF, in this order.`;
   }
   if (activeTool === 'compress-target-size') {
-    const cap = input.targetSizeMb ?? 2;
-    return isAr
-      ? `سيتم ضغط الملف (${sizeTxt}) للوصول إلى ≤ ${String(cap)} ميجابايت مع إزالة البيانات المخفية تلقائياً.`
-      : `Compressing ${sizeTxt} → Target ≤ ${String(cap)} MB · Metadata stripped · Original stays untouched.`;
+    const cap = String(input.targetSizeMb ?? 2);
+    return isAr ? `سيُضغط الملف ليصبح ${cap} ميجابايت أو أقل.` : `The file will be made ${cap} MB or smaller.`;
   }
   if (activeTool === 'split') {
-    const detail =
-      input.splitKind === 'every-n'
-        ? (isAr ? `كل ${String(input.splitInterval ?? 1)} صفحة` : `every ${String(input.splitInterval ?? 1)} page(s)`)
-        : (input.splitRangeExpr?.trim() || (isAr ? 'النطاق المحدد' : 'selected range'));
-    return isAr
-      ? `سيتم تقسيم ${String(totalPages)} صفحة (${detail}) إلى ملفات منفصلة دون تعديل الأصل.`
-      : `Splitting ${String(totalPages)} page(s) (${detail}) → separate output file(s) · Original untouched.`;
+    if (input.splitKind === 'extract-all') return isAr ? 'ستصبح كل صفحة ملفاً مستقلاً.' : 'Every page becomes its own file.';
+    if (input.splitKind === 'every-n') {
+      const n = String(input.splitInterval ?? 1);
+      return isAr ? `ملف جديد كل ${n} صفحة، من أصل ${String(totalPages)}.` : `A new file every ${n} page(s), out of ${String(totalPages)}.`;
+    }
+    const range = input.splitRangeExpr?.trim() ?? '';
+    if (range === '') return '';
+    return isAr ? `الصفحات ${range} من أصل ${String(totalPages)}.` : `Pages ${range} out of ${String(totalPages)}.`;
   }
-  return isAr
-    ? `${toolLabel}: معالجة ${String(docCount)} ملف (${String(totalPages)} صفحة · ${sizeTxt}) محلياً بالكامل.`
-    : `${toolLabel}: processing ${String(docCount)} file(s) (${String(totalPages)} pages · ${sizeTxt}) 100% locally.`;
+  return '';
 }
 
 /* ============================================================================

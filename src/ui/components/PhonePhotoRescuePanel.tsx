@@ -4,6 +4,7 @@ import {
   type FourCorners,
 } from '@core/utils/perspectiveWarp';
 import { useI18n } from '@i18n/I18nProvider';
+import { FilePick } from './FilePick';
 
 export interface PhonePhotoRescuePanelProps {
   readonly hasRectifiedReady: boolean;
@@ -162,7 +163,7 @@ export function PhonePhotoRescuePanel({
     <div className="tool-panel">
       <label className="field">
         <span>{isAr ? 'ارفع صورة ورقة مصورة بالهاتف (JPG / PNG / WebP)' : 'Import skewed phone photo (JPG / PNG / WebP)'}</span>
-        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoSelect} />
+        <FilePick accept="image/jpeg,image/png,image/webp" onChange={handlePhotoSelect} />
       </label>
 
       {sourceImg !== null && (

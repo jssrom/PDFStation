@@ -70,17 +70,6 @@ body{min-block-size:100vh;background:var(--bg-app)}
  .app-shell .app-footer{margin-top:7px;gap:12px}
  .app-footer .app-footer-links{gap:9px}
 }
-@media(max-width:850px){
- .doc-list .doc-item--aligned{display:flex;flex-wrap:wrap;gap:8px 12px;padding:12px}
- .doc-item--aligned>strong{flex:1 1 calc(100% - 46px);min-width:0;font-size:14px}
- .doc-item--aligned .doc-meta-col{font-size:13px;unicode-bidi:isolate}
- .doc-item--aligned .thumb-actions{flex:1 0 100%;display:flex;gap:6px;align-items:center;justify-content:space-between}
- .doc-item--aligned .thumb-actions button{min-height:44px}
-}
-
-
-/* The artwork is decorative. Only the two actions are interactive. */
-.workspace-layout[hidden]{display:none}
 [data-theme=light] .app-shell{--accent-strong:#5828c9;--accent-on-primary:white;--welcome:#f5f3ff;--grid-line:#6835df1c;--violet:#6835df;--orange:#c33c06}
 [data-theme=dark] .app-shell{--accent-strong:#a78bfa;--accent-on-primary:#10132b;--welcome:#191f47;--grid-line:#a78bfa2e;--violet:#c4b5fd;--orange:#ff9960}
 .studio-hero{position:relative;isolation:isolate;overflow:hidden;display:flex;align-items:center;min-block-size:clamp(343px,34vw,398px);background:var(--welcome);border:1px solid var(--border-subtle);border-radius:22px}
@@ -221,3 +210,62 @@ body{min-block-size:100vh;background:var(--bg-app)}
 /* Undo after "Continue with another tool" (suggestion 13). */
 .undo-continue-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-block:0 12px;padding:8px 12px;border-radius:var(--radius-md);border:1px solid var(--status-info-border);background:var(--status-info-bg);color:var(--text-primary);font-size:.9rem}
 .undo-continue-bar>span{flex:1;min-width:180px}
+
+/* Open files: one short row each; a problem and its fix sit under the name. */
+.file-list{margin-block:10px 14px}
+.file-list .doc-list{margin-block:0}
+.file-row{display:flex;flex-wrap:wrap;gap:6px 10px;padding:8px 14px}
+.file-row>input[type=radio]{flex:none;inline-size:18px;block-size:18px;margin:0}
+.file-row>.source-doc-tab{flex:none}
+.file-row-text{flex:1 1 0;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}
+.file-row-text strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-row-meta{color:var(--text-secondary);font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+.file-row-actions{flex:none;display:flex;gap:4px}
+.file-row-actions .icon-btn{display:inline-flex;align-items:center;justify-content:center;background:transparent;border-color:transparent}
+.file-row-actions .icon-btn:hover{border-color:var(--border-subtle);background:var(--surface-card)}
+.file-row--target{outline:2px solid var(--accent-primary);outline-offset:-1px}
+.file-row-issue{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding-block-start:7px;border-block-start:1px solid var(--border-subtle);font-size:var(--text-sm)}
+.file-row-issue>svg{flex:none}
+.file-row-issue>svg+span{max-inline-size:calc(100% - 26px)}
+.file-row-issue--danger{color:var(--status-danger)}
+.file-row-issue--warn{color:var(--status-warn)}
+.file-row-issue--info{color:var(--text-secondary)}
+.file-row-unlock{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}
+.file-row-unlock .text-input{inline-size:180px}
+.file-list-foot{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-block-start:8px}
+.file-list-sort{display:inline-flex;align-items:center;gap:6px;font-size:var(--text-sm);color:var(--text-secondary);margin-inline-start:auto}
+.file-list-sort .select-input{inline-size:auto;padding-block:5px}
+
+/* "Clear all" stays at the top of the card, far from the Run button. */
+.tool-intro-title-row{display:flex}
+.tool-intro-actions{display:inline-flex;gap:8px;margin-inline-start:auto}
+.tool-intro-change{display:none}
+@media(max-width:700px){
+ /* One card on phones: the tool's own title carries "Change tool"; the bar at the bottom has all tools. */
+ .active-job-breadcrumb{display:none}
+ .tool-intro-change{display:inline-flex}
+ .tool-intro-actions{flex:1 0 100%;margin-inline-start:0;order:3}
+ .tool-intro-clear{margin-inline-start:auto}
+}
+
+/* Rarely used settings. */
+.more-settings{border-block-start:1px solid var(--border-subtle);padding-block-start:4px}
+.more-settings>summary{cursor:pointer;font-size:var(--text-sm);color:var(--text-secondary);font-weight:600;min-block-size:40px;display:flex;align-items:center;gap:6px;list-style:none}
+.more-settings>summary::-webkit-details-marker{display:none}
+.more-settings>summary::before{content:'+';font-size:1.2em;inline-size:1em;text-align:center}
+.more-settings[open]>summary::before{content:'−'}
+.more-settings>.more-settings-body{display:flex;flex-direction:column;gap:var(--space-3);padding-block-start:6px}
+
+/* File pickers in the app's language. */
+.file-pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-inline-size:0}
+.file-pick input[type=file]{position:absolute;inline-size:1px;block-size:1px;opacity:0;overflow:hidden}
+.file-pick:focus-within .btn{outline:3px solid var(--accent-focus);outline-offset:2px}
+.file-pick-name{color:var(--text-secondary);font-size:var(--text-sm);min-inline-size:0;overflow-wrap:anywhere}
+.file-pick-name--picked{color:var(--status-safe)}
+
+/* Preview on the user's own first page. */
+.page-preview{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.page-preview-sheet{position:relative;inline-size:min(260px,100%);max-block-size:360px;background:#fff;border:1px solid var(--border-subtle);border-radius:6px;overflow:hidden;direction:ltr}
+.page-preview-sheet canvas,.page-preview-sheet svg{position:absolute;inset:0;inline-size:100%;block-size:100%}
+.page-preview figcaption{margin:0;flex:1 1 160px}
+@media(max-width:700px){.unified-tool-frame .actions-row>.micro-guide-bar{flex:1 0 100%!important}}

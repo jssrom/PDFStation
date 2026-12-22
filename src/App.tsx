@@ -45,11 +45,10 @@ import { buildSettingsLink, decodeSettingsFromLink, encodeSettingsForLink, readS
 import { getSourceDocBadge, mapWorkerStageToPhase, truncateFilenamePreserveExt, type SourceDocBadge } from '@core/utils/docIdentity';
 import { localizeToolboxError, toolboxErrorCodeOf } from '@core/utils/errorLocalizer';
 import { getErrorFixActions } from '@core/utils/errorFixActions';
-import { formatPageCount, getCommandShortcutHint } from '@core/utils/i18nHelpers';
+import { getCommandShortcutHint } from '@core/utils/i18nHelpers';
 import { getPrimaryToolFor, getToolEntry, getVisibleSidebarToolCount, TOOL_JOB_GROUPS, TOOL_REGISTRY, type ToolAudienceFilter } from '@core/registry/toolRegistry';
 import {
   detectSupportedImageMime,
-  formatBytes,
   INITIAL_CAMPUS,
   INITIAL_DESIGNER,
   INITIAL_EVERYDAY,
@@ -58,6 +57,7 @@ import {
   INITIAL_STAGE6,
 } from '@core/state/workspaceDefaults';
 import { hasPersonalSettings, resetPersonalSettings } from '@core/state/linkRules';
+import { formatBytes } from '@core/utils/formatBytes';
 import { PdfToolboxDomainError } from '@core/errors';
 import { EMPTY_PERSONAL_PROFILE, fillFromProfile, loadPersonalProfile, savePersonalProfile, type SavedPersonalProfile } from '@core/utils/personalProfileStore';
 import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
@@ -84,7 +84,6 @@ import {
   applyPlainLanguageText,
   buildConcreteJobSummary,
   buildErrorRescueCard,
-  buildFileHealthChips,
   detectSmartDropSuggestion,
   ERRAND_RECIPES,
   NESTED_DRAWER_DIRECTORY,
@@ -104,7 +103,6 @@ import {
 } from '@core/utils/uxPolishBatch2Utils';
 import {
   computePerPageProgressCounter,
-  computeProportionalBarPercent,
   detectBatchCleanupOpportunity,
   evaluateDigitalSignatureGuard,
   sortItemsByQuickMode,
@@ -121,11 +119,9 @@ import { useA11yDisplay } from '@ui/hooks/useA11yDisplay';
 import { useClipboardIngest } from '@ui/hooks/useClipboardIngest';
 import { usePowerShortcuts } from '@ui/hooks/usePowerShortcuts';
 import {
-  computeBatchSummary,
   createFailureRecoveryContext,
   estimateRemainingProcessing,
   formatDistinctFilenames,
-  shouldRecommendOcrBeforeTextTool,
   type FailedJobRecoveryContext,
 } from '@core/utils/workspaceUxUtils';
 import { buildPrivateProblemReportUrl } from '@core/utils/issueReportUrl';
@@ -173,6 +169,7 @@ import { ToolSidebar } from '@ui/components/ToolSidebar';
 import { ReadToolAloudButton } from '@ui/components/UnifiedToolFrame';
 import type { DesignerOptionsState } from '@ui/components/DesignerToolPanels';
 import type { Stage6OptionsState } from '@ui/components/TeacherToolPanels';
+import { FileList } from '@ui/components/FileList';
 import { InspectionAlerts } from '@ui/components/InspectionAlerts';
 import { AppFooter } from '@ui/components/AppFooter';
 import { BrandLogo } from '@ui/components/BrandLogo';
@@ -366,7 +363,6 @@ export function App() {
   const [loadingSample, setLoadingSample] = useState(false);
 
   const [viewerTarget, setViewerTarget] = useState<{ readonly fileName: string; readonly buffer: ArrayBuffer; readonly initialPage?: number } | null>(null);
-  const [dropzoneExpanded, setDropzoneExpanded] = useState(false);
   const [presentationMode, setPresentationMode] = useState(false);
   const [stopProgressMotion, setStopProgressMotion] = useState(false);
   const [portalConstraint, setPortalConstraint] = useState<PortalRejectionConstraint>('file-size-limit');
@@ -1095,7 +1091,6 @@ export function App() {
     setRecoverableSession([]);
     setLastRemovedDoc(null);
     setFailedRecovery(null);
-    setDropzoneExpanded(false);
     setDocs([]);
     setHomeGridOpen(false);
     setOpeningStudio(true);
@@ -1148,6 +1143,22 @@ export function App() {
     setWorkspaceResetCount((c) => c + 1);
   }, [clearSensitivePasswords, fillFormsFromProfile, pagesHistory, personalProfile, thumbnailCache, thumbnailRenderer]);
 
+  const openToolPicker = (): void => {
+    if (docs.length === 0 && activeTool === 'merge') setOpeningStudio(true);
+    else setHomeGridOpen(true);
+  };
+  const jobPlan = buildConcreteJobSummary({
+    activeTool,
+    docCount: docs.length,
+    totalPages: activeTool === 'merge' ? workspacePages.length : docs.reduce((n, d) => n + d.report.pageCount, 0),
+    targetSizeMb: campus.targetSizeMb,
+    splitKind: options.splitKind,
+    splitRangeExpr: options.splitRangeExpr,
+    splitInterval: options.splitInterval,
+    isAr,
+  });
+  const distinctFileNames = useMemo(() => formatDistinctFilenames(docs.map((d) => d.report.fileName)), [docs]);
+
   /** Tools without a file (letters, mark sheets) also need "Clear all" once something is typed. */
   const hasTypedText = useMemo(
     () =>
@@ -1159,6 +1170,8 @@ export function App() {
       hasPersonalSettings(designer, INITIAL_DESIGNER),
     [campus, designer, everyday, options, stage5, stage6],
   );
+
+  const canClearAll = hasTypedText || docs.length > 0 || images.length > 0 || scannerFrames.length > 0 || receipts.length > 0 || idFront !== null || idBack !== null;
 
   // The countdown redraws the page every second. Reading the latest function from a ref keeps those
   // redraws from starting the countdown again, which would mean it never reaches zero.
@@ -1574,25 +1587,8 @@ export function App() {
   const primaryActionLabel = useMemo(() => {
     if (activeJobId !== null) return isAr ? 'جارٍ التنفيذ...' : 'Processing...';
     const baseName = toolLabelById.get(activeTool) ?? dict.actions.process;
-    if (activeTool === 'merge' && docs.length > 0) {
-      const pages = workspacePages.length;
-      const files = docs.length;
-      return isAr
-        ? `دمج ملفات PDF · الصفحات ${String(pages)} · الملفات ${String(files)}`
-        : `Merge PDFs · ${String(pages)} ${pages === 1 ? 'page' : 'pages'} · ${String(files)} ${files === 1 ? 'file' : 'files'}`;
-    }
-    if (activeTool === 'browser-batch' && docs.length > 0) {
-      return isAr ? `معالجة ${String(docs.length)} ملفات (ZIP)` : `Process ${String(docs.length)} PDFs (ZIP)`;
-    }
-    if (activeTool === 'images-to-pdf' && images.length > 0) {
-      return isAr ? `تحويل ${String(images.length)} صور إلى PDF` : `Convert ${String(images.length)} Image(s) to PDF`;
-    }
-    if (targetDoc !== null && !GENERATOR_TOOLS.has(activeTool) && !MULTI_DOC_TOOLS.has(activeTool)) {
-      const shortFile = truncateFilenamePreserveExt(targetDoc.report.fileName, 24);
-      return `${baseName}: ${shortFile}`;
-    }
     return baseName;
-  }, [activeJobId, activeTool, dict.actions.process, docs.length, images.length, isAr, targetDoc, toolLabelById, workspacePages.length]);
+  }, [activeJobId, activeTool, dict.actions.process, isAr, toolLabelById]);
 
   const disabledReason = useMemo(() => {
     if (canRunPrimaryAction || activeJobId !== null) return null;
@@ -2237,7 +2233,7 @@ export function App() {
             {isAr ? 'المهمة الحالية' : 'Active job'} › <strong>{toolLabelById.get(activeTool) ?? activeTool}</strong>
           </span>
           <div className="actions-row" style={{ marginBlockStart: 0 }}>
-            <button type="button" className="btn btn--sm" onClick={() => { if (docs.length === 0 && activeTool === 'merge') setOpeningStudio(true); else setHomeGridOpen(true); }}>
+            <button type="button" className="btn btn--sm" onClick={openToolPicker}>
               {isAr ? 'تغيير الأداة' : 'Change tool'}
             </button>
             <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, uiMode: 'advanced' })); }}>
@@ -2293,6 +2289,18 @@ export function App() {
                     {/* Nearly every tool is PDF → PDF, so the badge only appears when the result is something else. */}
                     {ioBadge !== 'PDF → PDF' && <span className="tool-io-badge">{ioBadge}</span>}
                     <ReadToolAloudButton activeTool={activeTool} />
+                    <span className="tool-intro-actions">
+                      {prefs.uiMode === 'simple' && (
+                        <button type="button" className="btn btn--sm tool-intro-change" onClick={openToolPicker}>
+                          {isAr ? 'تغيير الأداة' : 'Change tool'}
+                        </button>
+                      )}
+                      {canClearAll && (
+                        <button type="button" className="btn btn--sm tool-intro-clear" onClick={() => { void clearWorkspace(); }}>
+                          {dict.actions.clearAll}
+                        </button>
+                      )}
+                    </span>
                   </div>
                   <p className="field-hint" style={{ margin: 0 }}>{purpose}</p>
                 </div>
@@ -2300,31 +2308,10 @@ export function App() {
             })()}
             {!hideDropzone && (() => {
               const hasUploadedItems = activeTool === 'images-to-pdf' ? images.length > 0 : docs.length > 0;
-              const isCompactStrip = hasUploadedItems && !dropzoneExpanded;
-              const uploadedCount = activeTool === 'images-to-pdf' ? images.length : docs.length;
               return (
                 <div className="dropzone-wrap">
                   <input ref={fileInputRef} type="file" multiple accept={activeTool === 'images-to-pdf' ? 'image/jpeg,image/png,image/webp' : 'application/pdf,.pdf'} onChange={handleFileInputChange} style={{ display: 'none' }} />
-                  {isCompactStrip ? (
-                    <div
-                      className={isDraggingFiles ? 'compact-upload-strip dropzone--active' : 'compact-upload-strip'}
-                      onDragOver={(e) => { e.preventDefault(); setIsDraggingFiles(true); }}
-                      onDragLeave={() => { setIsDraggingFiles(false); }}
-                      onDrop={handleDrop}
-                    >
-                      <span className="meta-chip">
-                        📄 {isAr ? `${String(uploadedCount)} ملف محمّل` : `${String(uploadedCount)} file(s) loaded`}
-                      </span>
-                      <div className="actions-row" style={{ marginBlockStart: 0 }}>
-                        <button type="button" className="btn btn--sm btn--primary" onClick={() => { fileInputRef.current?.click(); }}>
-                          + {isAr ? 'إضافة ملفات أخرى' : 'Add more files'}
-                        </button>
-                        <button type="button" className="btn btn--sm" onClick={() => { setDropzoneExpanded(true); }}>
-                          {isAr ? 'توسيع منطقة السحب' : 'Expand dropzone'}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
+                  {!hasUploadedItems && (
                     <>
                       <div
                         className={isDraggingFiles ? 'dropzone dropzone--active' : 'dropzone'}
@@ -2353,11 +2340,6 @@ export function App() {
                           <Icon name="file" size={15} />
                           <span>{loadingSample ? (isAr ? 'جارٍ توليد الملف...' : 'Generating Sample...') : (isAr ? 'جرّب ملفاً تجريبياً مناسباً لهذه الأداة' : 'Try Tool-Matched Sample PDF')}</span>
                         </button>
-                        {hasUploadedItems && (
-                          <button type="button" className="btn btn--sm" onClick={() => { setDropzoneExpanded(false); }}>
-                            {isAr ? 'طي منطقة السحب' : 'Collapse strip'}
-                          </button>
-                        )}
                       </div>
                     </>
                   )}
@@ -2388,9 +2370,6 @@ export function App() {
                 });
               }}
               onJumpToFlatten={() => { selectTool('flatten'); }}
-              onJumpToUnlock={() => { selectTool('unlock'); }}
-              onQuickRepairDamaged={(docId) => { setSelectedDocId(docId); selectTool('repair-pdf'); }}
-              onSessionUnlock={handleSessionUnlock}
             />
 
             {(activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && (
@@ -2539,85 +2518,40 @@ export function App() {
                 </div>
               );
             })()}
-            {docs.length >= 2 && !hideDropzone && activeTool !== 'images-to-pdf' && (
-              <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.4rem' }}>
-                <span className="field-hint" style={{ margin: 0 }}>{isAr ? 'فرز سريع:' : 'Quick sort:'}</span>
-                <button type="button" className="btn btn--sm" onClick={() => { handleQuickSortDocs('name-asc'); }}>{isAr ? 'الاسم أ→ي' : 'Sort A→Z'}</button>
-                <button type="button" className="btn btn--sm" onClick={() => { handleQuickSortDocs('pages-desc'); }}>{isAr ? 'الأكثر صفحات' : 'Most Pages'}</button>
-                <button type="button" className="btn btn--sm" onClick={() => { handleQuickSortDocs('reverse'); }}>{isAr ? 'عكس الترتيب' : 'Reverse'}</button>
-              </div>
-            )}
-            {docs.length > 0 && !hideDropzone && activeTool !== 'images-to-pdf' && (() => {
-              const distinctNames = formatDistinctFilenames(docs.map((x) => x.report.fileName));
-              const maxPages = Math.max(1, ...docs.map((x) => x.report.pageCount));
-              return (
-              <ul className="doc-list">
-                {docs.map((d, dIdx) => {
+            {docs.length > 0 && !hideDropzone && activeTool !== 'images-to-pdf' && (
+              <FileList
+                files={docs.map((d, i) => {
+                  const distinct = distinctFileNames[i];
+                  const shown = distinct !== undefined && distinct.hasHiddenPrefix ? distinct.shortLabel : truncateFilenamePreserveExt(d.report.fileName);
                   const badge = sourceDocBadges[d.id];
-                  const distinct = distinctNames[dIdx];
-                  const rawDisplay = distinct !== undefined && distinct.hasHiddenPrefix ? distinct.shortLabel : truncateFilenamePreserveExt(d.report.fileName);
-                  const displayName = maskFilenameForPresentationMode(rawDisplay, dIdx, presentationMode, isAr);
-                  return (
-                    <li key={d.id} className="doc-item doc-item--aligned">
-                      {badge !== undefined && (
-                        <span className="source-doc-tab" style={{ background: badge.colorHex }} aria-label={`Document ${badge.letter}`}>
-                          {badge.letter}
-                        </span>
-                      )}
-                      <strong
-                        title={presentationMode ? displayName : d.report.fileName}
-                        style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'help' }}
-                        onContextMenu={(e) => { e.preventDefault(); setUndoToastMsg(d.report.fileName); }}
-                      >
-                        <bdi>{displayName}</bdi>
-                      </strong>
-                      <span className="doc-meta-col">
-                        {formatPageCount(d.report.pageCount, locale)}
-                        <span className="doc-prop-bar" aria-hidden="true">
-                          <span className="doc-prop-fill" style={{ inlineSize: `${String(computeProportionalBarPercent(d.report.pageCount, maxPages))}%` }} />
-                        </span>
-                      </span>
-                      <span className="doc-meta-col">{formatBytes(d.report.fileSizeBytes)}</span>
-                      <span className="file-health-chips" aria-label={isAr ? 'حالة الملف السريعة' : 'Quick file health'}>
-                        {buildFileHealthChips(d.report).map((chip) => (
-                          <span key={`${d.id}-${chip.id}`} className={chip.tone === 'ok' ? 'badge-pill send-badge--ok' : 'badge-pill send-badge--over'}>
-                            {isAr ? chip.labelAr : chip.labelEn}
-                          </span>
-                        ))}
-                      </span>
-                      <div className="thumb-actions">
-                        <button type="button" className="btn btn--sm" onClick={() => { void loadDocumentBuffer(d.id).then((buf) => { setViewerTarget({ fileName: d.report.fileName, buffer: buf }); }); }}>👁 {isAr ? 'قراءة وبحث' : 'Read & Find'}</button>
-                        <button type="button" className="icon-btn" aria-label={isAr ? `إزالة ${d.report.fileName}` : `Remove ${d.report.fileName}`} onClick={() => { void removeDocument(d.id); }}>×</button>
-                      </div>
-                    </li>
-                  );
+                  return { report: d.report, displayName: maskFilenameForPresentationMode(shown, i, presentationMode, isAr), ...(badge !== undefined ? { badge } : {}) };
                 })}
-              </ul>
-              );
-            })()}
-
-            {targetDoc !== null && shouldRecommendOcrBeforeTextTool(activeTool, targetDoc.report.estimatedHasTextLayer) && (
-              <div className="alert-banner alert-banner--warn" role="status" style={{ marginBlockEnd: '0.5rem' }}>
-                <span>
-                  🔍 {isAr
-                    ? 'هذا الملف يبدو مصوّراً بدون طبقة نص قابلة للتحرير. يُنصح بتشغيل التعرّف الضوئي (OCR) أولاً للتحقق من جاهزية حزمة اللغة وتحويل الصفحات إلى نص.'
-                    : 'This PDF appears to be scanned/image-only without a text layer. Run Offline OCR first (and check language-pack readiness) before text editing.'}
-                </span>
-                <button type="button" className="btn btn--sm btn--primary" onClick={() => { selectTool('offline-ocr'); }}>
-                  {isAr ? 'فتح OCR الآن' : 'Open Offline OCR'}
-                </button>
-              </div>
+                activeTool={activeTool}
+                selectable={showDocSelector}
+                selectedId={targetDoc?.id ?? null}
+                hideNames={presentationMode}
+                onSelect={setSelectedDocId}
+                onRead={(id) => {
+                  const entry = docs.find((d) => d.id === id);
+                  if (entry !== undefined) void loadDocumentBuffer(id).then((buffer) => { setViewerTarget({ fileName: entry.report.fileName, buffer }); });
+                }}
+                onRemove={(id) => { void removeDocument(id); }}
+                onAdd={() => { fileInputRef.current?.click(); }}
+                onFix={(tool, id) => { setSelectedDocId(id); selectTool(tool); }}
+                onUnlock={handleSessionUnlock}
+                onSort={handleQuickSortDocs}
+              />
             )}
+
             {targetDoc !== null && !hideDropzone && !suggestionsDismissed && (
+              (targetDoc.report.fileSizeBytes > 5_000_000 && activeTool !== 'compress-target-size') ||
+              (targetDoc.report.hasEmbeddedScripts && activeTool !== 'flatten') ||
+              (smartDropHint === null && docs.length >= 2 && activeTool !== 'merge' && activeTool !== 'visual-diff' && activeTool !== 'replace-page')
+            ) && (
               <div className="smart-suggestions" aria-label={isAr ? 'اقتراحات ذكية لملفك' : 'Smart suggestions'}>
                 {targetDoc.report.fileSizeBytes > 5_000_000 && activeTool !== 'compress-target-size' && (
                   <button type="button" className="btn btn--sm" onClick={() => { selectTool('compress-target-size'); }}>
                     💡 {isAr ? 'ملف كبير (> 5MB) — صغّره لبوابات التسليم' : 'Large PDF (> 5MB) — Shrink for Portals'}
-                  </button>
-                )}
-                {targetDoc.report.isEncrypted && activeTool !== 'unlock' && (
-                  <button type="button" className="btn btn--sm" onClick={() => { selectTool('unlock'); }}>
-                    💡 {isAr ? 'ملف مشفّر — فك القفل أولاً' : 'Encrypted PDF — Unlock First'}
                   </button>
                 )}
                 {targetDoc.report.hasEmbeddedScripts && activeTool !== 'flatten' && (
@@ -2625,7 +2559,7 @@ export function App() {
                     💡 {isAr ? 'أكواد مضمّنة — قفل التعديل وحذف الأكواد' : 'Embedded Code — Lock & Sanitize'}
                   </button>
                 )}
-                {docs.length >= 2 && activeTool !== 'merge' && activeTool !== 'visual-diff' && activeTool !== 'replace-page' && (
+                {smartDropHint === null && docs.length >= 2 && activeTool !== 'merge' && activeTool !== 'visual-diff' && activeTool !== 'replace-page' && (
                   <button type="button" className="btn btn--sm" onClick={() => { selectTool('merge'); }}>
                     💡 {isAr ? `لديك ${String(docs.length)} ملفات — دمجها في ملف واحد` : `${String(docs.length)} PDFs loaded — Merge into One`}
                   </button>
@@ -2635,6 +2569,7 @@ export function App() {
             )}
 
             {images.length > 0 && activeTool === 'images-to-pdf' && (
+              <>
               <ul className="doc-list">
                 {images.map((img, idx) => (
                   <li key={img.id} className="doc-item">
@@ -2669,6 +2604,10 @@ export function App() {
                   </li>
                 ))}
               </ul>
+              <div className="file-list-foot">
+                <button type="button" className="btn btn--sm" onClick={() => { fileInputRef.current?.click(); }}>+ {isAr ? 'إضافة صور' : 'Add images'}</button>
+              </div>
+              </>
             )}
 
             <div className="tool-panel-drawer-wrap">
@@ -2826,6 +2765,8 @@ export function App() {
               onRectifiedPhotoReady={(buffer, fileName) => { setRescuedPhoto({ buffer, fileName }); }}
               workspaceResetCount={workspaceResetCount}
               typedTextResetCount={typedTextResetCount}
+              previewPage={targetDoc !== null ? (workspacePages.find((p) => p.documentId === targetDoc.id) ?? null) : null}
+              renderPagePreview={renderHighRes}
               activePageGeometryMm={targetDoc?.report.firstPageGeometryMm ?? null}
               activeDocEncrypted={targetDoc?.report.isEncrypted ?? false}
               activeDocAttachmentCount={targetDoc?.report.attachmentCount ?? 0}
@@ -3011,37 +2952,10 @@ export function App() {
             })()}
             {!isPanelOnlyTool(activeTool) && (
               <>
-                <p className="job-plan-summary" role="status">
-                  ▸ {buildConcreteJobSummary({
-                    activeTool,
-                    toolLabel: toolLabelById.get(activeTool) ?? activeTool,
-                    docCount: docs.length,
-                    totalPages: activeTool === 'merge' ? workspacePages.length : docs.reduce((s, d) => s + d.report.pageCount, 0),
-                    totalBytes: docs.reduce((s, d) => s + d.report.fileSizeBytes, 0),
-                    targetSizeMb: campus.targetSizeMb,
-                    splitKind: options.splitKind,
-                    splitRangeExpr: options.splitRangeExpr,
-                    splitInterval: options.splitInterval,
-                    isAr,
-                  })}
-                </p>
+                {jobPlan !== '' && <p className="job-plan-summary" role="status">{jobPlan}</p>}
                 <div className="actions-row sticky-action-bar">
                 <button type="button" className="btn btn--primary" disabled={!canRunPrimaryAction} onClick={() => { void executeTool(false); }}>{primaryActionLabel}</button>
-                {docs.length > 0 && (() => {
-                  const batchInfo = computeBatchSummary(
-                    docs.map((d) => ({ pageCount: d.report.pageCount, fileSizeBytes: d.report.fileSizeBytes })),
-                    activeTool === 'merge' ? workspacePages.length : undefined,
-                  );
-                  return (
-                    <span className="meta-chip batch-summary-chip" aria-label={isAr ? 'ملخص الدفعة' : 'Batch summary'}>
-                      {isAr ? batchInfo.labelAr : batchInfo.labelEn}
-                    </span>
-                  );
-                })()}
                 {activeJobId !== null && <button type="button" className="btn" onClick={() => { pdfWorkerPool.cancel(activeJobId); }}>{dict.actions.cancel}</button>}
-                {(hasTypedText || docs.length > 0 || images.length > 0 || scannerFrames.length > 0 || receipts.length > 0 || idFront !== null || idBack !== null) && (
-                  <button type="button" className="btn" onClick={() => { void clearWorkspace(); }}>{dict.actions.clearAll}</button>
-                )}
               </div>
               </>
             )}
@@ -3287,7 +3201,7 @@ export function App() {
               </details>
             </div>
           )}
-          {sessionOutputs.length > 0 && (
+          {sessionOutputs.length > (result?.artifacts.length ?? 0) && (
             <details className="card session-tray" open={result === null}>
               <summary className="popover-title" style={{ cursor: 'pointer', marginBlockEnd: '0.45rem' }}>
                 🗂 {isAr ? `المخرجات السابقة في الجلسة (${String(sessionOutputs.length)})` : `Prior session outputs (${String(sessionOutputs.length)})`}

@@ -58,6 +58,8 @@ import {
 } from '@core/utils/universityAcademicUtils';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
+import { FilePick } from './FilePick';
+import { MoreSettings } from './MoreSettings';
 import { EditableCsvTable } from './EditableCsvTable';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SecondaryToolsGroup } from './SecondaryToolsGroup';
@@ -268,7 +270,7 @@ export function TeacherToolPanels({
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'عنوان الاختبار' : 'Exam Title'}</span><input type="text" className="text-input" value={stage6.examTitle} onChange={(e) => { onChange('examTitle', e.target.value); }} placeholder={isAr ? 'الاختبار النصفي الأول' : 'Midterm Exam 1'} /></label>
           <label className="field"><span>{isAr ? 'رمز المقرر' : 'Course Code'}</span><input type="text" className="text-input" value={stage6.examCourseCode} onChange={(e) => { onChange('examCourseCode', e.target.value); }} placeholder="CS301" /></label>
-          <label className="field"><span>{isAr ? 'خط عربي (اختياري)' : 'Arabic Font (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي (اختياري)' : 'Arabic Font (Optional)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <label className="checkbox-label">
           <input type="checkbox" checked={stage6.examStudentHeaderBox} onChange={(e) => { onChange('examStudentHeaderBox', e.target.checked); }} />
@@ -294,7 +296,7 @@ export function TeacherToolPanels({
             <input type="checkbox" checked={stage6.classIncludeQr} onChange={(e) => { onChange('classIncludeQr', e.target.checked); }} />
             <span>{isAr ? 'إضافة رمز QR تعريفي لكل طالب في الصفحة الأولى' : 'Stamp student ID QR code on page 1'}</span>
           </label>
-          <label className="field"><span>{isAr ? 'خط عربي (للأسماء العربية)' : 'Arabic Font (for Arabic names)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي (للأسماء العربية)' : 'Arabic Font (for Arabic names)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
       </div>
     );
@@ -640,7 +642,7 @@ export function TeacherToolPanels({
           </select>
         </label>
         <label className="field"><span>{isAr ? 'بيانات رمز QR الاختبار (اختياري)' : 'Exam / Key QR Code (Optional)'}</span><input type="text" dir="ltr" className="text-input" value={stage6.bubbleQrPayload} onChange={(e) => { onChange('bubbleQrPayload', e.target.value); }} placeholder="CS301-FINAL-VER-A" /></label>
-        <label className="field"><span>{isAr ? 'خط عربي لعنوان الورقة (اختياري)' : 'Arabic Font for Arabic Title (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        <MoreSettings><label className="field"><span>{isAr ? 'خط عربي لعنوان الورقة (اختياري)' : 'Arabic Font for Arabic Title (Optional)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
       </div>
     );
   }
@@ -807,7 +809,7 @@ export function TeacherToolPanels({
               <option value="rtl">العربية (يتطلب خطاً عربياً)</option>
             </select>
           </label>
-          <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic Font'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <label className="field">
           <span>{isAr ? 'قائمة الأسماء والأرقام (الاسم، الرقم — سطر لكل طالب)' : 'Student List (Name, ID — one per line)'}</span>
@@ -940,7 +942,7 @@ export function TeacherToolPanels({
           />
           <label className="field"><span>{isAr ? 'عدد الصفحات (1–20)' : 'Pages (1–20)'}</span><input type="number" min={1} max={20} className="text-input" value={stage6.practicePageCount} onChange={(e) => { onChange('practicePageCount', Math.min(20, Math.max(1, Number(e.target.value) || 1))); }} /></label>
           <label className="field"><span>{isAr ? 'عنوان الورقة (اختياري)' : 'Header Title (Optional)'}</span><input type="text" className="text-input" value={stage6.practiceTitle} onChange={(e) => { onChange('practiceTitle', e.target.value); }} /></label>
-          <label className="field"><span>{isAr ? 'خط عربي مخصص .ttf (اختياري — يُرسم العربي تلقائياً بخط الجهاز)' : 'Custom Arabic .ttf Font (Optional — uses device Arabic font automatically)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي مخصص .ttf (اختياري — يُرسم العربي تلقائياً بخط الجهاز)' : 'Custom Arabic .ttf Font (Optional — uses device Arabic font automatically)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <EverydayAndClassroomDrawers scope="teacher-handwriting" />
       </div>
@@ -963,7 +965,7 @@ export function TeacherToolPanels({
             ]}
           />
           <label className="field"><span>{isAr ? 'عدد المقاعد في كل صف بالمخطط' : 'Seats per Row in Plan'}</span><input type="number" min={2} max={8} className="text-input" value={stage6.roomSeatsPerRow} onChange={(e) => { onChange('roomSeatsPerRow', Math.min(8, Math.max(2, Number(e.target.value) || 4))); }} /></label>
-          <label className="field"><span>{isAr ? 'خط عربي (اختياري)' : 'Arabic Font (Optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي (اختياري)' : 'Arabic Font (Optional)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <label className="checkbox-label">
           <input type="checkbox" checked={stage6.roomIncludePlan} onChange={(e) => { onChange('roomIncludePlan', e.target.checked); }} />
@@ -1431,7 +1433,7 @@ export function TeacherToolPanels({
               placeholder={isAr ? 'مرفق ورقتك المصححة مع الدرجات والملاحظات.' : 'Attached is your graded paper with instructor comments.'}
             />
           </label>
-          <label className="field"><span>{isAr ? 'خط عربي للأسماء العربية (اختياري)' : 'Arabic font (optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي للأسماء العربية (اختياري)' : 'Arabic font (optional)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         {loadedDocsMeta.length > 0 && (
           <div className="cost-preview-banner" role="region" aria-label={isAr ? 'مراجعة المستلمين قبل التسليم' : 'Verify recipients before handoff'}>
@@ -1589,7 +1591,7 @@ export function TeacherToolPanels({
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'عنوان الاختبار' : 'Exam title'}</span><input type="text" className="text-input" value={stage6.qbExamTitle} onChange={(e) => { onChange('qbExamTitle', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'رمز المقرر' : 'Course code'}</span><input type="text" dir="ltr" className="text-input" value={stage6.qbCourseCode} onChange={(e) => { onChange('qbCourseCode', e.target.value); }} /></label>
-          <label className="field"><span>{isAr ? 'خط عربي للأسئلة العربية (اختياري)' : 'Arabic font (optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي للأسئلة العربية (اختياري)' : 'Arabic font (optional)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <fieldset className="permissions-fieldset">
           <legend>{isAr ? 'النسخ الميسّرة المطلوبة (بنفس أرقام الأسئلة Q1, Q2...)' : 'Accessible variants (aligned Q1, Q2... IDs across all versions)'}</legend>
@@ -1644,7 +1646,7 @@ export function TeacherToolPanels({
               { value: 'rtl' as const, label: 'العربية (RTL)' },
             ]}
           />
-          <label className="field"><span>{isAr ? 'خط عربي للأسئلة العربية (اختياري)' : 'Arabic font (optional)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي للأسئلة العربية (اختياري)' : 'Arabic font (optional)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <label className="checkbox-label">
           <input type="checkbox" checked={stage6.qbIncludeVersionB} onChange={(e) => { onChange('qbIncludeVersionB', e.target.checked); }} />
@@ -1954,7 +1956,7 @@ export function TeacherToolPanels({
               { value: 'en' as const, label: 'English (LTR)' },
             ]}
           />
-          <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic font (.ttf / .otf)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic font (.ttf / .otf)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <label className="field"><span>{isAr ? 'نص المقدمة (اختياري)' : 'Intro message (optional)'}</span><input type="text" className="text-input" value={stage6.reportCardIntro} onChange={(e) => { onChange('reportCardIntro', e.target.value); }} /></label>
         <label className="field">
@@ -2040,7 +2042,7 @@ export function TeacherToolPanels({
           <label className="field"><span>{isAr ? 'المادة' : 'Subject'}</span><input type="text" className="text-input" value={stage6.ministrySubject} onChange={(e) => { onChange('ministrySubject', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'الصف' : 'Grade'}</span><input type="text" className="text-input" value={stage6.ministryGrade} onChange={(e) => { onChange('ministryGrade', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'الوحدة / الأسبوع' : 'Unit / week'}</span><input type="text" className="text-input" value={stage6.ministryUnitOrWeek} onChange={(e) => { onChange('ministryUnitOrWeek', e.target.value); }} /></label>
-          <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic font (.ttf / .otf)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFont} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic font (.ttf / .otf)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           <button type="button" className="btn btn--sm" onClick={() => {

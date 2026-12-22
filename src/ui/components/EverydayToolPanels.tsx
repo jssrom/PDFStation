@@ -18,6 +18,8 @@ import type {
 import { addSavedFormLayout, deleteSavedFormLayout, loadSavedFormLayouts, type SavedFormLayout } from '@core/utils/formLayoutStore';
 import { asDocumentId, type DocumentId } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
+import { FilePick } from './FilePick';
+import { MoreSettings } from './MoreSettings';
 import { AcroFormFillerPanel } from './AcroFormFillerPanel';
 import { computeBeforeYouPrintSummary } from '@core/utils/uxPolishBatch2Utils';
 import { DateQuickPicker } from './DateQuickPicker';
@@ -238,22 +240,20 @@ export function EverydayToolPanels({
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'صورة الوجه الأمامي للبطاقة' : 'Front Side Photo'}</span>
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => {
+            <FilePick accept="image/jpeg,image/png,image/webp" onChange={(e) => {
               const f = e.target.files?.[0];
               if (f !== undefined) onSelectIdFront(f);
               e.target.value = '';
-            }} />
-            {everyday.idFrontName !== null && <small className="text-safe">✓ {everyday.idFrontName}</small>}
+            }} fileName={everyday.idFrontName} />
           </label>
 
           <label className="field">
             <span>{isAr ? 'صورة الوجه الخلفي للبطاقة' : 'Back Side Photo'}</span>
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => {
+            <FilePick accept="image/jpeg,image/png,image/webp" onChange={(e) => {
               const f = e.target.files?.[0];
               if (f !== undefined) onSelectIdBack(f);
               e.target.value = '';
-            }} />
-            {everyday.idBackName !== null && <small className="text-safe">✓ {everyday.idBackName}</small>}
+            }} fileName={everyday.idBackName} />
           </label>
         </div>
 
@@ -501,13 +501,6 @@ export function EverydayToolPanels({
             <input type="text" className="text-input" value={everyday.stampCustomLabel} onChange={(e) => { onChange('stampCustomLabel', e.target.value); }} />
           </label>
           <label className="field">
-            <span>{isAr ? 'شكل الختم' : 'Seal Style'}</span>
-            <select className="select-input" value={everyday.stampSealStyle} onChange={(e) => { onChange('stampSealStyle', e.target.value as 'classic-box' | 'gulf-round-seal'); }}>
-              <option value="gulf-round-seal">{isAr ? 'ختم دائري رسمي بالتاريخ' : 'Official Round Seal + Date'}</option>
-              <option value="classic-box">{isAr ? 'ختم مستطيل مائل' : 'Classic Tilted Box'}</option>
-            </select>
-          </label>
-          <label className="field">
             <span>{isAr ? 'موضع الختم' : 'Position'}</span>
             <select className="select-input" value={everyday.stampPlacement} onChange={(e) => { onChange('stampPlacement', e.target.value as CornerPlacement); }}>
               <option value="top-right">{isAr ? 'أعلى اليمين' : 'Top Right'}</option>
@@ -516,15 +509,6 @@ export function EverydayToolPanels({
               <option value="bottom-left">{isAr ? 'أسفل اليسار' : 'Bottom Left'}</option>
               <option value="center">{isAr ? 'منتصف الصفحة' : 'Center'}</option>
             </select>
-          </label>
-          <label className="field">
-            <span>{isAr ? 'حجم الختم' : 'Scale'} ({Math.round(everyday.stampScale * 100)}%)</span>
-            <input type="range" min={0.7} max={1.6} step={0.1} value={everyday.stampScale} onChange={(e) => { onChange('stampScale', Number(e.target.value)); }} />
-          </label>
-          <label className="field">
-            <span>{isAr ? 'خط عربي (للختم العربي)' : 'Local Arabic Font'}</span>
-            <input type="file" accept=".ttf,.otf" onChange={handleFont} />
-            {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
           </label>
         </div>
 
@@ -538,6 +522,23 @@ export function EverydayToolPanels({
             <input type="number" min={1} className="text-input" value={everyday.stampTargetPage} onChange={(e) => { onChange('stampTargetPage', Math.max(1, Number(e.target.value) || 1)); }} />
           </label>
         )}
+        <MoreSettings>
+          <label className="field">
+            <span>{isAr ? 'شكل الختم' : 'Seal Style'}</span>
+            <select className="select-input" value={everyday.stampSealStyle} onChange={(e) => { onChange('stampSealStyle', e.target.value as 'classic-box' | 'gulf-round-seal'); }}>
+              <option value="gulf-round-seal">{isAr ? 'ختم دائري رسمي بالتاريخ' : 'Official Round Seal + Date'}</option>
+              <option value="classic-box">{isAr ? 'ختم مستطيل مائل' : 'Classic Tilted Box'}</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>{isAr ? 'حجم الختم' : 'Scale'} ({Math.round(everyday.stampScale * 100)}%)</span>
+            <input type="range" min={0.7} max={1.6} step={0.1} value={everyday.stampScale} onChange={(e) => { onChange('stampScale', Number(e.target.value)); }} />
+          </label>
+          <label className="field">
+            <span>{isAr ? 'خط عربي (للختم العربي)' : 'Local Arabic Font'}</span>
+            <FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} />
+          </label>
+        </MoreSettings>
       </div>
     );
   }
@@ -591,11 +592,10 @@ export function EverydayToolPanels({
             </div>
           );
         })()}
-        <label className="field" style={{ maxInlineSize: '280px' }}>
+        <MoreSettings><label className="field" style={{ maxInlineSize: '280px' }}>
           <span>{isAr ? 'خط عربي لأسماء المتاجر العربية (اختياري)' : 'Local Arabic Font for Arabic Stores (Optional)'}</span>
-          <input type="file" accept=".ttf,.otf" onChange={handleFont} />
-          {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
-        </label>
+          <FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} />
+        </label></MoreSettings>
 
         {receipts.length > 0 && (() => {
           const dateAudit = analyzeAndSortReceiptDates(
@@ -970,11 +970,10 @@ export function EverydayToolPanels({
               onChange={(e) => { onChange('typoDefaultFontSize', Math.min(36, Math.max(7, Number(e.target.value) || 12))); }}
             />
           </label>
-          <label className="field">
+          <MoreSettings><label className="field">
             <span>{isAr ? 'خط عربي للتصحيح العربي (اختياري)' : 'Arabic Font for Arabic Typos (Optional)'}</span>
-            <input type="file" accept=".ttf,.otf" onChange={handleFont} />
-            {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
-          </label>
+            <FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} />
+          </label></MoreSettings>
         </div>
 
         <InteractivePageCanvas
@@ -1064,22 +1063,18 @@ export function EverydayToolPanels({
       <div className="tool-panel">
         <label className="field">
           <span>{isAr ? 'اختر ملف Word (.docx) أو Excel (.xlsx) أو PowerPoint (.pptx)' : 'Select Word (.docx), Excel (.xlsx), or PowerPoint (.pptx)'}</span>
-          <input
-            type="file"
+          <FilePick
             accept=".docx,.xlsx,.pptx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f !== undefined && onSelectOfficeFile !== undefined) onSelectOfficeFile(f);
               e.target.value = '';
-            }}
-          />
-          {everyday.officeFileName !== null && <small className="text-safe">✓ <bdi>{everyday.officeFileName}</bdi></small>}
+            }} fileName={everyday.officeFileName} />
         </label>
-        <label className="field">
+        <MoreSettings><label className="field">
           <span>{isAr ? 'خط عربي للملفات العربية (اختياري)' : 'Arabic TTF/OTF Font for Arabic Office files (Optional)'}</span>
-          <input type="file" accept=".ttf,.otf" onChange={handleFont} />
-          {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
-        </label>
+          <FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} />
+        </label></MoreSettings>
         <p className="field-hint" style={{ margin: 0 }}>
           {isAr
             ? 'يعمل محلياً 100% دون رفع ملفك — يحوّل النصوص والجداول والشرائح مباشرة داخل متصفحك.'
@@ -1116,16 +1111,13 @@ export function EverydayToolPanels({
       <div className="tool-panel">
         <label className="field">
           <span>{isAr ? 'اختر صورتك الشخصية (JPG / PNG / WebP)' : 'Select portrait photo (JPG / PNG / WebP)'}</span>
-          <input
-            type="file"
+          <FilePick
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f !== undefined && onSelectPassportPhoto !== undefined) onSelectPassportPhoto(f);
               e.target.value = '';
-            }}
-          />
-          {everyday.passportPhotoName !== null && <small className="text-safe">✓ <bdi>{everyday.passportPhotoName}</bdi></small>}
+            }} fileName={everyday.passportPhotoName} />
         </label>
         <div className="form-grid">
           <SegmentedControl
@@ -1181,11 +1173,10 @@ export function EverydayToolPanels({
           <label className="field"><span>{isAr ? 'اسم مقدم الطلب' : 'Your full name'}</span><input type="text" className="text-input" value={everyday.letterSenderName} onChange={(e) => { onChange('letterSenderName', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'الرقم الوظيفي / المدني' : 'Employee / Civil ID'}</span><input type="text" className="text-input" value={everyday.letterSenderId} onChange={(e) => { onChange('letterSenderId', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'المسمى الوظيفي' : 'Job title'}</span><input type="text" className="text-input" value={everyday.letterSenderTitle} onChange={(e) => { onChange('letterSenderTitle', e.target.value); }} /></label>
-          <label className="field">
+          <MoreSettings><label className="field">
             <span>{isAr ? 'خط عربي للخطابات العربية (.ttf)' : 'Arabic font (.ttf / .otf)'}</span>
-            <input type="file" accept=".ttf,.otf" onChange={handleFont} />
-            {arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}
-          </label>
+            <FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} />
+          </label></MoreSettings>
         </div>
         <label className="field">
           <span>{isAr ? 'تفاصيل إضافية (تواريخ الإجازة أو اسم الجهة المقدّم لها)' : 'Additional details (dates, bank/embassy name, notes)'}</span>
@@ -1209,8 +1200,7 @@ export function EverydayToolPanels({
       <div className="tool-panel">
         <label className="field">
           <span>{isAr ? 'اختر صورة لاستخراج النص منها (JPG / PNG / WebP)' : 'Select photo to extract text from (JPG / PNG / WebP)'}</span>
-          <input
-            type="file"
+          <FilePick
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -1225,9 +1215,7 @@ export function EverydayToolPanels({
                   .catch(() => { setPhotoOcrDims(null); });
               }
               e.target.value = '';
-            }}
-          />
-          {everyday.photoOcrFileName !== null && <small className="text-safe">✓ <bdi>{everyday.photoOcrFileName}</bdi></small>}
+            }} fileName={everyday.photoOcrFileName} />
         </label>
         {photoOcrDims !== null && (photoOcrDims.width < 600 || photoOcrDims.height < 600) && (
           <div className="alert-banner alert-banner--warn" role="status">
@@ -1276,8 +1264,7 @@ export function EverydayToolPanels({
           <>
             <label className="field">
               <span>{isAr ? 'اختر ملفات لإرفاقها (Excel، CSV، صور، نصوص...)' : 'Choose files to attach inside your PDF (Excel, CSV, images...)'}</span>
-              <input
-                type="file"
+              <FilePick
                 multiple
                 onChange={(e) => {
                   const files = e.target.files;

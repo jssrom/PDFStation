@@ -1,6 +1,6 @@
 import type { CompressionPreset, OutputArtifact, PageReference, PdfInspectionReport } from '../types';
 import { getLocalIsoDate, sanitizeFileName } from './securityUtils';
-import { formatBytes } from '../state/workspaceDefaults';
+import { formatBytes } from './formatBytes';
 
 /* ============================================================================
  * #30: Live Estimated Output Size Meter Before Running Compress

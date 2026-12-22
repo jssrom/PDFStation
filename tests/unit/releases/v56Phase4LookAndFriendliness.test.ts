@@ -51,8 +51,9 @@ describe('v5.6.1 Phase 4 — Look, Organization, UI Clarity & Arabic Friendlines
     expect(getToolIoFlowBadge('images-to-pdf', false)).toBe('Photo → PDF');
     expect(getToolIoFlowBadge('office-to-pdf', false)).toBe('Office → PDF');
 
-    const diagSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/components/LiveLayoutDiagram.tsx'), 'utf8');
-    expect(diagSrc).toContain("kind === 'watermark'");
+    // The watermark preview is drawn on the user's own first page now, not on a sample drawing.
+    const toolPanelSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/components/ToolPanel.tsx'), 'utf8');
+    expect(toolPanelSrc).toContain('<WatermarkPreview');
 
     const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
     // v5.9: the font chip moved from the header into the header menu (design 2).

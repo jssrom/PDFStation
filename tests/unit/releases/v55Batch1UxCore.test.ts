@@ -65,13 +65,11 @@ describe('v5.5.0 Batch 1 UX & Navigation Core (#2–#12, #18, #21)', () => {
   it('#8 & #10 generates concrete 1-line job summaries and smart file-type drop suggestions', () => {
     const mergeSum = buildConcreteJobSummary({
       activeTool: 'merge',
-      toolLabel: 'Merge PDFs',
       docCount: 3,
       totalPages: 18,
-      totalBytes: 2_400_000,
       isAr: false,
     });
-    expect(mergeSum).toContain('Merging 3 PDF(s)');
+    expect(mergeSum).toContain('3 files');
     expect(mergeSum).toContain('18 pages');
 
     const imgDrop = detectSmartDropSuggestion('merge', [
