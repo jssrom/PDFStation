@@ -23,7 +23,6 @@ body{min-block-size:100vh;background:var(--bg-app)}
 .app-header .header-search-btn{order:-2;margin-inline-end:auto;background:var(--surface-card);border-color:var(--border-subtle);flex:1;max-width:330px;justify-content:flex-start;padding-inline:15px;gap:10px;font-weight:450}
 .header-search-btn kbd{margin-inline-start:auto;direction:ltr;background:var(--bg-app)}
 .app-header .privacy-badge{align-items:center;gap:7px;border:0;background:transparent;min-height:40px;padding-inline:8px;font-size:12px;font-weight:600;white-space:nowrap}
-.menu-privacy-line .status-dot{box-shadow:0 0 0 4px color-mix(in srgb,currentColor 10%,transparent)}
 .app-header .header-controls>.btn--sm{border:1px solid var(--border-subtle);background:var(--surface-card)}
 .menu-dot{background:#ff935c;box-shadow:0 0 0 2px var(--bg-app)}
 .app-header .privacy-popover .btn{border-color:var(--border-subtle);white-space:normal;padding:6px}
@@ -33,7 +32,7 @@ body{min-block-size:100vh;background:var(--bg-app)}
 .studio-personal summary{list-style:none;display:flex;align-items:center;gap:9px;font-weight:550;font-size:14px;cursor:pointer;color:var(--text-secondary);min-height:44px}
 .studio-personal summary::-webkit-details-marker{display:none}
 .studio-personal summary::after{content:'+';font-size:22px;margin-inline-start:auto;color:var(--brand)}.studio-personal[open] summary::after{content:'−'}
-.app-shell .card,.tool-sidebar,.tool-shelf,.active-job-breadcrumb,.command-dialog,.unified-tool-frame{border-radius:18px;box-shadow:var(--card-shadow)}
+.app-shell .card,.tool-sidebar,.tool-shelf,.active-job-breadcrumb,.unified-tool-frame{border-radius:18px;box-shadow:var(--card-shadow)}
 .active-job-breadcrumb{padding:14px 20px;margin-top:10px}
 .workspace-layout>main{width:100%;min-width:0}
 .tool-tab--active,.tool-tab--active:hover,.btn.btn--primary:not(.studio-actions .btn){color:var(--accent-on-primary);background:var(--accent-strong)}
@@ -172,7 +171,7 @@ body{min-block-size:100vh;background:var(--bg-app)}
 
 /* Tool card: the tool name and what it does, shown once above the drop area. */
 .tool-intro{display:flex;flex-direction:column;gap:3px;margin-block-end:10px}
-.tool-intro-title-row{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tool-intro-title-row{align-items:center;gap:8px;flex-wrap:wrap}
 .tool-intro-title{margin:0;font-size:1.08rem;font-weight:800;line-height:1.4}
 .unified-frame-header:empty{display:none}
 

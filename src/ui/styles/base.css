@@ -1,6 +1,4 @@
 @layer base {
-  *, *::before, *::after { box-sizing: border-box; }
-  html { font-size: 16px; }
   html:lang(ar), html[lang='ar'] { font-size: 16.5px; }
   html, body {
     margin: 0;
@@ -13,11 +11,10 @@
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
   }
-  :lang(ar) body, html[lang='ar'] body { line-height: 1.65; letter-spacing: 0; }
+  :lang(ar) body, html[lang='ar'] body { letter-spacing: 0; }
   :lang(ar) h1, html[lang='ar'] h1 { font-size: var(--text-2xl); font-weight: 800; letter-spacing: 0; }
   :lang(ar) h2, html[lang='ar'] h2 { font-size: var(--text-lg); font-weight: 800; letter-spacing: 0; }
   :lang(ar) h3, html[lang='ar'] h3 { font-size: var(--text-base); font-weight: 700; letter-spacing: 0; }
   h1 { font-size: var(--text-2xl); }
   h2 { font-size: var(--text-lg); }
-  canvas { direction: ltr; }
 }

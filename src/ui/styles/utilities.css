@@ -4,32 +4,7 @@
 
   .tool-tab--active,
   .tool-tab--active:hover {
-    background: var(--accent-strong);
     border-color: var(--accent-strong);
-    color: var(--accent-on-primary);
-  }
-
-  .audience-filter-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-    padding-block-end: 0.5rem;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .audience-pill {
-    padding: 0.3rem 0.65rem;
-    border-radius: 999px;
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-elevated);
-    color: var(--text-secondary);
-    font-size: 0.8rem;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .audience-pill--active {
-    background: var(--accent-strong);
-    border-color: var(--accent-strong);
-    color: var(--accent-on-primary); /* dark text on the light violet in dark mode (contrast 4.5:1+) */
   }
   .sidebar-group-toggle {
     inline-size: 100%;
@@ -85,7 +60,6 @@
     background: transparent;
     color: var(--text-secondary);
     font-size: 0.84rem;
-    font-weight: 600;
     cursor: pointer;
   }
   .unified-mode-tab--active {
@@ -143,10 +117,6 @@
   }
 
   /* Designer 9 & 10: Dim white page thumbnails in dark theme + smooth page-tile transitions */
-  [data-theme='dark'] .thumb-img,
-  :root:not([data-theme='light']) .thumb-img {
-    filter: brightness(0.9);
-  }
   .thumb-tile {
     transition: transform 180ms ease, border-color 160ms ease, box-shadow 160ms ease;
   }
@@ -180,7 +150,6 @@
     background: var(--surface-elevated);
     color: var(--text-primary);
     font-size: 0.82rem;
-    font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
   }
@@ -236,13 +205,7 @@
   }
 
   /* Brand Header Lockup & Footer */
-  .brand-lockup {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.65rem;
-  }
   .app-footer {
-    margin-block-start: 2rem;
     padding-block: 1rem;
     border-top: 1px solid var(--border-subtle);
     display: flex;
@@ -292,7 +255,6 @@
 
   /* Visual 9 & 12: Shared alignment grid & soft card shadows */
   .app-shell > * { inline-size: 100%; }
-  .card { box-shadow: var(--card-shadow); }
 
   /* Visual 13: Clear 2px accent focus ring with offset in both themes */
   button:focus-visible,
@@ -301,7 +263,6 @@
   select:focus-visible,
   textarea:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid var(--accent-focus);
     outline-offset: 2px;
   }
 
@@ -361,19 +322,9 @@
     align-items: center;
     justify-content: center;
     gap: 0.5rem;
-    transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
-  }
-  .dropzone-icons {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.65rem;
-    color: var(--accent-primary);
   }
   .dropzone--active {
     transform: scale(1.01);
-    background: var(--status-info-bg);
-    border-color: var(--accent-primary);
-    box-shadow: 0 0 0 3px var(--status-info-border);
   }
 
   /* Visual 11 & Colour 17: Equal-height lifted intent cards with group-tinted icon tiles */
@@ -387,22 +338,6 @@
     gap: 0.4rem;
     block-size: 100%;
     min-block-size: 126px;
-    transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
-  }
-  .intent-card:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--card-shadow);
-    border-color: var(--card-group-tint, var(--accent-primary));
-  }
-  .intent-icon-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    inline-size: 38px;
-    block-size: 38px;
-    border-radius: var(--radius-sm);
-    color: #ffffff;
-    background: var(--card-group-tint, var(--accent-strong));
   }
 
   /* Visual 14: Nicer page thumbnails with rounded corners, shadow, page badge & selected check mark */
@@ -472,7 +407,6 @@
   }
   .chip-pill,
   .btn:not(.btn--primary),
-  .audience-pill,
   .unified-mode-tab {
     font-weight: 500;
   }
@@ -505,12 +439,6 @@
   .lightbox-body--sepia .lightbox-canvas {
     filter: sepia(0.38) contrast(0.96) brightness(0.97);
   }
-  .lightbox-body--night {
-    background: #0b1120;
-  }
-  .lightbox-body--night .lightbox-canvas {
-    filter: invert(0.9) hue-rotate(180deg) contrast(0.92);
-  }
 
   /* Colour 24: Green pass & amber over-limit size badges */
   .send-badge--ok {
@@ -525,15 +453,6 @@
   }
 
   /* Org 1: Compact "New in 3.0" link after dismissal */
-  .whats-new-compact-link {
-    border: none;
-    background: transparent;
-    color: var(--status-info);
-    font-size: 0.82rem;
-    cursor: pointer;
-    padding: 0.2rem 0.4rem;
-    text-decoration: underline;
-  }
 
   /* UI 3: Full-window drop overlay */
   .window-drop-overlay {
@@ -698,10 +617,6 @@
     border: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
-  .welcome-role-card {
-    margin-block-start: 0.75rem;
-    border-inline-start: 4px solid var(--accent-strong);
-  }
 
   /* App Store 6 & Google Play 8: iPad Split View, Android Tablets & Chromebooks */
   @media (min-width: 768px) and (max-width: 1180px) {
@@ -719,21 +634,14 @@
       max-inline-size: 1320px;
     }
   }
-
-  .app-header { padding-block: 0.55rem; gap: 0.5rem; }
   .brand-subtitle { display: none; }
-  .quick-file-hero {
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 0.6rem; padding: 0.7rem 0.9rem; margin-block-start: 0.55rem;
-    border-radius: var(--radius-md); background: var(--surface-card); border: 1px solid var(--border-subtle);
-  }
   .menu-dot {
     position: absolute; top: 4px; inset-inline-end: 4px; inline-size: 8px; block-size: 8px;
-    border-radius: 999px; background: var(--accent-primary);
+    border-radius: 999px;
   }
   .tool-shelf {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem;
-    margin-block-start: 0.5rem; padding: 0.4rem 0.65rem; border-radius: var(--radius-sm);
+    margin-block-start: 0.5rem; padding: 0.4rem 0.65rem;
     background: var(--surface-card); border: 1px solid var(--border-subtle);
   }
   .tool-shelf-chips {
@@ -746,16 +654,12 @@
   @media (max-width: 600px) { [data-easy-mode='true'] .intent-grid { grid-template-columns: 1fr; } }
   .active-job-breadcrumb {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem;
-    margin-block-start: 0.5rem; padding: 0.45rem 0.75rem; border-radius: var(--radius-sm);
+    margin-block-start: 0.5rem;
     background: var(--surface-card); border: 1px solid var(--border-subtle); font-size: var(--text-sm);
   }
   @media (min-width: 1200px) {
     .workspace-layout:not(.workspace-layout--simple) { grid-template-columns: 300px minmax(0, 1fr); gap: 1rem; }
   }
-  .doc-item--aligned {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 0.6rem;
-  }
-  .doc-meta-col { font-size: var(--text-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .source-doc-tab {
     display: inline-flex; align-items: center; justify-content: center;
     min-inline-size: 22px; block-size: 22px; padding-inline: 0.35rem;
@@ -766,9 +670,8 @@
     box-shadow: 0 0 0 2px var(--surface-card), 0 0 0 4px var(--accent-focus);
   }
   .sticky-action-bar { background: var(--surface-card); opacity: 1; }
-  .thumb-canvas-wrap {
-    aspect-ratio: 1 / 1.414; background: #ffffff; border: 1px solid var(--border-subtle);
-    border-radius: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center;
+  .thumb-canvas-wrap { border: 1px solid var(--border-subtle);
+    border-radius: 4px; overflow: hidden;
   }
   .thumb-rot-badge {
     position: absolute; top: 32px; inset-inline-start: 6px; padding: 0.08rem 0.36rem;
@@ -885,24 +788,6 @@
       border-color: var(--border-subtle);
       color: var(--text-secondary);
     }
-    .quick-file-hero {
-      padding: 0.75rem;
-      margin-block-start: 0.45rem;
-      flex-direction: column;
-      align-items: stretch;
-      text-align: center;
-    }
-    .quick-file-hero-actions {
-      display: flex;
-      flex-direction: column;
-      gap: 0.45rem;
-      inline-size: 100%;
-    }
-    .quick-file-hero-actions .btn--primary {
-      min-block-size: 48px;
-      font-size: 1.02rem;
-      justify-content: center;
-    }
   }
 
   .welcome-role-inline {
@@ -955,16 +840,6 @@
   }
 
   /* Signature Quick-File Hero Banner */
-  .quick-file-hero {
-    background: linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--accent-primary) 10%, var(--surface-card)),
-      var(--surface-card) 62%
-    );
-    border: 1px solid color-mix(in srgb, var(--accent-primary) 34%, var(--border-subtle));
-    box-shadow: var(--card-shadow);
-    padding: 0.9rem 1.1rem;
-  }
 
   .btn {
     transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
@@ -1039,11 +914,6 @@
 
   /* Upgraded Dropzone */
   .dropzone {
-    background: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--surface-canvas) 82%, transparent),
-      color-mix(in srgb, var(--accent-primary) 5%, var(--surface-canvas))
-    );
     border: 1.5px dashed color-mix(in srgb, var(--accent-primary) 42%, var(--border-subtle));
     transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
   }
@@ -1063,7 +933,6 @@
 
   .tool-tab--active {
     border-inline-start-color: var(--accent-primary);
-    background: color-mix(in srgb, var(--accent-primary) 13%, var(--surface-elevated));
     font-weight: 700;
   }
 
@@ -1139,23 +1008,11 @@
   }
 
   /* === Stage 6 Non-Brand Rhythm, Layout, Thumbnails & Result Polish (Suggestions 65, 68–79) === */
-  .workspace-card {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-  }
   .tool-panel {
     gap: 12px;
   }
 
   /* Suggestion 69: Keep "في مكان واحد" unbroken at 390px, relax wrap on enlarged/low-vision scales */
-  .ar-unit-nowrap {
-    white-space: nowrap;
-  }
-  [data-low-vision='true'] .ar-unit-nowrap,
-  [data-easy-mode='true'] .ar-unit-nowrap {
-    white-space: normal;
-  }
 
   /* Suggestion 71: Active sidebar library category bar */
   .sidebar-active-category-bar {
@@ -1306,19 +1163,6 @@
     font-size: 0.84rem;
   }
 
-  .compact-upload-strip {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-block-size: 44px;
-    padding: 6px 12px;
-    border-radius: var(--radius-md);
-    border: 1px dashed var(--border-strong);
-    background: var(--surface-elevated);
-  }
-
   .multi-file-order-strip {
     display: flex;
     flex-wrap: wrap;
@@ -1410,8 +1254,6 @@
 
   /* #69 Unified 3-tier panel spacing & #77 Stable tabular numbers */
   .tabular-num,
-  .doc-meta-col,
-  .batch-summary-chip,
   .meta-chip {
     font-variant-numeric: tabular-nums;
   }
@@ -1425,17 +1267,6 @@
   }
 
   /* #70 Paired spread center seam & outer page shadows */
-  .spread-preview-pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    box-shadow: 0 8px 24px rgba(16, 19, 43, 0.14);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-
-  .spread-preview-pair > :first-child {
-    border-inline-end: 1px solid rgba(16, 19, 43, 0.16);
-  }
 
   /* #71 Calibrated dark mode: pure #ffffff page paper against neutral dark mat */
   [data-theme="dark"] .lightbox-body,
@@ -1509,15 +1340,6 @@
   }
 
   /* #76 Hatched overlay pattern for overlapping warning layers */
-  .warning-overlap-hatch {
-    background-image: repeating-linear-gradient(
-      -45deg,
-      rgba(255, 100, 28, 0.14),
-      rgba(255, 100, 28, 0.14) 6px,
-      transparent 6px,
-      transparent 12px
-    );
-  }
 
   /* #63 Foldable dual-pane posture: keep hinge clear of interactive actions */
   @media (horizontal-viewport-segments: 2) {
@@ -1529,51 +1351,6 @@
   }
 
   /* === v5.5.0 Batch 1 UX Core CSS (#3, #4, #5, #8, #11, #18) === */
-  .progress-step-rail {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    list-style: none;
-    margin: 4px 0 2px;
-    padding: 0;
-    font-size: 0.8rem;
-  }
-
-  .progress-step-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border-subtle);
-    color: var(--text-secondary);
-  }
-
-  .progress-step-item--active {
-    border-color: var(--accent-primary);
-    color: var(--text-primary);
-    font-weight: 700;
-    background: var(--surface-elevated);
-  }
-
-  .progress-step-item--done {
-    border-color: var(--status-safe);
-    color: var(--status-safe);
-    font-weight: 600;
-  }
-
-  .progress-step-num {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    inline-size: 18px;
-    block-size: 18px;
-    border-radius: 999px;
-    background: var(--surface-elevated);
-    font-size: 0.72rem;
-    font-weight: 700;
-  }
 
   .job-plan-summary {
     margin: 0 0 0.45rem;
@@ -1584,13 +1361,6 @@
     font-size: 0.84rem;
     font-weight: 600;
     color: var(--text-primary);
-  }
-
-  .file-health-chips {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    align-items: center;
   }
 
   .secondary-tools-group {
@@ -1818,23 +1588,6 @@
     --text-secondary: #191b39;
   }
 
-  .doc-prop-bar {
-    display: block;
-    margin-block-start: 3px;
-    inline-size: 54px;
-    block-size: 4px;
-    border-radius: 999px;
-    background: var(--border-subtle);
-    overflow: hidden;
-  }
-
-  .doc-prop-fill {
-    display: block;
-    block-size: 100%;
-    border-radius: 999px;
-    background: var(--accent-primary);
-  }
-
   .visual-crop-stage {
     position: relative;
     inline-size: 112px;
@@ -1916,12 +1669,5 @@
     background: rgba(255, 255, 255, 0.18);
     color: inherit;
     border-color: transparent;
-  }
-
-  .tool-facts-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
   }
 }
