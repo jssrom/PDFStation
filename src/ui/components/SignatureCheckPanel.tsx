@@ -62,15 +62,24 @@ export function SignatureCheckPanel({ docKey, loadPdfBuffer }: SignatureCheckPan
             <strong>
               {s.integrity === 'altered'
                 ? isAr ? `✗ التوقيع ${String(s.index)}: المحتوى الموقَّع تغيّر بعد التوقيع` : `✗ Signature ${String(s.index)}: the signed content was changed`
+                : s.integrity === 'intact' && !s.coversWholeFile
+                  ? isAr ? `⚠ التوقيع ${String(s.index)}: الجزء الموقَّع لم يتغيّر، لكن أُضيف محتوى إلى الملف بعده` : `⚠ Signature ${String(s.index)}: the signed part is unchanged, but more was added to the file after it`
                 : s.integrity === 'intact'
                   ? isAr ? `✓ التوقيع ${String(s.index)}: المحتوى الموقَّع لم يتغيّر` : `✓ Signature ${String(s.index)}: the signed content is unchanged`
-                  : isAr ? `التوقيع ${String(s.index)}: لم يمكن فحص سلامة المحتوى (نوع توقيع قديم)` : `Signature ${String(s.index)}: content could not be checked (older signature type)`}
+                  : isAr ? `التوقيع ${String(s.index)}: لم يمكن فحص هذا النوع من التواقيع هنا` : `Signature ${String(s.index)}: this type of signature could not be checked here`}
             </strong>
             <span>
               {isAr ? 'الموقِّع: ' : 'Signed by: '}
               <bdi>{s.signerName ?? (isAr ? 'غير مذكور' : 'not stated')}</bdi>
               {s.signingTime !== null ? (isAr ? ` · التاريخ: ${s.signingTime}` : ` · on ${s.signingTime}`) : ''}
             </span>
+            {s.selfIssued === true && (
+              <span>
+                {isAr
+                  ? 'الشهادة أصدرها الموقِّع لنفسه، ويمكن لأي شخص إنشاء مثلها بأي اسم. لا تعتمد عليها لإثبات الهوية.'
+                  : 'The signer made this certificate themselves, and anyone can make one with any name. Don’t use it as proof of identity.'}
+              </span>
+            )}
             {s.reason !== null && <span>{isAr ? 'السبب: ' : 'Reason: '}<bdi>{s.reason}</bdi></span>}
             {s.location !== null && <span>{isAr ? 'المكان: ' : 'Location: '}<bdi>{s.location}</bdi></span>}
             <span>
