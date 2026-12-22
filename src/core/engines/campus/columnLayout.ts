@@ -43,6 +43,19 @@ function looksLikeTextColumn(boxes: readonly Box[], span: number): boolean {
   return chars >= MIN_CHARS_PER_LINE && median(rows.map((r) => right(r) - left(r))) >= width * 0.55;
 }
 
+/**
+ * Columns stand beside each other, so most lines of the shorter one are level with a line of the
+ * other. Short English lines on the left between Arabic lines on the right each have a row of their
+ * own: that is one column, whose lines start from different sides.
+ */
+function standSideBySide(a: readonly Box[], b: readonly Box[]): boolean {
+  const heights = (boxes: readonly Box[]): readonly number[] => rowsOf(boxes).map((row) => row[0]?.y ?? 0);
+  const [short, long] = [heights(a), heights(b)].sort((m, n) => m.length - n.length);
+  if (short === undefined || long === undefined) return false;
+  const pitch = median(long.slice(1).map((y, i) => (long[i] ?? y) - y));
+  return short.filter((y) => long.some((o) => Math.abs(o - y) <= pitch * 0.6)).length >= short.length / 2;
+}
+
 /** Three or more pieces with clear gaps between them: a table row, not two columns of text. */
 function isTableRow(row: readonly Box[]): boolean {
   const byX = [...row].sort((a, b) => a.x0 - b.x0);
@@ -79,7 +92,7 @@ function split(boxes: readonly Box[], depth: number): readonly (readonly Box[])[
         // Side by side, not one below the other.
         const overlap = Math.min(...[l, r].map((s) => Math.max(...s.map((b) => b.y)))) - Math.max(...[l, r].map((s) => Math.min(...s.map((b) => b.y))));
         const score = Math.min(lRows, rRows) * 1000 + (left(r) - right(l));
-        if (overlap > 0 && (best === null || score > best.score) && looksLikeTextColumn(l, span) && looksLikeTextColumn(r, span)) {
+        if (overlap > 0 && (best === null || score > best.score) && looksLikeTextColumn(l, span) && looksLikeTextColumn(r, span) && standSideBySide(l, r)) {
           best = { from, to, l, r, score };
         }
       }

@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { executeArabicTextFixer } from '@core/engines/campus/arabicTextFixer';
+import { executeArabicTextFixer, extractArabicTextFromPdfBuffer } from '@core/engines/campus/arabicTextFixer';
 import { executeExtractTablesCsv } from '@core/engines/campus/extractionEngine';
 import { executeChapterWordCount } from '@core/engines/student/studentExpansionEngine';
 import { extractRootOutlines } from '@core/engines/structural/outlineBuilder';
@@ -75,8 +75,10 @@ const ALL_FIXTURES: ReadonlyArray<readonly [string, number]> = [
   ['chrome-exam-notice-highlighted.pdf', 1],
   ['chrome-exam-notice-v2.pdf', 1],
   ['chrome-exam-notice.pdf', 1],
+  ['chrome-mixed-lines.pdf', 1],
   ['chrome-two-columns.pdf', 1],
   ['libreoffice-fully-vowelled.pdf', 1],
+  ['libreoffice-mixed-lines.pdf', 1],
   ['libreoffice-report-3-pages.pdf', 3],
   ['presentation-forms-visual-and-logical.pdf', 1],
   ['scanned-report-page-1.pdf', 1],
@@ -215,10 +217,72 @@ describe('Real Arabic PDFs: text extraction tools', () => {
     expect(text).toContain('كرد على الهاتف أو ككلمة ترحيب');
   });
 
-  // Better since v5.9 (lines and letters are right) but word gaps are still guessed.
-  it.fails('KNOWN GAP: Arabic Text Fixer: keeps fully vowelled LibreOffice words whole', SLOW, async () => {
-    const text = (await fixText('libreoffice-fully-vowelled.pdf')).replace(/[\u064B-\u065F\u0670]/g, '');
-    expect(text).toContain('الطالب أحمد');
+  it('Arabic Text Fixer: keeps fully vowelled LibreOffice words whole, vowels included', SLOW, async () => {
+    const text = await fixText('libreoffice-fully-vowelled.pdf');
+    expect(text).toContain('الطَّالِبُ أَحْمَدُ البَلُوشِيُّ حَصَلَ عَلَى المَرْتَبَةِ الأُولَى فِي');
+    expect(text).toContain('إِنَّ القِرَاءَةَ مِفْتَاحُ العِلْمِ، وَالكِتَابَ خَيْرُ جَلِيسٍ.');
+  });
+
+  // The text both "mixed-lines" files were made from. Four of the 28 lines are left out: a page can
+  // show them in only one way, but they can be typed in two (the side of "٪", of a tanween, of
+  // "ISBN …", and "الله" as one character).
+  const MIXED_LINES = [
+    'اجتماع اللجنة يوم 14 مارس 2027 في الساعة 9:30 صباحًا',
+    'السعر 12.500 ر.ع. شاملًا الضريبة (5%).',
+    'نسبة الإنجاز 85% من الخطة، والباقي 15%.',
+    'درجة الحرارة -5 ثم ارتفعت إلى +12 درجة.',
+    'استخدم برنامج Microsoft Word 2021 لفتح الملف.',
+    'هذا الرابط https://example.org/a/b?x=1 للتسجيل.',
+    'الهاتف: +968 0000 0000 تحويلة 12',
+    'الوزن 5 kg والطول 180 cm تقريبًا.',
+    'قال المدير: «سنبدأ غدًا»، ثم انصرف.',
+    'المادة (3) من القانون [رقم 25/2019] سارية.',
+    'الإصدار v2.5.1 متاح (Beta) الآن.',
+    'لا إله إلا الله، والسلام عليكم.',
+    'من 10 إلى 20 طالبًا، أي ما بين 10-20.',
+    'The word سلام means peace.',
+    'Chapter 3: مقدمة في اللغة (Introduction)',
+    'الفصل الأول: مقدمة',
+    '1. البند الأول',
+    '2. البند الثاني',
+    'أ) الخيار الأول',
+    'البريد: info@example.org، والموقع www.example.org.',
+    'C++ و C# لغتا برمجة.',
+    'هل وصلت الرسالة؟ نعم! وصلت.',
+    'معدل A+ في مادة الرياضيات',
+    'پاکستان اور گھر کے لیے چائے',
+  ];
+
+  it.each(['chrome-mixed-lines.pdf', 'libreoffice-mixed-lines.pdf'])('Arabic Text Fixer: %s comes out as it was typed', SLOW, async (file) => {
+    const lines = (await fixText(file)).split('\n');
+    // Same lines in the same order, though the English ones start from the other side of the page.
+    expect(lines.filter((line) => MIXED_LINES.includes(line))).toEqual(MIXED_LINES);
+  });
+
+  it('Arabic Text Fixer: LibreOffice report keeps its words, sentences and table rows', SLOW, async () => {
+    const text = await fixText('libreoffice-report-3-pages.pdf');
+    expect(text).toContain('(خريف 2026). بلغ عدد الطلبة المسجلين 42 طالباً وطالبة، وبلغت نسبة النجاح 85٪، ومتوسط المعدل');
+    expect(text).toContain('التراكمي GPA = 3.12 من 4.');
+    expect(text).toContain('120231237 مريم بنت راشد الكندية COMP4501 77');
+    expect(text).not.toContain('\uFFFD');
+  });
+
+  it('Arabic Text Fixer: reads the right column before the left one, and a table by rows', SLOW, async () => {
+    const text = await fixText('chrome-two-columns.pdf');
+    const at = ['دراسة عن رياح الساحل في عُمان', 'أولا تتغير الرياح على الساحل', 'ثانيا يغير الموسم هذه الصورة', 'المحطة السرعة الشهر', 'صلالة ١٨ يوليو'].map((s) => text.indexOf(s));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it('Arabic Text Fixer: says when a page needs OCR instead of passing broken text for good', SLOW, async () => {
+    expect(await fixText('scanned-report-page-1.pdf')).toContain('استخراج النص من PDF أو صورة');
+    expect(await fixText('weasyprint-habibi.pdf')).toContain('OCR Scanned PDF or Photo');
+    expect(await fixText('chrome-exam-notice.pdf')).not.toContain('OCR');
+
+    const scanned = await extractArabicTextFromPdfBuffer(load('scanned-report-page-1.pdf'));
+    expect(scanned.pageVerdicts).toEqual([{ page: 1, state: 'needs-ocr', reason: 'no-text' }]);
+    const report = await extractArabicTextFromPdfBuffer(load('libreoffice-report-3-pages.pdf'));
+    expect(report.pageVerdicts.map((v) => v.state)).toEqual(['ok', 'ok', 'ok']);
   });
 
   it('Arabic Text Fixer: reads the Chrome notice, whose letters pdf.js loses', SLOW, async () => {

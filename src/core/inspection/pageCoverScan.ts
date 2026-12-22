@@ -1,4 +1,4 @@
-import { muPdfLineItems, type MuPdfCharBox } from '../engines/arabic/robustPageText';
+import { muPdfLineItems, type MuPdfCharBox } from '../engines/arabic/muPdfLineItems';
 import { reconstructLinesByCoordinates } from '../engines/campus/arabicTextFixer';
 import type { RedactionCoverLook } from '../types.redaction';
 
