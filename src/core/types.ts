@@ -1,4 +1,4 @@
-import type { RedactionCheckResult } from './types.redaction';
+import type { RedactionCheckResult, RedactionPages } from './types.redaction';
 
 export type DocumentId = string & { readonly __brand: 'DocumentId' };
 export type JobId = string & { readonly __brand: 'JobId' };
@@ -228,6 +228,7 @@ export interface OperationResult {
     readonly warningNote?: string;
   };
   readonly redactionCheck?: RedactionCheckResult;
+  readonly redactionPages?: RedactionPages;
   readonly preflightSummary?: {
     readonly pageCount: number;
     readonly uniquePageSizes: readonly string[];

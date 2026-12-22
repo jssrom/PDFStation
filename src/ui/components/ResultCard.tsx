@@ -282,6 +282,32 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         );
       })()}
 
+      {result.redactionPages !== undefined && (
+        <div className="alert-banner alert-banner--safe redaction-after" role="status" data-testid="redaction-pages">
+          {result.redactionPages.textPages.length > 0 && (
+            <span>
+              {isAr
+                ? `✓ حُذف ما تحت المربعات نهائياً، وبقي باقي النص قابلاً للبحث: الصفحة ${pageList(result.redactionPages.textPages, isAr)}.`
+                : `✓ What was under the boxes is deleted for good, and the rest is still searchable: page ${pageList(result.redactionPages.textPages, isAr)}.`}
+            </span>
+          )}
+          {result.redactionPages.picturePages.length > 0 && (
+            <span>
+              {isAr
+                ? `أصبحت صورة، وفيها مربعات سوداء ثابتة: الصفحة ${pageList(result.redactionPages.picturePages, isAr)}.`
+                : `Now a picture with the black boxes burned in: page ${pageList(result.redactionPages.picturePages, isAr)}.`}
+            </span>
+          )}
+          {result.redactionPages.removedBookmarks > 0 && (
+            <small>
+              {isAr
+                ? `حُذفت أيضاً إشارات مرجعية قد تكشف النص (${String(result.redactionPages.removedBookmarks)}).`
+                : `Bookmarks that could give the text away were removed too (${String(result.redactionPages.removedBookmarks)}).`}
+            </small>
+          )}
+        </div>
+      )}
+
       {result.redactionCheck?.mode === 'remove' && (() => {
         const { report: after, removedCount, picturePages, stillVisibleOnPages } = result.redactionCheck;
         const pages = pageList(picturePages, isAr);

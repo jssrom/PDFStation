@@ -1,3 +1,4 @@
+import { KeepTextSetting } from './KeepTextSetting';
 import { useEffect, useState, type ChangeEvent } from 'react';
 import type { PaperSize } from '@core/types';
 import type {
@@ -92,6 +93,8 @@ export interface CampusOptionsState {
   readonly markdownPaperSize: Exclude<PaperSize, 'FIT'>;
   readonly redactionBoxes: readonly RedactionBox[];
   readonly redactionDpi: 150 | 200;
+  /** Delete only what is under the boxes and keep the rest of each page as text. */
+  readonly redactionKeepText: boolean;
   readonly stripTopMm: number;
   readonly stripBottomMm: number;
   readonly stripLeftMm: number;
@@ -683,6 +686,7 @@ export function CampusToolPanels({
           onAddBox={(box) => { onChange('redactionBoxes', [...campus.redactionBoxes, box]); }}
         />
         <button type="button" className="btn btn--sm" onClick={() => { onChange('redactionBoxes', [...campus.redactionBoxes, { pageIndex: 0, xRatio: 0.1, yRatio: 0.15, widthRatio: 0.35, heightRatio: 0.06 }]); }}>+ {isAr ? 'إضافة منطقة طمس يدوياً' : 'Add Redaction Region Manually'}</button>
+        <KeepTextSetting checked={campus.redactionKeepText} onChange={(on) => { onChange('redactionKeepText', on); }} isAr={isAr} />
         <RedactionProofView
           boxes={campus.redactionBoxes}
           opaquePreview={opaqueRedactionPreview}
@@ -712,7 +716,7 @@ export function CampusToolPanels({
             <label key={key} className="field"><span>{label}</span><input type="number" min={0} max={80} className="text-input" value={campus[key]} onChange={(e) => { onChange(key, Math.max(0, Number(e.target.value) || 0)); }} /></label>
           ))}
         </div>
-        <label className="checkbox-label"><input type="checkbox" checked={campus.stripWhiteout} onChange={(e) => { onChange('stripWhiteout', e.target.checked); }} /><span>{isAr ? 'تغطية بيضاء بصرية للحفاظ على A4 (ملاحظة: كل من القص والتغطية يخفيان النص بصرياً فقط؛ لإزالة النص السري نهائياً استخدم أداة الطمس الحقيقي)' : 'Visual whiteout to keep A4 size (Note: both Crop and Whiteout only hide text visually — use True Redaction to permanently remove sensitive text)'}</span></label>
+        <label className="checkbox-label"><input type="checkbox" checked={campus.stripWhiteout} onChange={(e) => { onChange('stripWhiteout', e.target.checked); }} /><span>{isAr ? 'أبقِ حجم الصفحة A4 واترك مكان الترويسة أبيض بدلاً من قصّها (يُحذف النص من الملف في الحالتين)' : 'Keep the A4 size and leave the header area white instead of cropping it (the text is deleted from the file either way)'}</span></label>
       </div>
     );
   }

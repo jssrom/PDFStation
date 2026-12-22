@@ -135,18 +135,30 @@ describe('removing for good', () => {
     }
   });
 
-  it('leaves other pages as real text and paints over what was never covered', async () => {
+  it('deletes only the hidden letters and leaves the rest of the page as real text', async () => {
     const source = load('leak-black-box');
     const { leaks } = await checkRedaction(source.slice(0));
     const { check, artifacts } = await remove(source, leaks);
-    expect(check.picturePages).toEqual([2]);
+    expect(check.picturePages).toEqual([]);
+    expect(check.textPages).toEqual([2]);
     expect(check.stillVisibleOnPages).toEqual([1]);
-    expect(await rawText(artifacts[0]?.buffer ?? new ArrayBuffer(0))).toContain('Contract page 1');
+    const text = await rawText(artifacts[0]?.buffer ?? new ArrayBuffer(0));
+    expect(text).toContain('Contract page 1');
+    expect(text).toContain('Contract page 2');
+    expect(text.split(NAME)).toHaveLength(2); // once, on page 1, where it was never covered
+  });
 
+  it('turns a page into a picture only where deleting letters is not enough', async () => {
+    const pages = async (file: string): Promise<readonly number[]> => {
+      const source = load(file);
+      return (await remove(source, (await checkRedaction(source.slice(0))).leaks)).check.picturePages;
+    };
+    expect(await pages('leak-box-on-scan')).toEqual([1]); // the picture under the box is whole
+    expect(await pages('leak-box-with-label')).toEqual([1]); // the label on the box has to stay readable
+    expect(await pages('leak-scan-text-layer')).toEqual([]); // the name is already black in the picture
+    expect(await pages('leak-white-box')).toEqual([]);
     const mark = await checkRedaction(load('leak-mark-not-applied'));
     expect(planRemoval(mark.leaks).boxes).toHaveLength(1);
-    const covered = await checkRedaction(load('leak-box-with-label'));
-    expect(planRemoval(covered.leaks).boxes).toHaveLength(0); // the label on the box stays readable
   });
 
   it('keeps what was left unticked, and says so', async () => {

@@ -1,3 +1,4 @@
+import { KeepTextSetting } from './KeepTextSetting';
 import { useState, type ChangeEvent } from 'react';
 import type { FormFillOverlayItem } from '@core/types.everyday';
 import { parseGradeReportRows } from '@core/utils/gradeCsvParser';
@@ -95,6 +96,8 @@ export interface Stage6OptionsState {
   readonly redactCaseSensitive: boolean;
   readonly redactExcludedIndices: readonly number[];
   readonly redactSearchDpi: 150 | 200;
+  /** Delete only the matches and keep the rest of each page as text. */
+  readonly redactSearchKeepText: boolean;
   // Teacher 8: Per-Page QR
   readonly perPageQrLinks: string;
   readonly perPageQrPlacement: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -701,6 +704,7 @@ export function TeacherToolPanels({
             <input type="checkbox" checked={stage6.redactCaseSensitive} onChange={(e) => { onChange('redactCaseSensitive', e.target.checked); setRbsPreviewItems(null); }} />
             <span>{isAr ? 'مطابقة حالة الأحرف (Case Sensitive)' : 'Case Sensitive'}</span>
           </label>
+          <KeepTextSetting checked={stage6.redactSearchKeepText} onChange={(on) => { onChange('redactSearchKeepText', on); }} isAr={isAr} />
           <label className="field">
             <span>{isAr ? 'دقة الطمس (DPI)' : 'Redaction DPI'}</span>
             <select className="select-input" value={stage6.redactSearchDpi} onChange={(e) => { onChange('redactSearchDpi', Number(e.target.value) as 150 | 200); }}>

@@ -945,8 +945,8 @@ export function EverydayToolPanels({
       <div className="tool-panel">
         <p className="field-hint" style={{ margin: 0 }}>
           ℹ {isAr
-            ? 'ملاحظة صريحة: هذه الأداة تغطي الكلمة القديمة بصرياً بمربع أبيض وتكتب النص الجديد فوقه، لكن النص القديم يبقى موجوداً في طبقة البحث. لإزالة النص السري نهائياً استخدم أداة الطمس الحقيقي.'
-            : 'Honest limit: This covers the old typo visually with a white patch; the underlying text remains searchable. Use True Redaction to permanently remove sensitive text.'}
+            ? 'تُحذف الكلمة القديمة من الملف نفسه، ثم يُكتب النص الجديد مكانها. للأسرار استخدم أداة الطمس، فهي تفحص الملف بعد الحذف.'
+            : 'The old word is deleted from the file itself, then the new text is written in its place. For secrets use Redact, which checks the file afterwards.'}
         </p>
         <div className="form-grid">
           <SegmentedControl

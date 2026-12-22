@@ -263,6 +263,8 @@ export type CampusToolOperation =
       readonly documentId: DocumentId;
       readonly boxes: readonly RedactionBox[];
       readonly dpi: 150 | 200;
+      /** true: delete only what is under the boxes. false: turn those pages into pictures. Left out by blind marking. */
+      readonly keepText?: boolean;
       readonly outputFileName: string;
     }
   | {

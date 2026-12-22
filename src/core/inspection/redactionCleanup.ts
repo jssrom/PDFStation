@@ -1,5 +1,5 @@
 import { PDFDocument } from 'pdf-lib';
-import { executeTrueRedaction } from '../engines/campus/reviewPrivacyEngine';
+import { redactDocument } from '../engines/campus/redactDocument';
 import { PdfToolboxDomainError } from '../errors';
 import type { DocumentId, OutputArtifact } from '../types';
 import type { RedactionBox } from '../types.campus';
@@ -11,17 +11,24 @@ type Progress = (percent: number, stage: string) => void;
 /** These leave with the old file whatever is ticked: the new copy is written without them. */
 export const ALWAYS_REMOVED: ReadonlySet<RedactionLeakKind> = new Set(['older-version', 'attachments', 'file-details']);
 
-/** Page findings are removed by turning the page into a picture of what is seen on it. */
-export function planRemoval(leaks: readonly RedactionLeak[]): { readonly picturePages: ReadonlySet<number>; readonly boxes: readonly RedactionBox[] } {
+/** Letters are deleted where they stand. Only what cannot be done that way turns its page into a picture. */
+export function planRemoval(leaks: readonly RedactionLeak[]): {
+  readonly picturePages: ReadonlySet<number>;
+  readonly boxes: readonly RedactionBox[];
+  readonly textBoxes: readonly RedactionBox[];
+} {
   const picturePages = new Set<number>();
   const boxes: RedactionBox[] = [];
+  const textBoxes: RedactionBox[] = [];
   for (const leak of leaks) {
-    if (leak.pageIndex === null) continue;
-    picturePages.add(leak.pageIndex);
-    // A cover that lets nothing through is already in the picture; anything else gets a black box.
-    if (leak.needsBlackBox && leak.box !== null) boxes.push(leak.box);
+    const { pageIndex } = leak;
+    if (pageIndex === null) continue;
+    if (leak.asPicture) picturePages.add(pageIndex);
+    // A cover that lets nothing through stays as it is; anything else gets a black box.
+    if (leak.needsBlackBox) boxes.push(...(leak.places.length > 0 || leak.box === null ? leak.places : [leak.box]));
+    else textBoxes.push(...leak.places);
   }
-  return { picturePages, boxes };
+  return { picturePages, boxes, textBoxes };
 }
 
 /** What should be gone from the new copy but is still there. */
@@ -41,28 +48,27 @@ export async function executeRedactionCheck(
   if (op.mode === 'check') {
     const report = await checkRedaction(source, onProgress);
     onProgress(100, 'done');
-    return { artifacts: [], check: { mode: 'check', report, removedCount: 0, picturePages: [], stillVisibleOnPages: [] } };
+    return { artifacts: [], check: { mode: 'check', report, removedCount: 0, picturePages: [], textPages: [], stillVisibleOnPages: [] } };
   }
 
   if (op.leaks.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Nothing was chosen to remove.');
-  const { picturePages, boxes } = planRemoval(op.leaks);
+  const { picturePages, boxes, textBoxes } = planRemoval(op.leaks);
   const kinds = new Set(op.leaks.map((l) => l.kind));
-  const annotations = positionsToRemove(await PDFDocument.load(source.slice(0), { updateMetadata: false }), {
+  const annotationsToRemove = positionsToRemove(await PDFDocument.load(source.slice(0), { updateMetadata: false }), {
     comments: kinds.has('comments'),
     hiddenFields: kinds.has('hidden-field'),
+    marks: kinds.has('unapplied-mark'),
   });
-  const artifacts = await executeTrueRedaction(
-    { tool: 'true-redaction', documentId: op.documentId, boxes, dpi: op.dpi, outputFileName: op.outputFileName },
-    sourceBuffers,
+  const outcome = await redactDocument(
+    {
+      source: new Uint8Array(source.slice(0)), outputFileName: op.outputFileName, dpi: op.dpi,
+      boxes, textBoxes, picturePages, annotationsToRemove, keepText: true, keepBookmarks: true,
+    },
     (pct, stage) => { onProgress(Math.round(pct * 0.6), stage); },
-    annotations,
-    picturePages,
   );
 
   // The new copy is checked the same way, so the answer does not rest on the removal alone.
-  const made = artifacts[0];
-  if (made === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'No file was made.');
-  const report = await checkRedaction(made.buffer.slice(0), (pct) => { onProgress(60 + Math.round(pct * 0.4), 'verifying-redaction'); });
+  const report = await checkRedaction(outcome.artifact.buffer.slice(0), (pct) => { onProgress(60 + Math.round(pct * 0.4), 'verifying-redaction'); });
   const left = leftAfterRemoval(op.leaks, report)[0];
   if (left !== undefined || report.unreadablePages.length > 0) {
     throw new PdfToolboxDomainError(
@@ -72,12 +78,13 @@ export async function executeRedactionCheck(
   }
   onProgress(100, 'done');
   return {
-    artifacts,
+    artifacts: [outcome.artifact],
     check: {
       mode: 'remove',
       report,
       removedCount: op.leaks.length,
-      picturePages: [...picturePages].map((p) => p + 1).sort((a, b) => a - b),
+      picturePages: outcome.picturePages.map((p) => p + 1),
+      textPages: outcome.textPages.map((p) => p + 1),
       stillVisibleOnPages: [...new Set(op.leaks.flatMap((l) => l.alsoVisibleOnPages))].sort((a, b) => a - b),
     },
   };

@@ -106,6 +106,8 @@ export type Stage6ToolOperation =
       readonly caseSensitive: boolean;
       readonly excludedMatchIndices?: readonly number[];
       readonly dpi: 150 | 200;
+      /** Delete only the matches and keep the rest of each page as text. */
+      readonly keepText?: boolean;
       readonly outputFileName: string;
     }
   // Teacher 8: Per-Page QR Codes (one link/text per line -> stamped onto corresponding handout page)

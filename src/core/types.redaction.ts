@@ -2,6 +2,13 @@ import type { DocumentId } from './types';
 import type { RedactionBox } from './types.campus';
 import type { PersonalDataKind } from './utils/personalData';
 
+/** After redacting: which pages became pictures and which kept their text. Pages count from 1. */
+export interface RedactionPages {
+  readonly picturePages: readonly number[];
+  readonly textPages: readonly number[];
+  readonly removedBookmarks: number;
+}
+
 /** What the redaction check can find inside a PDF that looks redacted. */
 export type RedactionLeakKind =
   | 'covered-text'
@@ -37,6 +44,10 @@ export interface RedactionLeak {
   readonly cover: RedactionCoverLook | null;
   /** The cover lets some of the text show, so removing needs a black box as well. */
   readonly needsBlackBox: boolean;
+  /** Where exactly the letters stand, line by line. On a cropped page they can lie outside 0–1. */
+  readonly places: readonly RedactionBox[];
+  /** Deleting letters is not enough here, so the page has to become a picture. */
+  readonly asPicture: boolean;
   /** 1-based pages where the same text can be seen without any cover. */
   readonly alsoVisibleOnPages: readonly number[];
 }
@@ -65,6 +76,8 @@ export interface RedactionCheckResult {
   /** After removing: how many findings were taken out, and which pages (1-based) became pictures. */
   readonly removedCount: number;
   readonly picturePages: readonly number[];
+  /** Pages where only the hidden parts were deleted and the rest is still text. */
+  readonly textPages: readonly number[];
   /** 1-based pages where the removed text is also written in plain sight. Only the person can decide about those. */
   readonly stillVisibleOnPages: readonly number[];
 }

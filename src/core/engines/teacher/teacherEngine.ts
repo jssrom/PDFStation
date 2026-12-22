@@ -30,7 +30,8 @@ import {
   sanitizeForWinAnsi,
   sanitizeZipEntryName,
 } from '../../utils/securityUtils';
-import { executeTrueRedaction } from '../campus/reviewPrivacyEngine';
+import type { RedactionPages } from '../../types.redaction';
+import { redactWithReport } from '../campus/reviewPrivacyEngine';
 import { generateQrMatrix } from '../everyday/qrEncoder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
@@ -798,6 +799,7 @@ export async function executeRedactBySearch(
     readonly damagedTextLayerDetected: boolean;
     readonly warningNote?: string;
   };
+  readonly redactionPages: RedactionPages;
 }> {
   const rawTerms = op.patternsText
     .replace(/\r\n/g, '\n')
@@ -890,12 +892,13 @@ export async function executeRedactBySearch(
     );
   }
 
-  const artifacts = await executeTrueRedaction(
+  const { artifacts, pages: redactedPages } = await redactWithReport(
     {
       tool: 'true-redaction',
       documentId: op.documentId,
       boxes: selectedBoxes,
       dpi: op.dpi,
+      keepText: op.keepText === true,
       outputFileName: op.outputFileName,
     },
     sourceBuffers,
@@ -1029,6 +1032,7 @@ export async function executeRedactBySearch(
       damagedTextLayerDetected,
       ...(warningNote !== undefined ? { warningNote } : {}),
     },
+    redactionPages: redactedPages,
   };
 }
 

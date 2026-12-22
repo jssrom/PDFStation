@@ -75,9 +75,9 @@ export function RedactionCheckPanel({ docKey, fileName, busy, loadPdfBuffer, ren
   }, [docKey]);
 
   const report = state.kind === 'done' ? state.report : null;
-  /** A page becomes a picture as a whole, so everything found on it goes together. */
+  /** Pages that have to become a picture: everything found on such a page goes together. */
   const goingPages = useMemo(
-    () => new Set((report?.leaks ?? []).filter((l) => ticked.has(l.id) && l.pageIndex !== null).map((l) => l.pageIndex)),
+    () => new Set((report?.leaks ?? []).filter((l) => ticked.has(l.id) && l.asPicture && l.pageIndex !== null).map((l) => l.pageIndex)),
     [report, ticked],
   );
 
@@ -197,6 +197,7 @@ export function RedactionCheckPanel({ docKey, fileName, busy, loadPdfBuffer, ren
             {picturePages.length > 0 && (isAr
               ? `ستتحول إلى صورة: الصفحة ${list(picturePages)}، فلا يمكن تحديد نصها أو البحث فيه. `
               : `${picturePages.length === 1 ? `Page ${list(picturePages)} becomes a picture, so its` : `Pages ${list(picturePages)} become pictures, so their`} text can’t be selected or searched. `)}
+            {going.some((l) => l.pageIndex !== null && !goingPages.has(l.pageIndex)) && (isAr ? 'يُحذف النص المخفي وحده، ويبقى باقي الصفحة نصاً. ' : 'Only the hidden text is deleted; the rest of the page stays text. ')}
             {state.report.hasSignature && (isAr ? 'لن تحمل النسخة الجديدة التوقيع الرقمي. ' : 'The new copy won’t carry the digital signature. ')}
             {isAr ? 'ملفك الأصلي لا يتغير.' : 'Your own file stays as it is.'}
           </p>
