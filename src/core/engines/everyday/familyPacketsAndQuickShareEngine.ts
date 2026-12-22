@@ -11,6 +11,7 @@ import {
 import { sanitizeFileName, sanitizeZipEntryName } from '../../utils/securityUtils';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 export {
   auditFamilyPacketsForDuplicates,
@@ -57,13 +58,13 @@ export async function executeFamilyPacketsBundle(
       const buf = sourceBuffers[docId];
       if (buf === undefined) continue;
       const src = await PDFDocument.load(new Uint8Array(buf), { updateMetadata: false, ignoreEncryption: true });
-      const copied = await outDoc.copyPages(src, src.getPageIndices());
+      const copied = await copyPagesClean(outDoc, src, src.getPageIndices());
       for (const pg of copied) {
         outDoc.addPage(pg);
         totalPages += 1;
       }
     }
-    const saved = await outDoc.save({ useObjectStreams: true });
+    const saved = await savePdfClean(outDoc);
     const safeMember = sanitizeZipEntryName(`${String(i + 1).padStart(2, '0')}_${pkt.memberName || pkt.memberId}_packet.pdf`);
     zipInput[safeMember] = [saved, { level: 0 }];
     summaryLines.push(
@@ -123,9 +124,9 @@ export async function exportSinglePageQuickShare(
       throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', `Page ${String(pageNumber1)} is out of bounds.`);
     }
     const outDoc = await PDFDocument.create();
-    const [copied] = await outDoc.copyPages(srcDoc, [pageIndex0]);
+    const [copied] = await copyPagesClean(outDoc, srcDoc, [pageIndex0]);
     if (copied !== undefined) outDoc.addPage(copied);
-    const saved = await outDoc.save({ useObjectStreams: true });
+    const saved = await savePdfClean(outDoc);
     return {
       artifact: {
         fileName: sanitizeFileName(`${baseName}_p${String(pageNumber1)}`, '.pdf'),

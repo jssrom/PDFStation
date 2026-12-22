@@ -3,6 +3,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { OutputArtifact } from '../../types';
 import type { RedactionBox } from '../../types.campus';
 import { getLocalIsoDate, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -157,7 +158,7 @@ export async function executeFormulaIndexPdf(
     y -= cardH + 12;
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   return {
     entryCount: entries.length,
     artifact: {

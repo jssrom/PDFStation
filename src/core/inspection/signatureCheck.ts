@@ -3,8 +3,8 @@
  *
  * For each signature this reports who signed (as written in the file), when, and two facts that can
  * be checked without the internet:
- * 1. Integrity: the bytes the signature covers still hash to the digest stored inside the
- *    signature (CMS messageDigest). If not, the signed content was altered.
+ * 1. Integrity: the bytes the signature covers still match the signature, checked with the public key
+ *    in the signer's certificate (see cmsSignature.ts). If not, the signed content was altered.
  * 2. Coverage: whether the signature covers the whole file, or the file was changed (more bytes
  *    appended) after signing. Later signatures and form filling also append, so this is reported
  *    plainly, not as an error.
@@ -12,6 +12,8 @@
  * It does NOT check that the certificate is trusted (issued by a recognised authority, not revoked):
  * that needs the authority's certificate list and an online check. The UI says so.
  */
+
+import { checkCmsSignature, type CmsCheck } from './cmsSignature';
 
 export type SignatureIntegrity = 'intact' | 'altered' | 'not-checked';
 
@@ -24,21 +26,14 @@ export interface PdfSignatureCheck {
   readonly subFilter: string | null;
   readonly integrity: SignatureIntegrity;
   readonly digestAlgorithm: string | null;
+  /** The signer made the certificate themselves, so it proves nothing about who they are. */
+  readonly selfIssued: boolean | null;
   /** True when the signature covers the file up to its last byte. */
   readonly coversWholeFile: boolean;
   /** Bytes added after the end of what this signature covers. */
   readonly bytesAddedAfter: number;
 }
 
-const HASH_BY_LENGTH: Readonly<Record<number, { readonly name: string; readonly webCrypto: string }>> = {
-  20: { name: 'SHA-1', webCrypto: 'SHA-1' },
-  32: { name: 'SHA-256', webCrypto: 'SHA-256' },
-  48: { name: 'SHA-384', webCrypto: 'SHA-384' },
-  64: { name: 'SHA-512', webCrypto: 'SHA-512' },
-};
-
-// DER: OID 1.2.840.113549.1.9.4 (messageDigest)
-const MESSAGE_DIGEST_OID = [0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04];
 // DER: OID 2.5.4.3 (commonName)
 const COMMON_NAME_OID = [0x06, 0x03, 0x55, 0x04, 0x03];
 
@@ -58,19 +53,6 @@ function derLength(der: Uint8Array, pos: number): readonly [number, number] {
   let len = 0;
   for (let k = 0; k < n; k += 1) len = len * 256 + (der[pos + 1 + k] ?? 0);
   return [len, 1 + n];
-}
-
-export function extractMessageDigest(der: Uint8Array): Uint8Array | null {
-  const at = indexOfBytes(der, MESSAGE_DIGEST_OID);
-  if (at < 0) return null;
-  let p = at + MESSAGE_DIGEST_OID.length;
-  if (der[p] !== 0x31) return null; // SET
-  p += 1 + derLength(der, p + 1)[1];
-  if (der[p] !== 0x04) return null; // OCTET STRING
-  const [len, used] = derLength(der, p + 1);
-  const start = p + 1 + used;
-  if (!(len in HASH_BY_LENGTH) || start + len > der.length) return null;
-  return der.slice(start, start + len);
 }
 
 /** Common names in the signature's certificates; the signer's is usually the last subject. */
@@ -156,22 +138,16 @@ function readEntry(dict: string, key: string): string | null {
   return v.startsWith('/') ? v.slice(1) : decodePdfTextString(v);
 }
 
-async function digestOf(algorithm: string, parts: readonly Uint8Array[]): Promise<Uint8Array> {
-  const total = parts.reduce((n, p) => n + p.length, 0);
-  const joined = new Uint8Array(total);
-  let off = 0;
-  for (const p of parts) {
-    joined.set(p, off);
-    off += p.length;
-  }
-  return new Uint8Array(await crypto.subtle.digest(algorithm, joined));
+/** One character per byte. TextDecoder('latin1') is really windows-1252 and changes bytes 0x80-0x9F. */
+function bytesToBinaryString(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 8192) out += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return out;
 }
-
-const equalBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
 export async function checkPdfSignatures(buffer: ArrayBuffer): Promise<readonly PdfSignatureCheck[]> {
   const bytes = new Uint8Array(buffer);
-  const raw = new TextDecoder('latin1').decode(bytes);
+  const raw = bytesToBinaryString(bytes);
   const results: PdfSignatureCheck[] = [];
   const rangeRx = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
   let m = rangeRx.exec(raw);
@@ -181,20 +157,21 @@ export async function checkPdfSignatures(buffer: ArrayBuffer): Promise<readonly 
     const dictStart = raw.lastIndexOf('obj', m.index);
     const endObj = raw.indexOf('endobj', m.index);
     const dict = raw.slice(dictStart < 0 ? Math.max(0, m.index - 4000) : dictStart, endObj < 0 ? m.index + 70000 : endObj);
-    const contentsHex = /\/Contents\s*<([0-9A-Fa-f\s]+)>/.exec(dict)?.[1] ?? '';
-    const der = hexToBytes(contentsHex);
+    // The signature must be exactly what the covered ranges leave out: `<hex>`. Anything else would let
+    // someone place unsigned content in the gap or point to a signature from elsewhere.
+    const inBounds = a === 0 && b > 0 && c > b && c + d <= bytes.length;
+    const gap = inBounds ? raw.slice(b, c) : '';
+    const validRange = inBounds && /^<[0-9A-Fa-f\s]*>$/.test(gap);
+    const der = hexToBytes(validRange ? gap : (/\/Contents\s*<([0-9A-Fa-f\s]+)>/.exec(dict)?.[1] ?? ''));
 
-    const validRange = a === 0 && b > 0 && c > b && c + d <= bytes.length;
     let integrity: SignatureIntegrity = 'not-checked';
-    let digestAlgorithm: string | null = null;
-    const expected = der.length > 0 ? extractMessageDigest(der) : null;
-    if (validRange && expected !== null) {
-      const algo = HASH_BY_LENGTH[expected.length];
-      if (algo !== undefined) {
-        digestAlgorithm = algo.name;
-        const actual = await digestOf(algo.webCrypto, [bytes.subarray(a, a + b), bytes.subarray(c, c + d)]);
-        integrity = equalBytes(actual, expected) ? 'intact' : 'altered';
-      }
+    let cms: CmsCheck | null = null;
+    if (validRange && der.length > 0) {
+      const covered = new Uint8Array(b + d);
+      covered.set(bytes.subarray(0, b));
+      covered.set(bytes.subarray(c, c + d), b);
+      cms = await checkCmsSignature(der, covered);
+      integrity = cms.verdict === 'valid' ? 'intact' : cms.verdict === 'invalid' ? 'altered' : 'not-checked';
     }
 
     const nameInDict = readEntry(dict, 'Name');
@@ -203,13 +180,15 @@ export async function checkPdfSignatures(buffer: ArrayBuffer): Promise<readonly 
     const end = c + d;
     results.push({
       index: results.length + 1,
-      signerName: nameInDict ?? certNames[certNames.length > 1 ? 1 : 0] ?? null,
+      // The certificate's name comes first: /Name is a free text anyone can write.
+      signerName: cms?.signerName ?? nameInDict ?? certNames[certNames.length > 1 ? 1 : 0] ?? null,
       signingTime: time !== null ? formatPdfDate(time) : null,
       reason: readEntry(dict, 'Reason'),
       location: readEntry(dict, 'Location'),
       subFilter: readEntry(dict, 'SubFilter'),
       integrity: validRange ? integrity : 'altered',
-      digestAlgorithm,
+      digestAlgorithm: cms?.digestAlgorithm ?? null,
+      selfIssued: cms?.selfIssued ?? null,
       coversWholeFile: validRange && trailingIsWhitespace(bytes, end),
       bytesAddedAfter: validRange ? countMeaningfulBytesAfter(bytes, end) : 0,
     });

@@ -84,6 +84,16 @@ export function splitBiDiVisualRuns(
   return logicalRuns;
 }
 
+/**
+ * The runs as they are drawn. "fi", "fl" and "ff" are cut between the letters: the font would join
+ * them into one glyph whose width pdf-lib does not write down, which left a gap ("certifi cate").
+ */
+function drawableRuns(text: string, baseDir: 'rtl' | 'ltr' | undefined): readonly BiDiVisualRun[] {
+  return splitBiDiVisualRuns(text, baseDir).flatMap((run) =>
+    run.kind === 'ltr' && /f[fil]/.test(run.text) ? run.text.split(/(?<=f)(?=[fil])/).map((part) => ({ ...run, text: part })) : [run],
+  );
+}
+
 function measureRunWidth(run: BiDiVisualRun, font: PDFFont, size: number): number {
   if (run.kind === 'an') {
     let total = 0;
@@ -101,7 +111,7 @@ export function measureBiDiTextWidth(
   size: number,
   baseDir?: 'rtl' | 'ltr',
 ): number {
-  const runs = splitBiDiVisualRuns(text, baseDir);
+  const runs = drawableRuns(text, baseDir);
   let total = 0;
   for (const run of runs) {
     total += measureRunWidth(run, font, size);
@@ -129,7 +139,7 @@ export function drawBiDiText(
   text: string,
   options: DrawBiDiTextOptions,
 ): void {
-  const runs = splitBiDiVisualRuns(text, options.baseDir);
+  const runs = drawableRuns(text, options.baseDir);
   if (runs.length === 0) return;
 
   const angleDeg = options.rotate?.angle ?? 0;

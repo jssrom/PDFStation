@@ -37,6 +37,7 @@ import { prepareLocalOcrWorkerOptions } from '../campus/ocrAssetCache';
 import { executeNormalizePages } from '../campus/studyEngine';
 import { executeStructuralOperation, type ProgressCallback } from '../structural/structuralEngine';
 import { executeGrayscalePdf } from './everydayEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -254,7 +255,7 @@ export async function executePassportPhotoSheet(
     color: rgb(0.35, 0.4, 0.48),
   });
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return {
     extractedText: `Placed ${String(placed)} photos (${spec.label}) on A4. Print at 100% scale ("Actual Size").`,
@@ -419,7 +420,7 @@ export async function executeLetterTemplate(
     page.drawText(dt, { x: cx - dtw / 2, y: cy - 11, size: 7.5, font: regular, color: stampCol });
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -526,7 +527,7 @@ export async function executePdfAttachments(
       });
       onProgress(20 + Math.round(((i + 1) / toAdd.length) * 70), 'embedding-attachments');
     }
-    const saved = await doc.save({ useObjectStreams: true });
+    const saved = await savePdfClean(doc);
     onProgress(100, 'done');
     return {
       extractedText: `Attached ${String(toAdd.length)} file(s): ${toAdd.map((a) => a.fileName).join(', ')}`,

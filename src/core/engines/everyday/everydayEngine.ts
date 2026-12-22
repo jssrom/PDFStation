@@ -18,6 +18,7 @@ import { computeCurrencyTotals, formatCurrencyTotal } from '../student/studentAn
 import { remapOutlinePageRef } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { generateQrMatrix } from './qrEncoder';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -120,7 +121,7 @@ export async function executeIdCardMerge(op: Extract<EverydayToolOperation, { re
   drawCard(frontImg, height / 2 + cardH / 2 + gap / 2);
   drawCard(backImg, height / 2 - cardH / 2 - gap / 2);
   onProgress(90, 'saving-pdf');
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -176,7 +177,7 @@ export async function executeTypeAndFill(op: Extract<EverydayToolOperation, { re
     onProgress(20 + Math.round(((i + 1) / op.items.length) * 70), 'filling-form');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -259,7 +260,7 @@ export async function executeQuickStamp(op: Extract<EverydayToolOperation, { rea
     }
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -375,7 +376,7 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
     onProgress(15 + Math.round(((i + 1) / op.receipts.length) * 80), 'binding-receipts');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   const artifacts: OutputArtifact[] = [
     { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
   ];
@@ -450,7 +451,7 @@ export async function executeQrStamper(op: Extract<EverydayToolOperation, { read
     }
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -467,7 +468,7 @@ export async function executeReplacePage(op: Extract<EverydayToolOperation, { re
   if (replIdx < 0 || replIdx >= replDoc.getPageCount()) throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', `Replacement page ${String(op.replacementSourcePage)} is out of bounds.`);
 
   // B2: Edit baseDoc IN PLACE so bookmarks, metadata, forms & page labels are preserved!
-  const [replPage] = await baseDoc.copyPages(replDoc, [replIdx]);
+  const [replPage] = await copyPagesClean(baseDoc, replDoc, [replIdx]);
   if (replPage === undefined) {
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', 'Failed to copy replacement page.');
   }
@@ -477,7 +478,7 @@ export async function executeReplacePage(op: Extract<EverydayToolOperation, { re
   baseDoc.removePage(targetIdx + 1);
   onProgress(85, 'saving-pdf');
 
-  const saved = await baseDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(baseDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -495,7 +496,7 @@ export async function executeReversePages(op: Extract<EverydayToolOperation, { r
     const p = originalPages[i];
     if (p !== undefined) srcDoc.addPage(p);
   }
-  const saved = await srcDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(srcDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -527,7 +528,7 @@ export async function executeGrayscalePdf(op: Extract<EverydayToolOperation, { r
     }
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -615,7 +616,7 @@ export async function executeBookletMaker(op: Extract<EverydayToolOperation, { r
     onProgress(15 + Math.round(((i + 1) / spreads.length) * 80), 'imposing-booklet');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -654,7 +655,7 @@ export async function executeStripHyperlinks(op: Extract<EverydayToolOperation, 
     onProgress(20 + Math.round(((i + 1) / Math.max(1, pages.length)) * 70), 'stripping-hyperlinks');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return {
     strippedLinksCount,

@@ -1,9 +1,10 @@
-import type { MuPdfDocument, MuPdfObject } from './wasmLoader';
+import type { MuPdfDocument } from './wasmLoader';
 import { PdfToolboxDomainError } from '../../errors';
 import type { CompressionReport, DocumentId, OutputArtifact, ToolOperation } from '../../types';
+import { removeActiveContent } from './activeContent';
 import { buildCompressionReport } from './compressionProfiles';
 import { downsampleEmbeddedImages } from './imageDownsampler';
-import { loadMuPdfWasm } from './wasmLoader';
+import { assertHasPages, loadMuPdfWasm } from './wasmLoader';
 
 export type WasmProgressCallback = (percent: number, stage: string) => void;
 
@@ -14,10 +15,6 @@ export interface WasmExecutionOutput {
 
 const DANGEROUS_ROOT_KEYS = [
   'OpenAction', 'AA', 'JavaScript', 'JS', 'Launch', 'SubmitForm', 'GoToR', 'ImportData', 'XFA', 'RichMedia',
-] as const;
-
-const DANGEROUS_PAGE_KEYS = [
-  'AA', 'JS', 'JavaScript', 'Launch', 'SubmitForm', 'GoToR', 'RichMedia',
 ] as const;
 
 function toIndependentArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -51,18 +48,7 @@ function sanitizeEmbeddedScripts(doc: MuPdfDocument): void {
     }
   }
 
-  const pageCount = doc.countPages();
-  for (let i = 0; i < pageCount; i += 1) {
-    const page = doc.loadPage(i);
-    try {
-      const pageObj: MuPdfObject = page.getObject();
-      if (pageObj.isDictionary()) {
-        for (const key of DANGEROUS_PAGE_KEYS) pageObj.delete(key);
-      }
-    } finally {
-      page.destroy();
-    }
-  }
+  removeActiveContent(doc);
 }
 
 function stripDocumentMetadata(doc: MuPdfDocument): void {
@@ -87,6 +73,7 @@ async function executeCompress(
   onProgress(55, 'optimizing-pdf-streams');
   const doc = mupdf.PDFDocument.openDocument(downsampledBytes, 'application/pdf');
   try {
+    assertHasPages(doc);
     if (op.profile.stripMetadata) stripDocumentMetadata(doc);
 
     const saveOptions = ['garbage=4', 'compress', 'compress-images', 'compress-fonts', 'clean', 'sanitize'].join(',');
@@ -118,6 +105,7 @@ async function executeFlatten(
   const doc = mupdf.PDFDocument.openDocument(originalBytes, 'application/pdf');
 
   try {
+    assertHasPages(doc);
     if (op.flattenForms || op.flattenAnnotations) {
       onProgress(50, 'flattening-forms-and-annotations');
       doc.bake(op.flattenAnnotations, op.flattenForms);

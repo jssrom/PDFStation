@@ -54,6 +54,12 @@ export function savePersistedToolSettings(settings: PersistedToolSettings): void
   }
 }
 
+/** Drops values that only came from an opened link, so a link never overwrites what the user saved. */
+export function keepOwnSettings(current: PersistedToolSettings, own: PersistedToolSettings, fromLink: PersistedToolSettings): PersistedToolSettings {
+  const kept = Object.entries(current).filter(([key, value]) => !Object.is(fromLink[key as keyof PersistedToolSettings], value));
+  return { ...own, ...Object.fromEntries(kept) };
+}
+
 export function clearPersistedToolSettings(): void {
   try {
     window.localStorage.removeItem(TOOL_SETTINGS_KEY);

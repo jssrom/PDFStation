@@ -25,6 +25,7 @@ import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { parseRangeExpression } from '../structural/pageRangeParser';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 // SRA3 standard print press sheet: 320 mm x 450 mm
@@ -155,7 +156,7 @@ export async function executeBleedCropMarks(
     onProgress(15 + Math.round(((i + 1) / embedded.length) * 80), 'drawing-crop-marks');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -617,7 +618,7 @@ export async function executeStepAndRepeat(
     }
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   const summary = `Placed ${String(grid.totalPerSheet)} copies (${String(grid.cols)}×${String(grid.rows)}) on ${op.sheetSize} (${useLandscape ? 'Landscape' : 'Portrait'}) with ${String(op.gapMm)} mm gap.`;
   return {
@@ -764,7 +765,7 @@ export async function executeExtractPalette(
   });
   cssLines.push('}');
 
-  const cardBytes = await cardDoc.save({ useObjectStreams: true });
+  const cardBytes = await savePdfClean(cardDoc);
   const cssBytes = new TextEncoder().encode(cssLines.join('\n'));
   onProgress(100, 'done');
 

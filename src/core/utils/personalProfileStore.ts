@@ -26,6 +26,19 @@ export const EMPTY_PERSONAL_PROFILE: SavedPersonalProfile = {
   expiresAtMs: null,
 };
 
+const PROFILE_FIELDS = ['enabled', 'fullName', 'idNumber', 'university', 'department', 'instructor'] as const;
+
+/**
+ * The value for a form field that the profile can fill. It is replaced only while the user has not
+ * typed there: when it is empty, still the built-in example, or what the profile itself put there
+ * (so correcting a name in the profile corrects the form too).
+ */
+export function fillFromProfile(current: string, example: string, previousProfileValue: string, profileValue: string): string {
+  const untouched = current === '' || current === example || (previousProfileValue !== '' && current === previousProfileValue);
+  if (!untouched) return current;
+  return profileValue === '' ? (current === previousProfileValue ? example : current) : profileValue;
+}
+
 export function loadPersonalProfile(nowMs: number = Date.now()): SavedPersonalProfile {
   try {
     const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
@@ -62,7 +75,10 @@ export function savePersonalProfile(profile: SavedPersonalProfile, nowMs: number
       window.localStorage.removeItem(PROFILE_STORAGE_KEY);
       return;
     }
-    const expiresAtMs = nowMs + retentionDays * 86_400_000;
+    // Opening the app saves the same details again; only a real change may restart the countdown.
+    const saved = loadPersonalProfile(nowMs);
+    const unchanged = PROFILE_FIELDS.every((field) => saved[field] === profile[field]) && (saved.retentionDays ?? 30) === retentionDays;
+    const expiresAtMs = unchanged && typeof saved.expiresAtMs === 'number' ? saved.expiresAtMs : nowMs + retentionDays * 86_400_000;
     const record: SavedPersonalProfile = {
       ...profile,
       retentionDays,

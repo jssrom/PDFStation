@@ -20,6 +20,7 @@ import { escapeCsvCell } from '../campus/extractionEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { parseClassRosterText } from './teacherEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -199,7 +200,7 @@ async function renderExamVersionPdf(
     y -= 18;
   });
 
-  return await doc.save({ useObjectStreams: true });
+  return await savePdfClean(doc);
 }
 
 /**
@@ -479,7 +480,7 @@ export async function executeGradeReportPdf(
     color: rgb(0.28, 0.34, 0.44),
   });
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   const summary = `Average: ${String(stats.averageScore)}/${String(op.maxScore)} (${String(stats.averagePercent)}%) | Median: ${String(stats.medianScore)} | Pass rate: ${String(stats.passRatePercent)}% (${String(stats.passCount)}/${String(stats.studentCount)}) | Missing: ${String(stats.missingCount)} (${stats.missingPolicy}) | Invalid: ${String(stats.invalidCount)} | A:${String(stats.buckets.A)} B:${String(stats.buckets.B)} C:${String(stats.buckets.C)} D:${String(stats.buckets.D)} F:${String(stats.buckets.F)}`;
   return {
@@ -691,7 +692,7 @@ export async function executeReportCardMerge(
       y -= 18;
     }
 
-    const pdfBytes = await doc.save({ useObjectStreams: true });
+    const pdfBytes = await savePdfClean(doc);
     const entryName = sanitizeZipEntryName(`${stu.id}_${stu.name.replace(/\s+/g, '_')}_report.pdf`);
     zipInput[entryName] = [pdfBytes, { level: 0 }];
     onProgress(10 + Math.round(((i + 1) / records.length) * 82), 'merging-report-cards');
@@ -805,7 +806,7 @@ export async function executeMinistryPlanTemplate(
     drawBiDiText(page, hwStr, { x: isRtl ? Math.max(margin, width - margin - hww) : margin, y: 42, size: 9.5, font: regular, color: rgb(0.2, 0.25, 0.34), baseDir: dir });
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }

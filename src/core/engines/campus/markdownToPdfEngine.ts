@@ -6,6 +6,7 @@ import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -164,7 +165,7 @@ export async function executeMarkdownToPdf(
     if (i % 20 === 0) onProgress(15 + Math.round(((i + 1) / Math.max(1, rawLines.length)) * 80), 'typesetting-markdown');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }

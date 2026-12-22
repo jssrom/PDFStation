@@ -26,12 +26,15 @@ export class PdfThumbnailRenderer {
 
     const page = await pdfDoc.getPage(pageRef.sourcePageIndex + 1);
     try {
-      const baseViewport = page.getViewport({ scale: 1, rotation: pageRef.rotation });
+      // `rotation` replaces the page's own rotation, so add the two: phone scans and landscape
+      // pages often carry one, and leaving it out showed them lying on their side.
+      const rotation = (page.rotate + pageRef.rotation) % 360;
+      const baseViewport = page.getViewport({ scale: 1, rotation });
       const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2);
       const scale = (targetWidthPx * dpr) / Math.max(1, baseViewport.width);
-      const rawViewport = page.getViewport({ scale, rotation: pageRef.rotation });
+      const rawViewport = page.getViewport({ scale, rotation });
       const clamped = clampCanvasDimensions(rawViewport.width, rawViewport.height);
-      const viewport = clamped.scaleFactor < 1 ? page.getViewport({ scale: scale * clamped.scaleFactor, rotation: pageRef.rotation }) : rawViewport;
+      const viewport = clamped.scaleFactor < 1 ? page.getViewport({ scale: scale * clamped.scaleFactor, rotation }) : rawViewport;
 
       const canvas = document.createElement('canvas');
       canvas.width = clamped.width;

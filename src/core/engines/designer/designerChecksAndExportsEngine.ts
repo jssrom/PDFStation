@@ -11,6 +11,7 @@ import {
 import type { OutputArtifact } from '../../types';
 import { ensurePageContents } from '../../utils/pageGeometry';
 import { getLocalIsoDate, sanitizeFileName } from '../../utils/securityUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -225,7 +226,7 @@ export async function inventoryAndMergeSpotColours(
         mergedCount += 1;
       }
     }
-    const saved = await doc.save({ useObjectStreams: true });
+    const saved = await savePdfClean(doc);
     cleanedArtifact = {
       fileName: sanitizeFileName(`${outputBaseName.replace(/\.pdf$/i, '')}-spots-merged`, '.pdf'),
       mimeType: 'application/pdf',
@@ -435,7 +436,7 @@ export async function exportClientMockupPreviewPdf(
     color: labelColor,
   });
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   return {
     fileName: sanitizeFileName(`${outputBaseName.replace(/\.pdf$/i, '')}-${preset}`, '.pdf'),
     mimeType: 'application/pdf',
@@ -498,7 +499,7 @@ export async function exportSocialMediaPresetPdf(
     }
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   return {
     fileName: sanitizeFileName(`${outputBaseName.replace(/\.pdf$/i, '')}-${preset}`, '.pdf'),
     mimeType: 'application/pdf',
@@ -685,7 +686,7 @@ export async function generateBookSpineCoverTemplatePdf(
     { x: bleedPt + 12, y: bleedPt + 12, size: 9, font, color: rgb(0.35, 0.2, 0.72) },
   );
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   return {
     ...dims,
     templatePdf: {

@@ -32,6 +32,7 @@ import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasteri
 import { extractRootOutlines } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { executeLmsSubmissionCheck } from './studentAndBatchEngine';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -345,7 +346,7 @@ export async function executeImageOcclusionCards(
     session.destroy();
   }
 
-  const deckPdf = await outDoc.save({ useObjectStreams: true });
+  const deckPdf = await savePdfClean(outDoc);
   if (!op.exportAnkiZip) {
     onProgress(100, 'done');
     return [{ fileName: sanitizeFileName(`${op.outputBaseName}-occlusion-cards`, '.pdf'), mimeType: 'application/pdf', byteLength: deckPdf.byteLength, buffer: toIndependentBuffer(deckPdf) }];
@@ -671,7 +672,7 @@ export async function executeArabicTechGlossary(
     csvRows.push([escapeCsvCell(item.arabicTerm), escapeCsvCell(item.englishTerm), escapeCsvCell(item.symbol), escapeCsvCell(item.pageRef)].join(','));
   }
 
-  const pdfBytes = await doc.save({ useObjectStreams: true });
+  const pdfBytes = await savePdfClean(doc);
   const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
   onProgress(100, 'done');
   return {
@@ -786,10 +787,10 @@ export async function executeReadingQueueBuilder(
 
   const indices: number[] = [];
   for (let p = plan.startPage1 - 1; p <= plan.endPage1 - 1; p += 1) indices.push(p);
-  const copied = await outDoc.copyPages(srcDoc, indices);
+  const copied = await copyPagesClean(outDoc, srcDoc, indices);
   for (const cp of copied) outDoc.addPage(cp);
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   const summary = `Reading packet ready: pages ${String(plan.startPage1)}–${String(plan.endPage1)} (~${String(plan.estimatedMinutes)} min at ${String(op.wordsPerMinute)} WPM). ${plan.nextResumePage1 !== null ? `Next resume point: Page ${String(plan.nextResumePage1)}.` : 'End of reading reached.'}`;
   return {
@@ -880,7 +881,7 @@ export async function executeSubmissionReceipt(
     y -= 16;
   }
 
-  const pdfBytes = await doc.save({ useObjectStreams: true });
+  const pdfBytes = await savePdfClean(doc);
   const jsonBytes = new TextEncoder().encode(JSON.stringify(receipt, null, 2));
   onProgress(100, 'done');
   return {

@@ -8,6 +8,7 @@ import { stripControlAndInvisibleChars } from '../arabic/arabicTextCore';
 import { createRobustTextSource } from '../arabic/robustPageText';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { reconstructLinesByCoordinates } from './arabicTextFixer';
+import { splitIntoReadingBlocks } from './columnLayout';
 
 /**
  * Suggestion 2 (v5.9): PDF to Word (.docx), with Arabic paragraphs that open right-to-left.
@@ -15,7 +16,7 @@ import { reconstructLinesByCoordinates } from './arabicTextFixer';
  * Text comes from the same Arabic-aware reading as the Text Fixer (lines rebuilt from positions,
  * MuPDF for pages whose pdf.js text lost letters, reversed lines repaired). Lines are joined into
  * paragraphs by line spacing, large or bold short lines become headings, and every PDF page starts
- * a new Word page. Pictures, tables and exact layout are not kept: this is for getting editable
+ * a new Word page. Columns are read one after the other (see columnLayout.ts). Pictures, tables and exact layout are not kept: this is for getting editable
  * text out, which is what people usually need from "PDF to Word".
  */
 
@@ -74,11 +75,32 @@ function linesWithMetrics(items: readonly PdfJsTextItem[]): readonly LineInfo[] 
     .filter((l) => l.text.length > 0);
 }
 
+function bodySizeOf(lines: readonly LineInfo[]): number {
+  const sizes = lines.map((l) => l.size).sort((a, b) => a - b);
+  return sizes[Math.floor(sizes.length / 2)] ?? 12;
+}
+
+/** Blocks in reading order → paragraphs, joining a sentence that runs on into the next column. */
+export function paragraphsOfPage(items: readonly PdfJsTextItem[]): readonly WordParagraph[] {
+  const blocks = splitIntoReadingBlocks(items).map(linesWithMetrics).filter((b) => b.length > 0);
+  const body = bodySizeOf(blocks.flat());
+  const out: WordParagraph[] = [];
+  for (const block of blocks) {
+    const [next, ...rest] = groupLinesIntoParagraphs(block, body);
+    if (next === undefined) continue;
+    const last = out.at(-1);
+    const runsOn = last !== undefined && last.heading === 0 && next.heading === 0 && last.rtl === next.rtl && !/[.!?؟:؛)\]»"”]$/.test(last.text);
+    if (runsOn) out[out.length - 1] = { ...last, text: `${last.text} ${next.text}` };
+    else out.push(next);
+    out.push(...rest);
+  }
+  return out;
+}
+
 /** Lines → paragraphs: a bigger gap than usual, a size change or a heading-looking line breaks. */
-export function groupLinesIntoParagraphs(lines: readonly LineInfo[]): readonly WordParagraph[] {
+export function groupLinesIntoParagraphs(lines: readonly LineInfo[], pageBodySize?: number): readonly WordParagraph[] {
   if (lines.length === 0) return [];
-  const sizes = [...lines.map((l) => l.size)].sort((a, b) => a - b);
-  const body = sizes[Math.floor(sizes.length / 2)] ?? 12;
+  const body = pageBodySize ?? bodySizeOf(lines);
   const gaps: number[] = [];
   for (let i = 1; i < lines.length; i += 1) {
     const g = (lines[i - 1]?.y ?? 0) - (lines[i]?.y ?? 0);
@@ -139,7 +161,9 @@ const xmlEscape = (s: string): string =>
 
 function paragraphXml(p: WordParagraph, pageBreakBefore: boolean): string {
   const style = p.heading === 1 ? '<w:pStyle w:val="Heading1"/>' : p.heading === 2 ? '<w:pStyle w:val="Heading2"/>' : '';
-  const bidi = p.rtl ? '<w:bidi/><w:jc w:val="right"/>' : '';
+  // No <w:jc>: a right-to-left paragraph starts at the right by itself, and in one "right" means the
+  // far end, which is the left side of the page.
+  const bidi = p.rtl ? '<w:bidi/>' : '';
   const brk = pageBreakBefore ? '<w:pageBreakBefore/>' : '';
   const rPr = p.rtl ? '<w:rPr><w:rtl/></w:rPr>' : '';
   return `<w:p><w:pPr>${style}${brk}${bidi}</w:pPr><w:r>${rPr}<w:t xml:space="preserve">${xmlEscape(p.text)}</w:t></w:r></w:p>`;
@@ -199,8 +223,8 @@ export async function executePdfToWord(
       try {
         const tc = await page.getTextContent();
         const { items } = await source.pageItems(i, tc.items);
-        const lines = linesWithMetrics(items);
-        pages.push({ paragraphs: groupLinesIntoParagraphs(lines), noText: lines.length === 0 });
+        const paragraphs = paragraphsOfPage(items);
+        pages.push({ paragraphs, noText: paragraphs.length === 0 });
       } finally {
         page.cleanup();
       }

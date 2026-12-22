@@ -12,7 +12,10 @@ import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader
 import { getVisualPageGeometry } from '../../utils/pageGeometry';
 import { generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import { purgeAllMetadataObjectsFromDoc, type ProgressCallback } from '../structural/structuralEngine';
-import { loadMuPdfWasm } from '../wasm/wasmLoader';
+import { removeActiveContent, removeComments } from '../wasm/activeContent';
+import { assertHasPages, loadMuPdfWasm } from '../wasm/wasmLoader';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
+import { removeAnnotations, removeFileAttachmentAnnotations } from '../../utils/pdfAnnotationText';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -488,7 +491,7 @@ export async function executeVisualDiff(
   const refAudit = detectMissingReferencesSection(textsA, textsB);
   const changedPages = pageSummaries.filter((p) => p.status !== 'identical').map((p) => p.pageNumber);
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return {
     diffReport: {
@@ -508,12 +511,19 @@ export async function executeTrueRedaction(
   op: Extract<CampusToolOperation, { readonly tool: 'true-redaction' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
+  /** Comments and links to take off pages that are not turned into a flat picture (page → positions). */
+  annotationsToRemove: ReadonlyMap<number, ReadonlySet<number>> = new Map(),
 ): Promise<readonly OutputArtifact[]> {
-  if (op.boxes.length === 0) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No redaction areas specified.');
+  if (op.boxes.length === 0 && annotationsToRemove.size === 0) {
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No redaction areas specified.');
+  }
 
   const bytes = getBytes(sourceBuffers, op.documentId);
   const srcDoc = await PDFDocument.load(bytes, { updateMetadata: false });
   const total = srcDoc.getPageCount();
+  removeAnnotations(srcDoc, annotationsToRemove);
+  // Files attached to the document are already left out; the ones pinned to a page go too.
+  removeFileAttachmentAnnotations(srcDoc);
 
   for (const box of op.boxes) {
     if (box.pageIndex < 0 || box.pageIndex >= total) {
@@ -535,7 +545,7 @@ export async function executeTrueRedaction(
     (idx) => (boxesByPage.get(idx)?.length ?? 0) === 0,
   );
   const copiedUnredacted =
-    unredactedIndices.length > 0 ? await outDoc.copyPages(srcDoc, unredactedIndices) : [];
+    unredactedIndices.length > 0 ? await copyPagesClean(outDoc, srcDoc, unredactedIndices) : [];
   let unredactedCursor = 0;
 
   try {
@@ -571,10 +581,10 @@ export async function executeTrueRedaction(
     session.destroy();
   }
 
-  outDoc.catalog.delete(PDFName.of('Metadata'));
-  delete outDoc.context.trailerInfo.Info;
+  // Pages can carry their own hidden copies of the text (XMP data, a design program's private data).
+  purgeAllMetadataObjectsFromDoc(outDoc);
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -770,7 +780,7 @@ export async function executeStripHeaderFooter(
     onProgress(15 + Math.round(((i + 1) / Math.max(1, pages.length)) * 80), 'stripping-margins');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -848,15 +858,19 @@ export async function executeShareSafePreset(
     }
   }
 
-  const intermediate = await doc.save({ useObjectStreams: true });
+  const intermediate = await savePdfClean(doc);
   onProgress(70, 'locking-with-aes256');
   const mupdf = await loadMuPdfWasm();
   const muDoc = mupdf.PDFDocument.openDocument(intermediate, 'application/pdf');
   try {
+    assertHasPages(muDoc);
     const safeOwnerPw = op.ownerPassword.trim().length > 0 ? op.ownerPassword.trim() : generateSecureRandomPassword(24);
     muDoc.getTrailer().delete('Info');
     const muRoot = muDoc.getTrailer().get('Root');
     if (muRoot !== null && muRoot.isDictionary()) muRoot.delete('Metadata');
+    onProgress(75, 'removing-comments-and-scripts');
+    removeActiveContent(muDoc);
+    removeComments(muDoc, op.stripAttachments !== false);
     const lockedBytes = muDoc.saveToBuffer(`encrypt=aes-256,owner-password=${safeOwnerPw},permissions=4,garbage=4,clean,compress`).asUint8Array();
     onProgress(100, 'done');
     return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: lockedBytes.byteLength, buffer: toIndependentBuffer(lockedBytes) }];

@@ -32,6 +32,7 @@ import { reconstructLinesByCoordinates } from '../campus/arabicTextFixer';
 import { createRobustTextSource } from '../arabic/robustPageText';
 import { extractRootOutlines } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -485,7 +486,7 @@ export async function executeBibTexReferences(
     onProgress(40 + Math.round(((i + 1) / formattedLines.length) * 50), 'typesetting-references');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return {
     extractedText: formattedLines.join('\n\n'),
@@ -803,7 +804,7 @@ export async function executeHighlightsToQuiz(
     ky -= 20;
   });
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }

@@ -4,11 +4,14 @@
  *
  * Privacy rules:
  * - Only numbers, true/false and short option names (like "a4" or "right-to-left") are shared.
- * - Never free text: anything that can hold a password, a name, a title, an e-mail, a list or a
- *   note stays out, whatever its value.
+ * - Never free text: a word is only shared when it is one of the setting's listed choices.
+ * - Never consent or safety switches ("allow the download", "remove scripts"): a link must not
+ *   agree to something for the person who opens it.
  * - Never file data. Only values that differ from the defaults are written.
- * - When reading a link, every key must exist in the defaults with the same type, or it is ignored.
+ * - When reading a link, every key must exist in the defaults with the same type and an allowed
+ *   value (see linkRules.ts), or it is ignored.
  */
+import { NEVER_FROM_LINK, SETTING_CHOICES, SETTING_RANGES } from '@core/state/linkRules';
 
 // `object`, not Record<string, unknown>: option interfaces have no index signature.
 export type SettingsGroup = object;
@@ -19,17 +22,19 @@ const valueOf = (o: object, key: string): unknown => (o as Record<string, unknow
 
 const PRIVATE_KEY_RX =
   /pass|pwd|secret|token|key|name|title|author|subject|keyword|email|mail|phone|text|note|comment|label|list|roster|csv|signature|sign|stamp|address|url|link|caption|message|body|header|footer|query|pattern|term|code|id$|ids$|seed/i;
-const SAFE_STRING_RX = /^[A-Za-z0-9._+\- ]{1,40}$/;
 const MAX_LINK_CHARS = 1500;
 
-function isShareableValue(key: string, value: unknown, defaultValue: unknown): boolean {
-  if (PRIVATE_KEY_RX.test(key)) return false;
-  if (typeof value !== typeof defaultValue) return false;
-  if (typeof value === 'number') return Number.isFinite(value);
-  if (typeof value === 'boolean') return true;
-  // Strings only where the default is a short option name too (an enum), never free text.
-  if (typeof value === 'string') return SAFE_STRING_RX.test(value) && SAFE_STRING_RX.test(String(defaultValue));
-  return false;
+const CHOICES: Readonly<Record<string, readonly (string | number)[]>> = SETTING_CHOICES;
+const RANGES: Readonly<Record<string, readonly [number, number] | undefined>> = SETTING_RANGES;
+
+export function isShareableValue(key: string, value: unknown, defaultValue: unknown): boolean {
+  if (NEVER_FROM_LINK.has(key) || typeof value !== typeof defaultValue) return false;
+  if (typeof value === 'boolean') return !PRIVATE_KEY_RX.test(key);
+  if (typeof value !== 'number' && typeof value !== 'string') return false;
+  const choices = Object.prototype.hasOwnProperty.call(CHOICES, key) ? CHOICES[key] : undefined;
+  if (choices !== undefined) return choices.includes(value);
+  const range = Object.prototype.hasOwnProperty.call(RANGES, key) ? RANGES[key] : undefined;
+  return typeof value === 'number' && range !== undefined && value >= range[0] && value <= range[1];
 }
 
 function toBase64Url(s: string): string {

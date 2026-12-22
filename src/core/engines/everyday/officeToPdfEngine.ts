@@ -13,6 +13,7 @@ import {
   sanitizeForWinAnsi,
 } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 export interface ParsedOfficeTable {
   readonly rows: readonly (readonly string[])[];
@@ -720,7 +721,7 @@ export async function executeOfficeToPdf(
     onProgress(40 + Math.round(((sIdx + 1) / Math.max(1, sections.length)) * 55), 'typesetting-office-pdf');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [
     {

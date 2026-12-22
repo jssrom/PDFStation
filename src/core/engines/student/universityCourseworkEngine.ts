@@ -25,6 +25,7 @@ import {
 import { attachRootOutlines, type OutlineEntrySpec } from '../structural/outlineBuilder';
 import { purgeAllMetadataObjectsFromDoc, type ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -175,7 +176,7 @@ export async function executeWeeklyReadingPacket(
       if (buf === undefined) continue;
       const srcDoc = await PDFDocument.load(new Uint8Array(buf), { updateMetadata: false, ignoreEncryption: true });
       const excerptStartIdx = outDoc.getPageCount();
-      const copiedPages = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+      const copiedPages = await copyPagesClean(outDoc, srcDoc, srcDoc.getPageIndices());
 
       const footerLabel = `Week ${String(weekNum)} | Source: ${ex.sourceCitation || ex.readingTitle} | Orig: ${ex.originalPageRange || 'N/A'} | Permission: ${ex.usagePermission || 'Course Use Only'}`;
       for (const cp of copiedPages) {
@@ -260,7 +261,7 @@ export async function executeWeeklyReadingPacket(
   }
 
   attachRootOutlines(outDoc, outlineTree);
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
 
   return {
@@ -455,7 +456,7 @@ export async function auditAndAnonymizeForPeerReview(
 
   // 5. Hard-purge /Info & XMP + MuPDF garbage=4,clean
   purgeAllMetadataObjectsFromDoc(doc);
-  let cleanedBytes = await doc.save({ useObjectStreams: true });
+  let cleanedBytes = await savePdfClean(doc);
   const mupdf = await loadMuPdfWasm();
   const muDoc = mupdf.PDFDocument.openDocument(cleanedBytes, 'application/pdf');
   try {

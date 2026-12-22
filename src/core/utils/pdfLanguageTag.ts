@@ -1,5 +1,6 @@
 import { PDFBool, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { openLocalPdfJsDocument } from '../rendering/pdfjsLoader';
+import { savePdfClean } from './pdfCleanSave';
 
 /**
  * Suggestion 4 (v5.9): mark the PDFs the app saves with their language.
@@ -68,7 +69,7 @@ export async function addPdfLanguageTag(buffer: ArrayBuffer): Promise<ArrayBuffe
     prefs.set(PDFName.of('DisplayDocTitle'), PDFBool.True);
     if (existing === undefined) doc.catalog.set(PDFName.of('ViewerPreferences'), prefs);
   }
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   const out = new Uint8Array(saved.byteLength);
   out.set(saved);
   return out.buffer;

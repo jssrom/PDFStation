@@ -252,7 +252,7 @@ export function TeacherToolPanels({
   const [newQPrompt, setNewQPrompt] = useState('');
   const [newQAnswer, setNewQAnswer] = useState('');
   const [newQBlockId, setNewQBlockId] = useState('');
-  const [rbsPreviewItems, setRbsPreviewItems] = useState<readonly { readonly pageNumber: number; readonly matchedText: string }[] | null>(null);
+  const [rbsPreviewItems, setRbsPreviewItems] = useState<readonly { readonly pageNumber: number; readonly matchedText: string; readonly hiddenIn?: 'comment' | 'form-field' | 'link' }[] | null>(null);
   const [rbsPreviewMeta, setRbsPreviewMeta] = useState<{ readonly totalPages: number; readonly pagesWithTextLayer: number } | null>(null);
   const [rbsScanning, setRbsScanning] = useState(false);
 
@@ -670,7 +670,7 @@ export function TeacherToolPanels({
         if (buf === null) { setRbsPreviewItems([]); setRbsPreviewMeta(null); return; }
         const { previewRedactBySearchMatches } = await import('@core/engines/teacher/teacherEngine');
         const scanned = await previewRedactBySearchMatches(buf, stage6.redactSearchPatterns, stage6.redactCaseSensitive);
-        setRbsPreviewItems(scanned.previews.map((p) => ({ pageNumber: p.pageNumber, matchedText: p.matchedText })));
+        setRbsPreviewItems(scanned.previews.map((p) => ({ pageNumber: p.pageNumber, matchedText: p.matchedText, ...(p.hiddenIn !== undefined ? { hiddenIn: p.hiddenIn } : {}) })));
         setRbsPreviewMeta({ totalPages: scanned.totalPages, pagesWithTextLayer: scanned.pagesWithTextLayer });
         onChange('redactExcludedIndices', []);
       } finally {
@@ -750,7 +750,10 @@ export function TeacherToolPanels({
                             onChange('redactExcludedIndices', Array.from(next));
                           }}
                         />
-                        <span><strong>{isAr ? `ص ${String(item.pageNumber)}` : `p.${String(item.pageNumber)}`}</strong>: <bdi>{item.matchedText}</bdi></span>
+                        <span><strong>{isAr ? `ص ${String(item.pageNumber)}` : `p.${String(item.pageNumber)}`}</strong>
+                          {item.hiddenIn !== undefined && (
+                            <> · {item.hiddenIn === 'comment' ? (isAr ? 'في تعليق' : 'in a comment') : item.hiddenIn === 'link' ? (isAr ? 'في عنوان رابط' : 'in a link address') : (isAr ? 'في خانة نموذج' : 'in a form field')}</>
+                          )}: <bdi>{item.matchedText}</bdi></span>
                       </label>
                     </li>
                   );

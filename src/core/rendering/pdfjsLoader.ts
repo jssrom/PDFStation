@@ -12,9 +12,13 @@ export interface PdfJsTextItem {
   readonly width?: number;
   readonly transform?: readonly number[];
   readonly fontName?: string;
+  /** Set on items rebuilt from MuPDF: Arabic letters are in reading order for certain. */
+  readonly logicalOrder?: true;
 }
 
 export interface PdfJsPage {
+  /** The rotation stored in the page itself (/Rotate). */
+  readonly rotate: number;
   getViewport(params: { readonly scale: number; readonly rotation?: number }): PdfJsViewport;
   render(params: {
     readonly canvasContext: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;

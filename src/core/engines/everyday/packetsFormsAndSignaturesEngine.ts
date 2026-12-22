@@ -24,6 +24,7 @@ import { computeTextJaccardSimilarity } from '../campus/reviewPrivacyEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { attachRootOutlines, extractRootOutlines, type OutlineEntrySpec } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -67,7 +68,7 @@ export async function executeApplicationPacket(
     }
     const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, slot.assignedDocId), { updateMetadata: false });
     const startIdx = outDoc.getPageCount();
-    const copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+    const copied = await copyPagesClean(outDoc, srcDoc, srcDoc.getPageIndices());
     for (const p of copied) outDoc.addPage(p);
     outlines.push({ title: `${String(outlines.length + 1)}. ${slot.label}`, targetPageIndex: startIdx });
     reportLines.push(`- ✅ Included (p.${String(startIdx + 1)}–${String(outDoc.getPageCount())}): **${slot.label}**`);
@@ -78,7 +79,7 @@ export async function executeApplicationPacket(
     attachRootOutlines(outDoc, outlines);
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return {
     extractedText: reportLines.join('\n'),
@@ -248,11 +249,11 @@ export async function executeFindDuplicatePages(
       src = await PDFDocument.load(getBytes(sourceBuffers, rec.docId), { updateMetadata: false });
       loadedCache.set(rec.docId, src);
     }
-    const [copied] = await outDoc.copyPages(src, [rec.pageIndex0]);
+    const [copied] = await copyPagesClean(outDoc, src, [rec.pageIndex0]);
     if (copied !== undefined) outDoc.addPage(copied);
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return {
     duplicates,
@@ -282,7 +283,7 @@ export async function executeRescuePhonePhoto(
   const dh = emb.height * sc;
   page.drawImage(emb, { x: (width - dw) / 2, y: (height - dh) / 2, width: dw, height: dh });
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -353,9 +354,9 @@ export async function executeSplitByBookmarks(
     const partDoc = await PDFDocument.create();
     const indices: number[] = [];
     for (let p = sl.startPage1 - 1; p <= sl.endPage1 - 1; p += 1) indices.push(p);
-    const copied = await partDoc.copyPages(srcDoc, indices);
+    const copied = await copyPagesClean(partDoc, srcDoc, indices);
     for (const cp of copied) partDoc.addPage(cp);
-    const partBytes = await partDoc.save({ useObjectStreams: true });
+    const partBytes = await savePdfClean(partDoc);
 
     let name = sanitizeZipEntryName(`${sl.title.replace(/[^\p{L}\p{N}_-]+/gu, '_')}.pdf`);
     if (used.has(name.toLowerCase())) name = name.replace(/\.pdf$/i, `_${String(i + 1)}.pdf`);
@@ -406,7 +407,7 @@ export async function executeFillAcroForm(
       }
     }
     if (flatten) form.flatten();
-    return await doc.save({ useObjectStreams: true });
+    return await savePdfClean(doc);
   };
 
   if (op.exportMode === 'editable') {
@@ -532,7 +533,7 @@ export async function executeSmartSignatureLines(
 
   // Ensure AcroForm reference doesn't break if present
   void PDFName.of('AcroForm');
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return {
     detected: activePlacements,

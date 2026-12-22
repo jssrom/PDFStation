@@ -25,6 +25,7 @@ import {
   type FormRenewalComparison,
 } from '../../utils/everydayAndClassroomUtils';
 import { sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -117,7 +118,7 @@ export async function executeSafeFormRenewal(
     }
   }
 
-  const saved = await newDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(newDoc);
   return {
     comparison,
     copiedFieldsCount,
@@ -250,7 +251,7 @@ export async function executeWalletCardCopy(
     color: rgb(0.35, 0.4, 0.52),
   });
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   return {
     cardWidthMm,
     cardHeightMm,

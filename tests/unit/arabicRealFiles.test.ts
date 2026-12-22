@@ -75,6 +75,7 @@ const ALL_FIXTURES: ReadonlyArray<readonly [string, number]> = [
   ['chrome-exam-notice-highlighted.pdf', 1],
   ['chrome-exam-notice-v2.pdf', 1],
   ['chrome-exam-notice.pdf', 1],
+  ['chrome-two-columns.pdf', 1],
   ['libreoffice-fully-vowelled.pdf', 1],
   ['libreoffice-report-3-pages.pdf', 3],
   ['presentation-forms-visual-and-logical.pdf', 1],

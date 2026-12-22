@@ -22,6 +22,7 @@ import {
   type ArabicGlyphSafetyReport,
 } from '../../utils/printShopUtils';
 import { sanitizeFileName } from '../../utils/securityUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -106,7 +107,7 @@ export async function generateFirstSignatureFoldTestPdf(
   drawSide('FRONT', first.frontLeftPage1, first.frontRightPage1);
   drawSide('BACK', first.backLeftPage1, first.backRightPage1);
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   return {
     plan,
     artifact: {
@@ -165,7 +166,7 @@ export async function executeBookGutterCompensation(
     }
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   return {
     recommendedGutterMm,
     shiftedPagesCount,
@@ -390,7 +391,7 @@ export async function executeProductionLayerSplit(
       dDict.set(PDFName.of('ON'), onArr);
       dDict.set(PDFName.of('OFF'), offArr);
     }
-    return doc.save({ useObjectStreams: true });
+    return savePdfClean(doc);
   };
 
   const clientBytes = await buildVariant(true);

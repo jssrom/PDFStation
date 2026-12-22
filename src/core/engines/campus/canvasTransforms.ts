@@ -5,6 +5,7 @@ import type { CampusToolOperation, ScannerFilter } from '../../types.campus';
 import { clampCanvasDimensions } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -54,7 +55,7 @@ export async function executeInvertDarkSlides(
       .map((dark, idx) => (dark ? -1 : idx))
       .filter((idx) => idx >= 0);
     const copiedVectorPages =
-      keptVectorIndices.length > 0 ? await outDoc.copyPages(srcDoc, keptVectorIndices) : [];
+      keptVectorIndices.length > 0 ? await copyPagesClean(outDoc, srcDoc, keptVectorIndices) : [];
     let vectorCursor = 0;
 
     for (let i = 0; i < total; i += 1) {
@@ -81,7 +82,7 @@ export async function executeInvertDarkSlides(
     session.destroy();
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -171,7 +172,7 @@ export async function executeAutoCrop(
     session.destroy();
   }
 
-  const saved = await pdfLibDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(pdfLibDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -259,7 +260,7 @@ export async function executeCameraScanner(
     onProgress(10 + Math.round(((i + 1) / op.frames.length) * 85), 'enhancing-scans');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -328,7 +329,7 @@ export async function executeRemoveBlankPages(
     const p1 = removedPages[i];
     if (p1 !== undefined) srcDoc.removePage(p1 - 1);
   }
-  const saved = await srcDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(srcDoc);
   onProgress(100, 'done');
   return {
     artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }],

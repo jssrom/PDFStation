@@ -20,6 +20,7 @@ import {
   selectOptimalOcrBackend,
 } from '../../desktop/nativeOsBridge';
 import { prepareLocalOcrWorkerOptions } from './ocrAssetCache';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 interface TesseractLineLike {
   readonly text: string;
@@ -362,7 +363,7 @@ export async function executeOfflineOcr(
     prepared.revokeBlobUrls();
   }
 
-  const savedPdf = await outDoc.save({ useObjectStreams: true });
+  const savedPdf = await savePdfClean(outDoc);
   const mbDownloaded = prepared.downloadedBytes > 0 ? (prepared.downloadedBytes / 1_000_000).toFixed(2) : '0.00';
   const cacheSummary = prepared.servedFromLocalCache
     ? 'OCR runtime & language data served 100% from local offline cache (0 network requests).'

@@ -20,6 +20,7 @@ export {
 import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { containsArabicScript, getLocalIsoDate, prepareArabicPdfText, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -208,7 +209,7 @@ export async function executeParentFollowUpSheet(
     rgb(0.32, 0.4, 0.48),
   );
 
-  const savedPdf = await doc.save({ useObjectStreams: true });
+  const savedPdf = await savePdfClean(doc);
   const plainTextSummary = cleanLines.join('\n');
   const txtBytes = new TextEncoder().encode(`\uFEFF${plainTextSummary}`);
   const safeBase = sanitizeFileName(`parent-followup-${studentName}`, '');

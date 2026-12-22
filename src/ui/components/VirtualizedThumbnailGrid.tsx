@@ -245,6 +245,9 @@ function ThumbnailTile({
   );
 }
 
+/** Finger-sized page buttons take two rows; with a mouse all six fit in one (see .thumb-actions). */
+const IS_TOUCH = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+
 export function VirtualizedThumbnailGrid({
   pages,
   cache,
@@ -252,8 +255,8 @@ export function VirtualizedThumbnailGrid({
   selectedIndices,
   onToggleSelect,
   onZoomPage,
-  itemWidth = 170,
-  itemHeight = 235,
+  itemWidth = IS_TOUCH ? 170 : 196,
+  itemHeight = IS_TOUCH ? 312 : 262,
   gap = 12,
   onReorderPages,
   onRotatePage,
