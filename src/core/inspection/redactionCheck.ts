@@ -243,6 +243,7 @@ export async function checkRedaction(buffer: ArrayBuffer, onProgress: Progress =
   const leaks: RedactionLeak[] = [];
   const scans: { readonly visible: string; readonly text: string }[] = [];
   const pictureOnlyPages: number[] = [];
+  const pagesWithPictures: number[] = [];
   const unreadablePages: number[] = [];
   const visibleHits = new Map<PersonalDataKind, { count: number; pages: Set<number> }>();
   let pageCount = 0;
@@ -261,6 +262,7 @@ export async function checkRedaction(buffer: ArrayBuffer, onProgress: Progress =
         leaks.push(...leaksOfPage(scan, page, i));
         scans.push({ visible: scan.visibleText, text: hiddenLayers.length > 0 ? pageText(page) : '' });
         if (scan.isPicture && scan.visibleLetters < 10) pictureOnlyPages.push(i + 1);
+        if (scan.hasPicture) pagesWithPictures.push(i + 1);
         for (const hit of findPersonalData(scan.visibleText)) {
           if (!VISIBLE_KINDS.includes(hit.kind)) continue;
           const entry = visibleHits.get(hit.kind) ?? { count: 0, pages: new Set<number>() };
@@ -304,7 +306,8 @@ export async function checkRedaction(buffer: ArrayBuffer, onProgress: Progress =
   return {
     pageCount,
     leaks: leaks.map((leak) => ({ ...leak, alsoVisibleOnPages: findVisibleCopies(leak, comparableVisible) })),
-    visiblePersonal, pictureOnlyPages, unreadablePages,
+    visiblePersonal, pictureOnlyPages, pagesWithPictures, unreadablePages,
+    pageTexts: scans.map((s) => s.visible),
     hasSignature: /\/ByteRange/.test(new TextDecoder('latin1').decode(bytes)),
   };
 }

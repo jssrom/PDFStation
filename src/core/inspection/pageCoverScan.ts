@@ -92,6 +92,8 @@ export interface PageCoverScan {
   readonly visibleLetters: number;
   /** The page is mostly one picture (a scan or a photo). */
   readonly isPicture: boolean;
+  /** There is a picture on it that is large enough for words. */
+  readonly hasPicture: boolean;
 }
 
 const LETTER_RX = /[\p{L}\p{N}]/gu;
@@ -712,7 +714,7 @@ export function scanPageCovers(mupdf: MuScanRuntime, page: MuScanPage): PageCove
   const paperArea = areaOf(paper);
   const pictureArea = Math.max(0, ...drawing.pictures.map((r) => areaOf(r) / paperArea));
   const coveredPictures = findCoveredPictures(mupdf, page, picture, scale, toPage, paper, drawing.pictures, visibleRects, drawing.covers);
-  return { width, height, hidden, coveredPictures, visibleText, visibleLetters: countLetters(visibleText), isPicture: pictureArea >= 0.8 };
+  return { width, height, hidden, coveredPictures, visibleText, visibleLetters: countLetters(visibleText), isPicture: pictureArea >= 0.8, hasPicture: pictureArea >= 0.06 };
 }
 
 export function readingText(lines: readonly (readonly MuPdfCharBox[])[], pageHeight: number): string {

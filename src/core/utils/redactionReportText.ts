@@ -85,8 +85,8 @@ export function verdictOf(report: RedactionCheckReport): RedactionVerdict {
 
 export function limitsText(isAr: boolean): string {
   return isAr
-    ? 'لا يقرأ هذا الفحص الكلمات داخل الصور، ولا يكشف التمويه أو البكسلة التي يمكن عكسها، ولا أن عرض الفراغ قد يدل على الاسم. راجع هذه بنفسك.'
-    : 'This check can’t read words inside pictures. It can’t tell whether blurred or pixelated parts can be restored, or whether the width of a gap gives a name away. Look at those yourself.';
+    ? 'الكلمات داخل الصور تُقرأ فقط إذا طلبت ذلك، وقد يخطئ التعرّف عليها. ولا يكشف الفحص التمويه أو البكسلة التي يمكن عكسها، ولا أن عرض الفراغ قد يدل على الاسم. راجع هذه بنفسك.'
+    : 'Words inside pictures are read only when you ask, and the reader can make mistakes. The check can’t tell whether blurred or pixelated parts can be restored, or whether the width of a gap gives a name away. Look at those yourself.';
 }
 
 /** A report to keep or send: places and lengths only. */

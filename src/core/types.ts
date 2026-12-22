@@ -229,6 +229,8 @@ export interface OperationResult {
   };
   readonly redactionCheck?: RedactionCheckResult;
   readonly redactionPages?: RedactionPages;
+  /** Words that text recognition read on pages with pictures. */
+  readonly pictureTexts?: readonly { readonly page: number; readonly text: string }[];
   readonly preflightSummary?: {
     readonly pageCount: number;
     readonly uniquePageSizes: readonly string[];

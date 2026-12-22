@@ -64,13 +64,17 @@ export interface RedactionCheckReport {
   readonly visiblePersonal: readonly VisiblePersonalData[];
   /** 1-based pages that are only a picture: words inside a picture cannot be read by this check. */
   readonly pictureOnlyPages: readonly number[];
+  /** 1-based pages with a picture large enough to hold words. Only text recognition can read those. */
+  readonly pagesWithPictures: readonly number[];
+  /** What can be read on each page. It stays on the device and is never part of a saved report. */
+  readonly pageTexts: readonly string[];
   /** 1-based pages that could not be read. */
   readonly unreadablePages: readonly number[];
   readonly hasSignature: boolean;
 }
 
 export interface RedactionCheckResult {
-  readonly mode: 'check' | 'remove';
+  readonly mode: 'check' | 'remove' | 'read-pictures';
   /** The file as it is now: the one that was checked, or the new copy after removing. */
   readonly report: RedactionCheckReport;
   /** After removing: how many findings were taken out, and which pages (1-based) became pictures. */
@@ -85,9 +89,12 @@ export interface RedactionCheckResult {
 export type RedactionCheckOperation = {
   readonly tool: 'check-redaction';
   readonly documentId: DocumentId;
-  readonly mode: 'check' | 'remove';
+  readonly mode: 'check' | 'remove' | 'read-pictures';
   /** mode 'remove': the findings to take out of the file. */
   readonly leaks: readonly RedactionLeak[];
   readonly dpi: 150 | 200;
   readonly outputFileName: string;
+  /** mode 'read-pictures': which pages (1-based), and whether the language files may be fetched once. */
+  readonly pages?: readonly number[];
+  readonly allowDownload?: boolean;
 };

@@ -308,6 +308,12 @@ async function dispatchOperation(
     const res = await redactWithReport(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, redactionPages: res.pages, durationMs: duration() };
   }
+  if (op.tool === 'check-redaction' && op.mode === 'read-pictures') {
+    const source = sourceBuffers[op.documentId];
+    const { recognizePages } = await import('../engines/campus/ocrPages');
+    const pictureTexts = source === undefined ? [] : await recognizePages(source, op.pages ?? [], op.allowDownload === true, onProgress);
+    return { jobId, tool: op.tool, artifacts: [], pictureTexts, durationMs: duration() };
+  }
   if (op.tool === 'check-redaction') {
     const { executeRedactionCheck } = await import('../inspection/redactionCleanup');
     const res = await executeRedactionCheck(op, sourceBuffers, onProgress);
