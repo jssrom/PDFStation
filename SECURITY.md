@@ -22,3 +22,11 @@
   npm install -D vitest@latest vite-plugin-pwa@latest
   npm audit --omit=dev && npm audit && npm run verify
   ```
+
+## Checking a release
+
+GitHub signs the files of each release when it builds them (from the version after 5.9.0). This proves that they were built from this repository and not changed afterwards:
+
+```bash
+gh attestation verify PDFStation-v6.0.0-web-dist.tar.gz --repo jssrom/PDFStation
+```

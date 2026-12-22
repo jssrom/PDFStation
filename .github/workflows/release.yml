@@ -19,6 +19,10 @@ jobs:
   verify-and-package:
     name: Verify, Bundle Budget, E2E & Checksums
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +43,7 @@ jobs:
 
       - name: Install Playwright & Run E2E
         run: |
-          npx playwright install --with-deps chromium webkit
+          npx playwright install --with-deps chromium webkit firefox
           npm run test:e2e
 
       - name: Package Dist Archive & SHA256SUMS.txt
@@ -48,6 +52,15 @@ jobs:
           tar -czf "PDFStation-${TAG}-web-dist.tar.gz" -C dist .
           sha256sum "PDFStation-${TAG}-web-dist.tar.gz" dist/bundle-report.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      # A signature that says: GitHub built these files from this repository, from this commit. Anyone
+      # can check it: gh attestation verify PDFStation-v6.0.0-web-dist.tar.gz --repo jssrom/PDFStation
+      - name: Sign the Files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            PDFStation-*.tar.gz
+            SHA256SUMS.txt
 
       - name: Upload Release Bundle Artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

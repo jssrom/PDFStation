@@ -77,7 +77,7 @@ jobs:
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - run: npm run build
       - name: Install Playwright Browsers (Chromium & WebKit)
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps chromium webkit firefox
       - name: Run E2E & Zero-Network Privacy Tests
         run: npm run test:e2e
       - name: Upload Bilingual Dual-Theme Home Screenshots

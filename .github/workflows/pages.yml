@@ -30,7 +30,7 @@ jobs:
         run: npm run build && npm run check:bundle
       - name: Install Playwright & Run Blocking E2E Gate
         run: |
-          npx playwright install --with-deps chromium webkit
+          npx playwright install --with-deps chromium webkit firefox
           npm run test:e2e
       - name: Build for GitHub Pages Base Path
         env:
