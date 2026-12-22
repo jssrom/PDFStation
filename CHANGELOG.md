@@ -1,6 +1,6 @@
 # Changelog
 
-## [5.9.0] — 2026-12-22
+## [5.9.0] — 2026-12-23
 
 ### New
 
@@ -9,8 +9,13 @@
 - The page jumps to the result, phones show two pages in a row, and the menu has three tabs
 - Shorter tool page and result card, everyday-word search, fixes on the file itself
 - Start from the file, and a clearer result screen
-- Suggestions 1-7, 9, 13, 14, 16, 17 and 18
-- Fewer, better tools (87 -> 68 in the sidebar) and a Designer filter
+- Tidier tool page and sidebar, a tools sheet on phones, Undo, and buttons that fix common problems
+- One-row header with a menu, a bottom bar on phones and simpler sidebar rows
+- PDF to Word, with Arabic paragraphs from right to left
+- Check Digital Signatures: who signed, when, and whether the file changed afterwards
+- High-accuracy OCR models, a link that carries your settings, and a page for each tool
+- Persian and Urdu letters are recognised in text repair, search and word count
+- Fewer, better tools in the sidebar, and a filter for designers
 
 ### Fixes
 
@@ -25,8 +30,7 @@
 - Share-safe copy removes hidden scripts, program links, comments and reviewers' names
 - PDF to Word starts Arabic at the right and reads columns one after the other
 - Signature check verifies the signature itself, so a rewritten hash no longer passes
-- The 9 Arabic problems found by testing real files in the app
-- Unblock the v5.8.3 deploy (typecheck, lint, unit and E2E gates)
+- Nine Arabic problems found by testing real files in the app
 
 ---
 

@@ -19,7 +19,7 @@ describe('v5.8.0 Phase 6 — Apple App Store & Google Play Store Readiness', () 
       readonly version: string;
       readonly scripts: Readonly<Record<string, string>>;
     };
-    expect(pkg.version).toBe('5.8.3');
+    expect(pkg.version).toBe('5.9.0');
     expect(pkg.scripts['bundle:native-ocr']).toContain('bundle-native-ocr.mjs');
 
     const ocrCacheSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/core/engines/campus/ocrAssetCache.ts'), 'utf8');
@@ -36,7 +36,7 @@ describe('v5.8.0 Phase 6 — Apple App Store & Google Play Store Readiness', () 
         readonly ocrDownloadPaths: readonly string[];
       };
     };
-    expect(storeMeta.version).toBe('5.8.3');
+    expect(storeMeta.version).toBe('5.9.0');
     expect(storeMeta.privacyAudit.guideline252SelfContainedNativeOcr).toBe(true);
     expect(storeMeta.privacyAudit.appleVisionIos18ArabicPreferred).toBe(true);
     expect(storeMeta.privacyAudit.ocrDownloadPaths[0]).toContain('@f3b43dc');
