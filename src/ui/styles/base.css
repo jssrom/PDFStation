@@ -1,5 +1,5 @@
 @layer base {
-  html:lang(ar), html[lang='ar'] { font-size: 16.5px; }
+  html:lang(ar), html[lang='ar'] { font-size: var(--text-base); }
   html, body {
     margin: 0;
     padding: 0;

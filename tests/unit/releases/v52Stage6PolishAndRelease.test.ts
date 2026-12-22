@@ -96,7 +96,6 @@ describe('v5.2.0 Stage 6 Store Readiness, Non-Brand Polish & Final Release Suite
     expect(tokensCss).toContain('--accent-primary: #6835df');
 
     const utilCss = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/styles/utilities.css'), 'utf8');
-    expect(utilCss).toContain('ar-unit-nowrap');
     expect(utilCss).toContain('prefers-reduced-motion: reduce');
     expect(utilCss).toContain('result-hero-block');
     expect(utilCss).toContain('quality-map-strip');

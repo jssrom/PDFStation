@@ -175,7 +175,7 @@ export function DesignerCheckDrawers({
             ] as const).map(([r, g, b], idx) => {
               const sim = simulateColourBlindnessRgba(new Uint8ClampedArray([r, g, b, 255]), cvdMode);
               return (
-                <span key={`cvd-${String(idx)}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.72rem' }}>
+                <span key={`cvd-${String(idx)}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: 'var(--text-xs)' }}>
                   <span style={{ inlineSize: '18px', blockSize: '18px', borderRadius: '4px', background: `rgb(${String(r)},${String(g)},${String(b)})`, display: 'inline-block' }} />
                   <span>→</span>
                   <span style={{ inlineSize: '18px', blockSize: '18px', borderRadius: '4px', background: `rgb(${String(sim[0] ?? r)},${String(sim[1] ?? g)},${String(sim[2] ?? b)})`, display: 'inline-block' }} />

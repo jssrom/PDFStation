@@ -49,7 +49,7 @@ export function RedactionProofView({
             <button
               type="button"
               className="icon-btn"
-              style={{ marginInlineStart: '0.25rem', inlineSize: '18px', blockSize: '18px', fontSize: '0.75rem' }}
+              style={{ marginInlineStart: '0.25rem', inlineSize: '18px', blockSize: '18px', fontSize: 'var(--text-xs)' }}
               aria-label={isAr ? `إزالة منطقة الطمس ${String(idx + 1)}` : `Remove redaction area ${String(idx + 1)}`}
               onClick={() => { onRemoveBox(idx); }}
             >

@@ -528,7 +528,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                   .filter((p) => (p.changedTextSnippets?.length ?? 0) > 0)
                   .slice(0, 8)
                   .map((p) => (
-                    <li key={`tdiff-${String(p.pageNumber)}`} style={{ fontSize: '0.82rem' }}>
+                    <li key={`tdiff-${String(p.pageNumber)}`} style={{ fontSize: 'var(--text-xs)' }}>
                       <strong>{isAr ? `ص ${String(p.pageNumber)}:` : `Page ${String(p.pageNumber)}:`}</strong>{' '}
                       {(p.changedTextSnippets ?? []).join(' · ')}
                     </li>

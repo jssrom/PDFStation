@@ -168,7 +168,7 @@ export function MultiPdfSearchPanel() {
             </p>
             <ul className="doc-list">
               {state.hits.slice(0, MAX_SHOWN_HITS).map((h, i) => (
-                <li key={`mh-${String(i)}`} style={{ fontSize: '0.85rem' }}>
+                <li key={`mh-${String(i)}`} style={{ fontSize: 'var(--text-sm)' }}>
                   <strong><bdi>{h.fileName}</bdi></strong> — {isAr ? `صفحة ${String(h.pageNumber)}` : `page ${String(h.pageNumber)}`}
                   {h.matchCount > 1 ? ` (×${String(h.matchCount)})` : ''}
                   <div dir="auto" className="field-hint">{h.snippet}</div>

@@ -123,7 +123,7 @@ export function SignaturePad({ hasSignature, onCapturePng, onClear }: SignatureP
           <span>{isAr ? 'أو رفع توقيع PNG' : 'Or upload PNG'}</span>
           <input type="file" accept="image/png" onChange={handleUploadPng} style={{ display: 'none' }} />
         </label>
-        {hasSignature && <span className="text-safe" style={{ fontSize: '0.85rem', fontWeight: 600 }}>✓ {isAr ? 'جاهز' : 'Ready'}</span>}
+        {hasSignature && <span className="text-safe" style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>✓ {isAr ? 'جاهز' : 'Ready'}</span>}
       </div>
     </div>
   );

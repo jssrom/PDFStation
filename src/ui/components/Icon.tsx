@@ -30,6 +30,7 @@ export type IconName =
   | 'sliders'
   | 'sparkles'
   | 'menu'
+  | 'more'
   | 'file'
   | 'check'
   | 'alert'
@@ -56,6 +57,8 @@ export function Icon({ name, size = 20, className }: IconProps) {
   };
 
   switch (name) {
+    case 'more':
+      return <svg {...common}><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></svg>;
     case 'layout-grid':
       return <svg {...common}><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg>;
     case 'photo':

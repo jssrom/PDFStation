@@ -7,7 +7,7 @@ import {
   buildVisualRangePreset,
   computeBeforeYouPrintSummary,
   detectSidewaysPages,
-  FIRST_VISIT_SPOTLIGHT_STEPS,
+  tourStep,
   formatBilingualDateChip,
   getNextBestStepChains,
   nudgeRatioByMm,
@@ -59,7 +59,11 @@ describe('v5.5.0 Batch 2 Interactive Visuals, Controls & Mobile Ergonomics (#13�
     expect(formatBilingualDateChip('gregorian', 'arabic-indic', fixedDate)).toBe('٢٠٢٦-١٢-١٩');
     expect(formatBilingualDateChip('hijri', 'arabic-indic', fixedDate)).toContain('هـ');
 
-    expect(FIRST_VISIT_SPOTLIGHT_STEPS).toHaveLength(3);
+    const at = { needsFile: true, hasFile: false, hasResult: false, touch: false };
+    expect([at, { ...at, hasFile: true }, { ...at, hasFile: true, hasResult: true }].map((now) => tourStep(now).stepNumber)).toEqual([1, 2, 3]);
+    expect(tourStep({ ...at, needsFile: false }).stepNumber).toBe(2);
+    // Phones hear nothing about dragging or keys.
+    for (const hasFile of [false, true]) expect(JSON.stringify(tourStep({ ...at, hasFile, touch: true }))).not.toMatch(/drag|drop|ctrl|اسحب/i);
     expect(WORKSPACE_PROFILES.map((p) => p.id)).toEqual(['personal', 'study', 'print-shop']);
   });
 

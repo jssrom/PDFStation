@@ -94,7 +94,7 @@ import {
 } from '@core/utils/uxPolishBatch1Utils';
 import {
   detectSidewaysPages,
-  FIRST_VISIT_SPOTLIGHT_STEPS,
+  tourStep,
   loadActiveWorkspaceProfile,
   loadSpotlightDismissed,
   saveActiveWorkspaceProfile,
@@ -167,7 +167,9 @@ import { CommandPalette, type CommandPaletteItem } from '@ui/components/CommandP
 import type { EverydayOptionsState } from '@ui/components/EverydayToolPanels';
 import type { Stage5OptionsState } from '@ui/components/StudentToolPanels';
 import { ToolSidebar } from '@ui/components/ToolSidebar';
-import { ReadToolAloudButton } from '@ui/components/UnifiedToolFrame';
+import { ReadToolAloudButton, canReadAloud, readToolAloud } from '@ui/components/UnifiedToolFrame';
+import { ToolMoreMenu } from '@ui/components/ToolMoreMenu';
+import { TourBar } from '@ui/components/TourBar';
 import type { DesignerOptionsState } from '@ui/components/DesignerToolPanels';
 import type { Stage6OptionsState } from '@ui/components/TeacherToolPanels';
 import { FileList } from '@ui/components/FileList';
@@ -175,7 +177,7 @@ import { InspectionAlerts } from '@ui/components/InspectionAlerts';
 import { AppFooter } from '@ui/components/AppFooter';
 import { BrandLogo } from '@ui/components/BrandLogo';
 import { Icon } from '@ui/components/Icon';
-import { EmptyStateIllustration } from '@ui/components/EmptyStateIllustration';
+import { EmptyStateIllustration, ErrorIllustration } from '@ui/components/EmptyStateIllustration';
 import { FileConfirmBanner } from '@ui/components/FileConfirmBanner';
 import { PairedDocSlots } from '@ui/components/PairedDocSlots';
 import { ShortcutsModal } from '@ui/components/ShortcutsModal';
@@ -201,6 +203,9 @@ const GENERATOR_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) =>
 const READ_ONLY_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isReadOnly === true).map((t) => t.id));
 const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.isMultiDoc === true).map((t) => t.id));
 const SAME_PAGE_COMPARE_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.supportsBeforeAfter === true).map((t) => t.id));
+
+/** Fingers, not a mouse: phones and tablets hear "tap", not "drag" or "press Ctrl". */
+const IS_TOUCH_DEVICE = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 function makeJobId(): JobId {
   return asJobId(`job-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`);
@@ -389,7 +394,7 @@ export function App() {
   const [activeRecipe, setActiveRecipe] = useState<ErrandRecipeSpec | null>(null);
   // Batch 2 UX Polish (#16 Clipboard Paste, #23 First-Visit Spotlight, #24 Workspace Profiles)
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
-  const [spotlightStepIdx, setSpotlightStepIdx] = useState<number>(() => (loadSpotlightDismissed() ? -1 : 0));
+  const [tourOpen, setTourOpen] = useState(() => !loadSpotlightDismissed());
   const [activeProfileId, setActiveProfileId] = useState<WorkspaceProfileId>(() => loadActiveWorkspaceProfile());
   const [beforeAfterBuffers, setBeforeAfterBuffers] = useState<{ readonly before: ArrayBuffer; readonly after: ArrayBuffer } | null>(null);
 
@@ -532,7 +537,8 @@ export function App() {
   const targetDoc = useMemo(() => docs.find((d) => d.id === selectedDocId) ?? docs[0] ?? null, [docs, selectedDocId]);
   const sourceDocBadges = useMemo(() => {
     const map: Record<string, SourceDocBadge> = {};
-    docs.forEach((d, idx) => { map[d.id] = getSourceDocBadge(idx); });
+    // One file needs no letter to tell it apart.
+    if (docs.length > 1) docs.forEach((d, idx) => { map[d.id] = getSourceDocBadge(idx); });
     return map;
   }, [docs]);
 
@@ -587,7 +593,6 @@ export function App() {
       const resolved = resolveEffectiveTheme(themePref);
       setEffectiveTheme(resolved);
       document.documentElement.dataset.theme = resolved;
-      saveThemePreference(themePref);
 
       const preset = ACCENT_PRESETS.find((p) => p.id === accentId) ?? ACCENT_PRESETS[0];
       if (preset !== undefined) {
@@ -597,7 +602,6 @@ export function App() {
         root.setProperty('--accent-on-primary', resolved === 'dark' ? (preset.darkOnPrimary ?? '#09201e') : (preset.lightOnPrimary ?? '#ffffff'));
         root.setProperty('--accent-focus', resolved === 'dark' ? preset.darkPrimary : preset.lightStrong);
       }
-      saveAccentPreset(accentId);
     };
     applyAppearance();
 
@@ -609,9 +613,11 @@ export function App() {
     return undefined;
   }, [accentId, themePref]);
 
+  // Only a choice is remembered. Until then the page follows the phone or computer.
+  const chooseTheme = useCallback((mode: ThemePreference) => { saveThemePreference(mode); setThemePref(mode); }, []);
   const cycleThemePref = useCallback(() => {
-    setThemePref((prev) => (prev === 'dark' ? 'light' : prev === 'light' ? 'system' : 'dark'));
-  }, []);
+    chooseTheme(themePref === 'dark' ? 'light' : themePref === 'light' ? 'system' : 'dark');
+  }, [chooseTheme, themePref]);
 
   useEffect(() => { saveUserPreferences(prefs); }, [prefs]);
 
@@ -1617,6 +1623,13 @@ export function App() {
     return docs.length > 0;
   })();
 
+  const tour = tourOpen && prefs.universityLabMode !== true && (
+    <TourBar
+      step={tourStep({ needsFile: !hideDropzone, hasFile: docs.some((d) => d.report.pageCount > 0) || images.length > 0, hasResult: result !== null, touch: IS_TOUCH_DEVICE })}
+      onClose={() => { saveSpotlightDismissed(true); setTourOpen(false); }}
+    />
+  );
+
   const zoomPageObj = zoomIndex !== null ? (activeGridPages[zoomIndex] ?? null) : null;
   const showDocSelector = !GENERATOR_TOOLS.has(activeTool) && !MULTI_DOC_TOOLS.has(activeTool);
 
@@ -1798,7 +1811,7 @@ export function App() {
                 </label>
                 <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
                   <span>{isAr ? 'المظهر (داكن / فاتح / النظام)' : 'Theme mode'}</span>
-                  <select className="select-input" value={themePref} onChange={(e) => { setThemePref(e.target.value as ThemePreference); }}>
+                  <select className="select-input" value={themePref} onChange={(e) => { chooseTheme(e.target.value as ThemePreference); }}>
                     <option value="dark">{isAr ? 'داكن' : 'Dark'}</option>
                     <option value="light">{isAr ? 'فاتح' : 'Light'}</option>
                     <option value="system">{isAr ? 'تلقائي حسب النظام' : 'System default'}</option>
@@ -1806,7 +1819,7 @@ export function App() {
                 </label>
                 <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
                   <span>{isAr ? 'لون التمييز (Accent)' : 'Accent colour'}</span>
-                  <select className="select-input" value={accentId} onChange={(e) => { setAccentId(e.target.value as AccentPresetId); }}>
+                  <select className="select-input" value={accentId} onChange={(e) => { const id = e.target.value as AccentPresetId; saveAccentPreset(id); setAccentId(id); }}>
                     {ACCENT_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>{isAr ? p.labelAr : p.labelEn}</option>
                     ))}
@@ -2047,7 +2060,7 @@ export function App() {
                   <>
                 {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
                   <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
-                    <span style={{ fontSize: '0.82rem' }}>
+                    <span style={{ fontSize: 'var(--text-xs)' }}>
                       {isAr
                         ? `الجديد في ${APP_VERSION}: فحص الطمس قبل الإرسال، وتحويل PDF إلى Word، وفحص التوقيع الرقمي، ونص عربي بترتيبه الصحيح، وصفحات أبسط على الهاتف.`
                         : `New in ${APP_VERSION}: Check Redaction before you send, PDF to Word, digital signature check, Arabic text in the right order, and simpler pages on phones.`}
@@ -2068,7 +2081,7 @@ export function App() {
                     style={{ marginBlockEnd: '0.55rem' }}
                     onClick={() => {
                       saveSpotlightDismissed(false);
-                      setSpotlightStepIdx(0);
+                      setTourOpen(true);
                       setHeaderMenuOpen(false);
                     }}
                   >
@@ -2197,9 +2210,9 @@ export function App() {
             }}
           />
           {studioHome && (
-            <section className="errand-recipes-strip" aria-label={isAr ? 'وصفات مهام سريعة متعددة الخطوات' : 'One-click multi-step errand recipes'}>
+            <section className="errand-recipes-strip" aria-label={isAr ? 'مهام جاهزة خطوة بعد خطوة' : 'Whole jobs, step by step'}>
               <div className="intent-header" style={{ marginBlockEnd: '0.45rem' }}>
-                <strong style={{ fontSize: '0.92rem' }}>⚡ {isAr ? 'وصفات المهام السريعة (عدة خطوات بضغطة واحدة)' : 'Guided Errand Recipes (Multi-Step Workflows)'}</strong>
+                <strong style={{ fontSize: 'var(--text-sm)' }}>{isAr ? 'مهام جاهزة، خطوة بعد خطوة' : 'Whole jobs, step by step'}</strong>
               </div>
               <div className="errand-recipes-grid">
                 {ERRAND_RECIPES.map((rec) => (
@@ -2320,7 +2333,16 @@ export function App() {
                     <h2 className="tool-intro-title">{isAr ? activePrimary.nameAr : activePrimary.nameEn}</h2>
                     {/* Nearly every tool is PDF → PDF, so the badge only appears when the result is something else. */}
                     {ioBadge !== 'PDF → PDF' && <span className="tool-io-badge">{ioBadge}</span>}
-                    <ReadToolAloudButton activeTool={activeTool} />
+                    <ToolMoreMenu
+                      items={[
+                        ...(prefs.uiMode === 'simple' ? [{ id: 'change', icon: 'layout-grid' as const, label: isAr ? 'تغيير الأداة' : 'Change tool', onSelect: openToolPicker }] : []),
+                        { id: 'pin', icon: prefs.pinnedTools.includes(activeTool) ? 'star-filled' : 'star', label: prefs.pinnedTools.includes(activeTool) ? (isAr ? 'إزالة من أدواتي' : 'Remove from My Tools') : (isAr ? 'إضافة إلى أدواتي' : 'Add to My Tools'), onSelect: () => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, activeTool) })); } },
+                        { id: 'link', icon: 'share', label: linkCopied ? (isAr ? 'نُسخ الرابط ✓' : 'Link copied ✓') : (isAr ? 'نسخ رابط بالإعدادات' : 'Copy a link with these settings'), onSelect: copySettingsLink },
+                        ...(canReadAloud() ? [{ id: 'aloud', icon: 'help' as const, label: isAr ? 'اقرأ الشرح بصوت عالٍ' : 'Read the help aloud', onSelect: () => { readToolAloud(activeTool, isAr); } }] : []),
+                        ...(canClearAll ? [{ id: 'clear', icon: 'trash' as const, label: dict.actions.clearAll, danger: true, onSelect: () => { void clearWorkspace(); } }] : []),
+                      ]}
+                    />
+                    <span className="tool-intro-aloud"><ReadToolAloudButton activeTool={activeTool} /></span>
                     <span className="tool-intro-actions">
                       {prefs.uiMode === 'simple' && (
                         <button type="button" className="btn btn--sm tool-intro-change" onClick={openToolPicker}>
@@ -2358,19 +2380,19 @@ export function App() {
                         <EmptyStateIllustration activeTool={activeTool} />
                         <p style={{ margin: 0, fontWeight: 600 }}>
                           {activeTool === 'images-to-pdf'
-                            ? (isAr ? 'اسحب الصور (JPG · PNG · WebP) هنا، أو اضغط للاختيار من جهازك' : 'Drag & drop image files (JPG, PNG, WebP) here, or click to select')
-                            : (isAr ? 'اسحب ملفات PDF هنا، أو اضغط للاختيار من جهازك' : 'Drag & drop PDF files here, or click to select')}
+                            ? IS_TOUCH_DEVICE
+                              ? (isAr ? 'اضغط لاختيار الصور' : 'Tap to choose photos')
+                              : (isAr ? 'اسحب الصور هنا، أو اضغط للاختيار من جهازك' : 'Drop photos here, or click to choose')
+                            : IS_TOUCH_DEVICE
+                              ? (isAr ? 'اضغط لاختيار ملف PDF' : 'Tap to choose a PDF')
+                              : (isAr ? 'اسحب ملفات PDF هنا، أو اضغط للاختيار من جهازك' : 'Drop PDF files here, or click to choose')}
                         </p>
-                        <span className="badge-pill" style={{ fontSize: '0.76rem' }}>
-                          {activeTool === 'images-to-pdf'
-                            ? isAr ? 'الصيغ المقبولة: JPG · PNG · WebP' : 'Accepted: JPG · PNG · WebP'
-                            : isAr ? 'الصيغ المقبولة: PDF (.pdf)' : 'Accepted: PDF (.pdf)'}
-                        </span>
+                        {activeTool === 'images-to-pdf' && <small className="field-hint" style={{ margin: 0 }}>JPG · PNG · WebP</small>}
                       </div>
                       <div className="dropzone-sample-row">
                         <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
                           <Icon name="file" size={15} />
-                          <span>{loadingSample ? (isAr ? 'جارٍ توليد الملف...' : 'Generating Sample...') : (isAr ? 'جرّب ملفاً تجريبياً مناسباً لهذه الأداة' : 'Try Tool-Matched Sample PDF')}</span>
+                          <span>{loadingSample ? (isAr ? 'جارٍ تجهيز الملف…' : 'Making the sample…') : (isAr ? 'جرّب بملف تجريبي' : 'Try it with a sample file')}</span>
                         </button>
                       </div>
                     </>
@@ -2427,30 +2449,7 @@ export function App() {
                 <span>🏫 {isAr ? 'وضع مختبر الجامعة نشط: لن تُحفظ أسماء الملفات أو التفضيلات على هذا الجهاز — تذكّر حذف ملفاتك من مجلد التنزيلات عند الانتهاء.' : 'University Lab Mode active: filenames, preferences, and drafts are not persisted — remember to delete downloaded files before leaving.'}</span>
               </div>
             )}
-            {spotlightStepIdx >= 0 && spotlightStepIdx < FIRST_VISIT_SPOTLIGHT_STEPS.length && prefs.universityLabMode !== true && (() => {
-              const step = FIRST_VISIT_SPOTLIGHT_STEPS[spotlightStepIdx];
-              if (step === undefined) return null;
-              return (
-                <div className="spotlight-bar" role="region" aria-label={isAr ? 'جولة سريعة' : 'Quick intro spotlight'}>
-                  <div>
-                    <strong>✨ {isAr ? step.titleAr : step.titleEn}</strong>
-                    <p className="field-hint" style={{ margin: '0.15rem 0 0' }}>{isAr ? step.bodyAr : step.bodyEn}</p>
-                  </div>
-                  <div className="actions-row" style={{ marginBlockStart: 0 }}>
-                    {spotlightStepIdx < FIRST_VISIT_SPOTLIGHT_STEPS.length - 1 ? (
-                      <button type="button" className="btn btn--sm btn--primary" onClick={() => { setSpotlightStepIdx((i) => i + 1); }}>
-                        {isAr ? 'التالي' : 'Next'} ({String(spotlightStepIdx + 1)}/3)
-                      </button>
-                    ) : (
-                      <button type="button" className="btn btn--sm btn--primary" onClick={() => { saveSpotlightDismissed(true); setSpotlightStepIdx(-1); }}>
-                        ✓ {isAr ? 'فهمت' : 'Got it'}
-                      </button>
-                    )}
-                    <button type="button" className="icon-btn" aria-label={isAr ? 'تخطي' : 'Dismiss'} onClick={() => { saveSpotlightDismissed(true); setSpotlightStepIdx(-1); }}>×</button>
-                  </div>
-                </div>
-              );
-            })()}
+            {result === null && tour}
             {clipboardNotice !== null && (
               <div className="alert-banner alert-banner--safe" role="status" style={{ marginBlockEnd: '0.5rem' }}>
                 <span>{clipboardNotice}</span>
@@ -2470,8 +2469,8 @@ export function App() {
               );
             })()}
             {activeRecipe !== null && (
-              <div className="alert-banner alert-banner--info" role="region" aria-label={isAr ? 'خطوات الوصفة النشطة' : 'Active errand recipe'} style={{ marginBlockEnd: '0.5rem', flexWrap: 'wrap', gap: '0.45rem' }}>
-                <strong>⚡ {isAr ? activeRecipe.titleAr : activeRecipe.titleEn}:</strong>
+              <div className="alert-banner alert-banner--info" role="region" aria-label={isAr ? 'خطوات المهمة' : 'Steps of this job'} style={{ marginBlockEnd: '0.5rem', flexWrap: 'wrap', gap: '0.45rem' }}>
+                <strong>{isAr ? activeRecipe.titleAr : activeRecipe.titleEn}:</strong>
                 <div className="actions-row" style={{ marginBlockStart: 0 }}>
                   {activeRecipe.steps.map((st) => (
                     <button
@@ -2483,7 +2482,7 @@ export function App() {
                       {isAr ? st.labelAr : st.labelEn}
                     </button>
                   ))}
-                  <button type="button" className="icon-btn" aria-label={isAr ? 'إغلاق الوصفة' : 'Close recipe'} onClick={() => { setActiveRecipe(null); }}>×</button>
+                  <button type="button" className="icon-btn" aria-label={isAr ? 'إنهاء المهمة' : 'Leave this job'} onClick={() => { setActiveRecipe(null); }}>×</button>
                 </div>
               </div>
             )}
@@ -2562,6 +2561,7 @@ export function App() {
                 selectable={showDocSelector}
                 selectedId={targetDoc?.id ?? null}
                 hideNames={presentationMode}
+                renderPage={renderThumbnail}
                 onSelect={setSelectedDocId}
                 onRead={(id) => {
                   const entry = docs.find((d) => d.id === id);
@@ -2846,7 +2846,7 @@ export function App() {
               return (
                 <div className="alert-banner alert-banner--warn" role="note" style={{ flexDirection: 'column', alignItems: 'stretch', marginBlockEnd: '0.5rem' }}>
                   <strong>⚠ {isAr ? 'تنبؤ بالقدرات التي ستتغير بعد التحويل لصورة:' : 'Capabilities that will change after rasterizing:'}</strong>
-                  <ul style={{ margin: '0.25rem 0 0', paddingInlineStart: '1.1rem', fontSize: '0.82rem' }}>
+                  <ul style={{ margin: '0.25rem 0 0', paddingInlineStart: '1.1rem', fontSize: 'var(--text-xs)' }}>
                     {(isAr ? loss.bulletsAr : loss.bulletsEn).map((b, bi) => <li key={`loss-${String(bi)}`}>{b}</li>)}
                   </ul>
                 </div>
@@ -3058,7 +3058,7 @@ export function App() {
                   <div className="alert-banner alert-banner--danger" role="alert" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                        <Icon name="alert" size={18} />
+                        <ErrorIllustration />
                         <span>{errorCode !== null && errorCode !== 'UNKNOWN_PROCESSING_ERROR' ? errorMsg : (isAr ? rescue.causeAr : rescue.causeEn)}</span>
                       </div>
                       <a
@@ -3112,7 +3112,7 @@ export function App() {
             </div>
           </section>
 
-          {result !== null && <div ref={resultRef} className="result-anchor" />}
+          {result !== null && <div ref={resultRef} className="result-anchor">{tour}</div>}
           {result !== null && (
             <ResultCard
               result={result}

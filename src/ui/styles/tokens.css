@@ -32,16 +32,17 @@
   --accent-on-primary: #10132b;
   --accent-focus: #c4b5fd;
 
-  /* R59: Consistent outcome colors paired with icons & text */
+  /* One meaning per colour: violet is what you can press, green is done, amber is "look at this", red is
+     danger or delete. Tips and notes stay neutral. */
   --status-safe: #72dfab;
   --status-safe-bg: #072920;
   --status-safe-border: #1e6b4d;
-  --status-info: #7dd3fc;
-  --status-info-bg: #0a243a;
-  --status-info-border: #1b5c8a;
-  --status-notice: #7dd3fc;
-  --status-notice-bg: #0a243a;
-  --status-notice-border: #1b5c8a;
+  --status-info: #d5dbf7;
+  --status-info-bg: #1b2146;
+  --status-info-border: #3b4474;
+  --status-notice: #d5dbf7;
+  --status-notice-bg: #1b2146;
+  --status-notice-border: #3b4474;
   --status-warn: #ffd17a;
   --status-warn-bg: #2e2208;
   --status-warn-border: #9a6c16;
@@ -49,13 +50,13 @@
   --status-danger-bg: #361219;
   --status-danger-border: #b83244;
 
-  --group-tint-combine: #69decf;
-  --group-tint-compress: #72dfab;
-  --group-tint-sign: #a78bfa;
-  --group-tint-convert: #ffd17a;
-  --group-tint-protect: #ff929b;
-  --group-tint-arabic: #69decf;
-  --group-tint-edu: #7dd3fc;
+  --group-tint-combine: var(--accent-primary);
+  --group-tint-compress: var(--accent-primary);
+  --group-tint-sign: var(--accent-primary);
+  --group-tint-convert: var(--accent-primary);
+  --group-tint-protect: var(--accent-primary);
+  --group-tint-arabic: var(--accent-primary);
+  --group-tint-edu: var(--accent-primary);
 
   --radius-sm: 0.5rem;
   --radius-md: 0.75rem;
@@ -85,12 +86,12 @@
   --status-safe: #065f46;
   --status-safe-bg: #ecfdf5;
   --status-safe-border: #059669;
-  --status-info: #0369a1;
-  --status-info-bg: #f0f9ff;
-  --status-info-border: #0284c7;
-  --status-notice: #0369a1;
-  --status-notice-bg: #f0f9ff;
-  --status-notice-border: #0284c7;
+  --status-info: #3d4468;
+  --status-info-bg: #f3f4fd;
+  --status-info-border: #c9cff0;
+  --status-notice: #3d4468;
+  --status-notice-bg: #f3f4fd;
+  --status-notice-border: #c9cff0;
   --status-warn: #92400e;
   --status-warn-bg: #fffbeb;
   --status-warn-border: #d97706;
@@ -98,13 +99,13 @@
   --status-danger-bg: #fef2f2;
   --status-danger-border: #dc2626;
 
-  --group-tint-combine: #00695f;
-  --group-tint-compress: #047857;
-  --group-tint-sign: #6d28d9;
-  --group-tint-convert: #b45309;
-  --group-tint-protect: #b91c1c;
-  --group-tint-arabic: #00695f;
-  --group-tint-edu: #1d4ed8;
+  --group-tint-combine: var(--accent-primary);
+  --group-tint-compress: var(--accent-primary);
+  --group-tint-sign: var(--accent-primary);
+  --group-tint-convert: var(--accent-primary);
+  --group-tint-protect: var(--accent-primary);
+  --group-tint-arabic: var(--accent-primary);
+  --group-tint-edu: var(--accent-primary);
 
   --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 22px rgba(15, 23, 42, 0.04);
   --card-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.07), 0 12px 28px rgba(0, 105, 95, 0.09);

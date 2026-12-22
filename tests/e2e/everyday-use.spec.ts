@@ -110,7 +110,40 @@ test('the result offers a few clear buttons, and Clear All is far from Run', asy
   expect(choices[0]?.trim()).toBe('Download');
   // Everything else is folded: only the page picture is another button.
   await expect(card.locator('button:visible')).toHaveCount(choices.length + 1);
-  await expect(page.locator('.tool-intro').getByRole('button', { name: 'Clear All' })).toBeVisible();
+  // On phones it is in the menu beside the tool's name.
+  const more = page.getByRole('button', { name: 'More for this tool' });
+  if (await more.isVisible()) {
+    await more.click();
+    await expect(page.getByRole('menuitem', { name: 'Clear All' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+  } else await expect(page.locator('.tool-intro').getByRole('button', { name: 'Clear All' })).toBeVisible();
+});
+
+test('the first-visit tour moves on by itself, and phones hear nothing about dragging', async ({ page }) => {
+  await page.addInitScript(() => { window.localStorage.setItem('pdftoolbox.locale', 'en'); });
+  await page.goto('/?tool=compress');
+  await page.waitForLoadState('networkidle');
+  const tour = page.getByRole('region', { name: 'Quick intro spotlight' });
+  await expect(tour).toContainText('Start with a file');
+  if (await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)) await expect(tour).not.toContainText(/drop|click/i);
+  await addReport(page);
+  await expect(tour).toContainText('Now press the big button');
+  await page.locator('.sticky-action-bar .btn--primary').click();
+  await expect(tour).toContainText('Your file is ready', { timeout: 60_000 });
+  await tour.getByRole('button', { name: 'Got it' }).click();
+  await expect(tour).toHaveCount(0);
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await expect(tour).toHaveCount(0);
+});
+
+test('tool modes slide in one row on phones, with the chosen one in view', async ({ page }) => {
+  await open(page, 'remove-blank-pages');
+  const row = page.getByRole('tablist');
+  await expect(row.getByRole('tab', { selected: true })).toBeInViewport();
+  const tops = await row.getByRole('tab').evaluateAll((tabs) => tabs.map((t) => Math.round(t.getBoundingClientRect().top)));
+  if (await page.evaluate(() => window.innerWidth <= 700)) expect(new Set(tops).size).toBe(1);
 });
 
 test('a damaged file is flagged when it is added, with the fix beside it', async ({ page }) => {

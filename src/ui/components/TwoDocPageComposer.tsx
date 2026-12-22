@@ -34,7 +34,7 @@ export function TwoDocPageComposer({
       <summary>⇄ {isAr ? 'مؤلّف الصفحات المزدوج (المستند A بجانب المستند B)' : 'Side-by-Side Two-Document Page Composer (Doc A ↔ Doc B)'}</summary>
       <div className="two-doc-composer-grid" style={{ marginBlockStart: '0.5rem' }}>
         <div className="composer-pane">
-          <strong style={{ fontSize: '0.82rem' }}>A: <bdi>{docA.fileName}</bdi> ({String(pagesA.length)}p)</strong>
+          <strong style={{ fontSize: 'var(--text-xs)' }}>A: <bdi>{docA.fileName}</bdi> ({String(pagesA.length)}p)</strong>
           <label className="field" style={{ marginBlock: '0.35rem' }}>
             <span>{isAr ? 'موضع الإدراج في التسلسل (1..N)' : 'Insert position in workspace (1..N)'}</span>
             <input
@@ -55,7 +55,7 @@ export function TwoDocPageComposer({
           </div>
         </div>
         <div className="composer-pane">
-          <strong style={{ fontSize: '0.82rem' }}>B: <bdi>{docB.fileName}</bdi> ({String(pagesB.length)}p)</strong>
+          <strong style={{ fontSize: 'var(--text-xs)' }}>B: <bdi>{docB.fileName}</bdi> ({String(pagesB.length)}p)</strong>
           <p className="field-hint" style={{ margin: '0.2rem 0 0.35rem' }}>
             {isAr ? 'اضغط أي صفحة من المستند B لإدراجها فوراً في الموضع المحدد:' : 'Click any Doc B page to insert it directly at your chosen slot:'}
           </p>

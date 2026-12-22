@@ -119,41 +119,45 @@ export function formatBilingualDateChip(
 
 const SPOTLIGHT_KEY = 'pdfstation.spotlight.v55.dismissed';
 
-export interface SpotlightStepSpec {
+export interface TourStep {
   readonly stepNumber: 1 | 2 | 3;
   readonly titleEn: string;
   readonly titleAr: string;
   readonly bodyEn: string;
   readonly bodyAr: string;
-  readonly targetSelector: string;
 }
 
-export const FIRST_VISIT_SPOTLIGHT_STEPS: readonly SpotlightStepSpec[] = [
-  {
+/**
+ * The first-visit tour follows what the person does: it asks for a file, then for Run, then points
+ * at the result. The words fit the device, so phones hear nothing about dragging or keys.
+ */
+export function tourStep(now: { readonly needsFile: boolean; readonly hasFile: boolean; readonly hasResult: boolean; readonly touch: boolean }): TourStep {
+  if (now.hasResult) {
+    return {
+      stepNumber: 3,
+      titleEn: 'Your file is ready',
+      titleAr: 'ملفك جاهز',
+      bodyEn: 'Download saves it. Your own file has not changed.',
+      bodyAr: 'اضغط «تنزيل الملف» لحفظه. ملفك الأصلي لم يتغير.',
+    };
+  }
+  if (now.hasFile || !now.needsFile) {
+    return {
+      stepNumber: 2,
+      titleEn: now.needsFile ? 'Now press the big button' : 'Fill this in, then press the big button',
+      titleAr: now.needsFile ? 'الآن اضغط الزر الكبير' : 'املأ البيانات ثم اضغط الزر الكبير',
+      bodyEn: 'The settings are already chosen for you. Change them only if you want to.',
+      bodyAr: 'اخترنا لك الإعدادات مسبقاً. غيّرها فقط إذا أردت.',
+    };
+  }
+  return {
     stepNumber: 1,
-    titleEn: '1. Drop or open any PDF',
-    titleAr: '١. اسحب أو افتح أي ملف PDF',
-    bodyEn: 'Drop files anywhere in the window or paste a screenshot with Ctrl+V.',
-    bodyAr: 'اسحب الملفات إلى أي مكان في النافذة أو الصق لقطة شاشة بـ Ctrl+V.',
-    targetSelector: '.dropzone',
-  },
-  {
-    stepNumber: 2,
-    titleEn: '2. Search in plain Arabic or English',
-    titleAr: '٢. ابحث بلغتك اليومية بالعربية أو الإنجليزية',
-    bodyEn: 'Press Ctrl+K and type what you need—every tool and nested sub-drawer is indexed.',
-    bodyAr: 'اضغط Ctrl+K واكتب ما تحتاجه — كل الأدوات والأدراج الفرعية مفهرسة.',
-    targetSelector: '[aria-label*="Search"], [aria-label*="بحث"]',
-  },
-  {
-    stepNumber: 3,
-    titleEn: '3. Verified 100% Offline Privacy',
-    titleAr: '٣. خصوصية 100% دون اتصال بالإنترنت',
-    bodyEn: 'Your files never leave this device. Check the Privacy badge anytime for live status.',
-    bodyAr: 'ملفاتك لا تغادر جهازك أبداً. تفقد شارة الخصوصية في أي وقت.',
-    targetSelector: '[data-testid="privacy-badge"]',
-  },
-];
+    titleEn: 'Start with a file',
+    titleAr: 'ابدأ بملف',
+    bodyEn: now.touch ? 'Tap the box above and choose a PDF from your phone. It stays on your phone.' : 'Drop a PDF anywhere on this page, or click the box above. It stays on your computer.',
+    bodyAr: now.touch ? 'اضغط المربع في الأعلى واختر ملف PDF من هاتفك. يبقى الملف على هاتفك.' : 'اسحب ملف PDF إلى أي مكان في الصفحة أو اضغط المربع في الأعلى. يبقى الملف على جهازك.',
+  };
+}
 
 export function loadSpotlightDismissed(): boolean {
   if (isUniversityLabModeActive()) return true;

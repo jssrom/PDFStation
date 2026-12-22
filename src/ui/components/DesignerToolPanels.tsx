@@ -835,7 +835,7 @@ export function DesignerToolPanels({
         </p>
         <div className="storage-explain-box" role="region" aria-label={isAr ? 'عينة فحص سلامة النص العربي عند تبديل الخط' : 'Arabic font substitution safety specimen'}>
           <strong>{isAr ? 'عينة سلامة النص العربي (لا + التشكيل + الأرقام + لاتيني):' : 'Arabic Substitution Safety Specimen (Lam-Alef, Tashkeel, Digits & Latin):'}</strong>
-          <p style={{ margin: '0.35rem 0 0.5rem', fontSize: '1.05rem', color: 'var(--text-primary)' }} dir="rtl">{ARABIC_SAFETY_SPECIMEN}</p>
+          <p style={{ margin: '0.35rem 0 0.5rem', fontSize: 'var(--text-base)', color: 'var(--text-primary)' }} dir="rtl">{ARABIC_SAFETY_SPECIMEN}</p>
           <label className="btn btn--sm">
             <span>🔎 {isAr ? 'اختبار ملف خط بديل (.ttf / .otf) ضد العينة العربية' : 'Test Candidate Font (.ttf / .otf) Against Arabic Specimen'}</span>
             <input
@@ -1165,8 +1165,8 @@ export function DesignerToolPanels({
                     <div key={`${sw.id}-${String(idx)}`} style={{ background: sw.baseHex, color: '#191b39', padding: '0.65rem', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
                       <strong>{isAr ? sw.nameAr : sw.nameEn}</strong>
                       <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.4rem' }}>
-                        <span style={{ background: blendHexOverPaperSwatch('#6835df', sw.baseHex), color: '#fff', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.78rem' }}>Brand Violet</span>
-                        <span style={{ background: blendHexOverPaperSwatch('#ff641c', sw.baseHex), color: '#fff', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.78rem' }}>Accent Orange</span>
+                        <span style={{ background: blendHexOverPaperSwatch('#6835df', sw.baseHex), color: '#fff', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: 'var(--text-xs)' }}>Brand Violet</span>
+                        <span style={{ background: blendHexOverPaperSwatch('#ff641c', sw.baseHex), color: '#fff', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: 'var(--text-xs)' }}>Accent Orange</span>
                       </div>
                     </div>
                   ))}
