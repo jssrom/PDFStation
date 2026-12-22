@@ -1,5 +1,39 @@
 # Changelog
 
+## [5.9.0] — 2026-12-23
+
+### New
+
+- Arabic text comes out of PDFs in the right order, with numbers and English in place
+- Check Redaction finds text left under boxes, removes it for good and checks again
+- The page jumps to the result, phones show two pages in a row, and the menu has three tabs
+- Shorter tool page and result card, everyday-word search, fixes on the file itself
+- Start from the file, and a clearer result screen
+- Tidier tool page and sidebar, a tools sheet on phones, Undo, and buttons that fix common problems
+- One-row header with a menu, a bottom bar on phones and simpler sidebar rows
+- PDF to Word, with Arabic paragraphs from right to left
+- Check Digital Signatures: who signed, when, and whether the file changed afterwards
+- High-accuracy OCR models, a link that carries your settings, and a page for each tool
+- Persian and Urdu letters are recognised in text repair, search and word count
+- Fewer, better tools in the sidebar, and a filter for designers
+
+### Fixes
+
+- Layers that are switched off stay off after splitting, joining or redacting a file
+- Phones no longer show the wide page grid for a moment before two pages in a row
+- The watermark preview keeps the page's exact proportions
+- The mode tabs and the page counter no longer cover each other while scrolling
+- Pages with their own rotation are shown upright, and added text has no gap after fi or fl
+- Removed pages no longer stay inside redacted, split and merged files, and Redact covers comments, forms and links
+- Clear messages for damaged files and no internet, and high-accuracy OCR works on every visit
+- Clear All and auto-clear empty every form, files load once, Undo keeps page edits, links cannot give consent
+- Share-safe copy removes hidden scripts, program links, comments and reviewers' names
+- PDF to Word starts Arabic at the right and reads columns one after the other
+- Signature check verifies the signature itself, so a rewritten hash no longer passes
+- Nine Arabic problems found by testing real files in the app
+
+---
+
 ## [5.8.3] — 2026-12-20 (Deep Security & Logic Audit Remediation — 15 Fixes)
 
 - **Security — CSV Formula / DDE Bypass (`securityUtils.ts`):** Blocked disguised formula/DDE payloads (`- cmd|' /C calc'!A0`, `- SUM(...)`, `+1(2-3)`) in `neutralizeCsvFormula` while preserving plain numbers, international phone numbers, and prose bullets.

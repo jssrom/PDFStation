@@ -1,4 +1,4 @@
-# PDF Station — محطة PDF (`PDFStation`) — v5.8.3 (131 Registered Tools · 48 Studio Drawers · Security & Logic Audited)
+# PDF Station — محطة PDF (`PDFStation`) — v5.9.0 (131 Registered Tools · 48 Studio Drawers · Security & Logic Audited)
 
 **All-in-one 100% offline, zero-upload Arabic & English PDF workspace (131 registered tools) powered by WebAssembly and Web Workers.**  
 Everything runs locally inside your browser, desktop app, or mobile device — no accounts, no file uploads, and no tracking.

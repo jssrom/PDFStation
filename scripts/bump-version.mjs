@@ -18,6 +18,7 @@ const versionCode = Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(m
 
 const jsonUpdates = [
   ['package.json', (o) => { o.version = target; }],
+  ['package-lock.json', (o) => { o.version = target; o.packages[''].version = target; }],
   ['src-tauri/tauri.conf.json', (o) => { o.version = target; }],
   ['src-tauri/ios-shortcuts-intents.json', (o) => { o.version = target; }],
   ['store/app-store-metadata.json', (o) => { o.version = target; }],
@@ -33,6 +34,8 @@ for (const [rel, mutator] of jsonUpdates) {
 
 const regexUpdates = [
   ['src/core/utils/preferencesStore.ts', /export const CURRENT_WHATS_NEW_VERSION = '[^']+';/, `export const CURRENT_WHATS_NEW_VERSION = '${target}';`],
+  ['README.md', /(^# .*?— v)\d+\.\d+\.\d+/, `$1${target}`],
+  ['tests/unit/releases/v58Phase6StoreReadiness.test.ts', /(pkg|storeMeta)\.version\)\.toBe\('[^']+'\)/g, `$1.version).toBe('${target}')`],
   ['src-tauri/Cargo.toml', /version = "[^"]+"/, `version = "${target}"`],
   ['tests/unit/releases/v55Batch5ReleaseHardening.test.ts', /pkg\.version\)\.toBe\('[^']+'\)/, `pkg.version).toBe('${target}')`],
   ['tests/unit/releases/v4Stage8ReleaseAndMobile.test.ts', /toBe\('\d+\.\d+\.\d+'\)/g, `toBe('${target}')`],

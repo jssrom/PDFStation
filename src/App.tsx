@@ -2048,7 +2048,9 @@ export function App() {
                 {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
                   <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
                     <span style={{ fontSize: '0.82rem' }}>
-                      {isAr ? `الجديد في ${APP_VERSION}: نواة النص العربي الموحّدة، الخط العربي المدمج تلقائياً، كشف فروقات التواريخ في المقارنة البصرية، دعم ملفات LibreOffice، وتحصين حزمة OCR (${String(TOOL_REGISTRY.length)} أداة مسجلة).` : `New in ${APP_VERSION}: Unified Arabic text core, bundled Arabic+Latin default font, cluster Visual Diff, LibreOffice inspector fix, self-hosted OCR integrity & ${String(TOOL_REGISTRY.length)} registered tools.`}
+                      {isAr
+                        ? `الجديد في ${APP_VERSION}: فحص الطمس قبل الإرسال، وتحويل PDF إلى Word، وفحص التوقيع الرقمي، ونص عربي بترتيبه الصحيح، وصفحات أبسط على الهاتف.`
+                        : `New in ${APP_VERSION}: Check Redaction before you send, PDF to Word, digital signature check, Arabic text in the right order, and simpler pages on phones.`}
                     </span>
                     <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
                       {isAr ? 'تم' : 'OK'}
