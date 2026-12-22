@@ -155,10 +155,6 @@ body{min-block-size:100vh;background:var(--bg-app)}
 @media(prefers-reduced-motion:reduce){.intent-home .intent-card{transition:none}}
 
 /* Header menu: language, theme, mode, font and shortcuts as large buttons. */
-.menu-quick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px;margin-block-end:12px}
-.menu-quick{display:flex;flex-direction:column;align-items:center;gap:5px;padding:12px 8px;border-radius:var(--radius-md);border:1px solid var(--border-subtle);background:var(--surface-elevated);color:var(--text-primary);font-weight:700;cursor:pointer}
-.menu-quick small{font-size:var(--text-xs);color:var(--text-secondary);font-weight:500;text-align:center}
-.menu-quick:hover{border-color:var(--accent-primary)}
 .menu-privacy-line{margin-block-end:12px}
 
 /* Sidebar rows: the name only (up to two lines); a badge only when the result is not a PDF. */
@@ -271,3 +267,13 @@ body{min-block-size:100vh;background:var(--bg-app)}
 @media(max-width:700px){.unified-tool-frame .actions-row>.micro-guide-bar{flex:1 0 100%!important}}
 /* Only the page counter follows the scroll. The mode tabs did too, and the two covered each other. */
 .unified-tool-frame .unified-frame-header{position:static}
+
+.menu-tabs{display:flex;gap:4px;margin-block-end:12px;border-block-end:1px solid var(--border-subtle);padding-block-end:8px}
+.menu-tabs .unified-mode-tab{flex:1;min-block-size:40px}
+.menu-tab-dot{display:inline-block;inline-size:8px;block-size:8px;border-radius:50%;background:var(--orange,#ff9960);margin-inline-start:6px;vertical-align:middle}
+.result-anchor{scroll-margin-block-start:12px;block-size:0}
+.thumb-tile .thumb-actions[hidden]{display:none}
+.virtual-grid-viewport[data-compact=true] .thumb-tile{padding:6px}
+.virtual-grid-viewport[data-compact=true] .thumb-footer{margin-block-start:4px}
+.virtual-grid-viewport[data-compact=true] .thumb-actions{position:absolute;inset-inline:6px;inset-block-end:36px;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--surface-card) 94%,transparent);inline-size:auto}
+.virtual-grid-viewport[data-compact=true] .thumb-size-badge{display:none}

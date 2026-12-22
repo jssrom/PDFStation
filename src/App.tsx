@@ -182,6 +182,8 @@ import { StyleGuideView } from '@ui/components/StyleGuideView';
 import { WelcomeRoleCard } from '@ui/components/WelcomeRoleCard';
 import { IntentHome } from '@ui/components/IntentHome';
 import { FileStartPanel } from '@ui/components/FileStartPanel';
+import { MenuTabs, type MenuTab } from '@ui/components/MenuTabs';
+import { MoreSettings } from '@ui/components/MoreSettings';
 import { LightboxModal } from '@ui/components/LightboxModal';
 import { PanicClearButton } from '@ui/components/PanicClearButton';
 import { PrivacyBadge } from '@ui/components/PrivacyBadge';
@@ -289,6 +291,16 @@ export function App() {
   const [zoomIndex, setZoomIndex] = useState<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const resultRef = useRef<HTMLDivElement | null>(null);
+  // Set only by Run: opening an earlier result again (Undo) must not move the page.
+  const [jumpToResult, setJumpToResult] = useState(false);
+  useEffect(() => {
+    if (!jumpToResult) return;
+    setJumpToResult(false);
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    resultRef.current?.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  }, [jumpToResult]);
+  const [menuTab, setMenuTab] = useState<MenuTab>('look');
   const [hasUndownloadedOutput, setHasUndownloadedOutput] = useState(false);
   const [styleGuideOpen, setStyleGuideOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -1377,6 +1389,7 @@ export function App() {
           );
         }
         setResult(opResult);
+        setJumpToResult(true);
         setLastComparedDocId(SAME_PAGE_COMPARE_TOOLS.has(activeTool) ? compareCandidateId : null);
         if (opResult.artifacts.length > 0) {
           setHasUndownloadedOutput(true);
@@ -1749,78 +1762,57 @@ export function App() {
             </button>
             {headerMenuOpen && (
               <div className="privacy-popover" role="region" aria-label={isAr ? 'خيارات الجلسة' : 'Session Controls'}>
-                {/* Language, theme, mode, font and shortcuts live here so the header stays small. */}
-                <div className="menu-quick-grid" role="group" aria-label={isAr ? 'إعدادات سريعة' : 'Quick settings'}>
-                  {/* The accessible name starts with the visible word, so voice control ("click English") works. */}
-                  <button type="button" className="menu-quick" onClick={toggleLocale} aria-label={`${dict.app.switchLanguage} — ${isAr ? 'تبديل اللغة' : 'switch language'}`}>
-                    <span lang={isAr ? 'en' : 'ar'}>{dict.app.switchLanguage}</span>
-                    <small>{isAr ? 'اللغة' : 'Language'}</small>
-                  </button>
-                  <button type="button" className="menu-quick" onClick={cycleThemePref} aria-label={dict.app.toggleTheme}>
-                    <Icon name={effectiveTheme === 'dark' ? 'sun' : 'moon'} size={18} />
-                    <small>{isAr ? (effectiveTheme === 'dark' ? 'فاتح' : 'داكن') : effectiveTheme === 'dark' ? 'Light' : 'Dark'}</small>
-                  </button>
-                  <button type="button" className="menu-quick" onClick={() => { setPrefs((p) => ({ ...p, uiMode: p.uiMode === 'simple' ? 'advanced' : 'simple' })); setHeaderMenuOpen(false); }}>
-                    <Icon name={prefs.uiMode === 'simple' ? 'sliders' : 'sparkles'} size={18} />
-                    <small>{prefs.uiMode === 'simple' ? (isAr ? 'كل الأدوات' : 'All tools') : (isAr ? 'المبسّط' : 'Simple')}</small>
-                  </button>
-                  <button
-                    type="button"
-                    className="menu-quick"
-                    title={isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط. اضغط لتغييره.' : 'Your PDF fonts stay untouched — click to change the Arabic font used for added text.'}
-                    onClick={() => { globalFontInputRef.current?.click(); }}
-                  >
-                    <Icon name="pen" size={18} />
-                    <small>{options.arabicFontName !== null ? options.arabicFontName.slice(0, 12) : isAr ? 'الخط: مدمج' : 'Font: built-in'}</small>
-                  </button>
-                  <button type="button" className="menu-quick" onClick={() => { setShortcutsOpen(true); setHeaderMenuOpen(false); }}>
-                    <Icon name="help" size={18} />
-                    <small>{isAr ? 'الاختصارات' : 'Shortcuts'}</small>
-                  </button>
-                </div>
-                <div className="menu-privacy-line"><PrivacyBadge guardState={guardState} capabilities={capabilities} /></div>
-                <h3 className="popover-title">{isAr ? 'إعدادات الخصوصية والجلسة' : 'Privacy & Session'}</h3>
-                {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
-                  <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
-                    <span style={{ fontSize: '0.82rem' }}>
-                      {isAr ? `الجديد في ${APP_VERSION}: نواة النص العربي الموحّدة، الخط العربي المدمج تلقائياً، كشف فروقات التواريخ في المقارنة البصرية، دعم ملفات LibreOffice، وتحصين حزمة OCR (${String(TOOL_REGISTRY.length)} أداة مسجلة).` : `New in ${APP_VERSION}: Unified Arabic text core, bundled Arabic+Latin default font, cluster Visual Diff, LibreOffice inspector fix, self-hosted OCR integrity & ${String(TOOL_REGISTRY.length)} registered tools.`}
-                    </span>
-                    <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
-                      {isAr ? 'تم' : 'OK'}
-                    </button>
-                  </div>
-                )}
-                <label className="checkbox-label" style={{ marginBlockEnd: '0.85rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={prefs.enableSessionBackup}
+                <MenuTabs tab={menuTab} onChange={setMenuTab} hasNews={prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION} />
+                <div role="tabpanel" id="menu-panel" aria-labelledby={`menu-tab-${menuTab}`}>
+                {menuTab === 'look' && (
+                  <>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'اللغة' : 'Language'}</span>
+                  <select className="select-input" value={locale} onChange={toggleLocale}>
+                    <option value="ar">العربية</option>
+                    <option value="en">English</option>
+                  </select>
+                </label>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'المظهر (داكن / فاتح / النظام)' : 'Theme mode'}</span>
+                  <select className="select-input" value={themePref} onChange={(e) => { setThemePref(e.target.value as ThemePreference); }}>
+                    <option value="dark">{isAr ? 'داكن' : 'Dark'}</option>
+                    <option value="light">{isAr ? 'فاتح' : 'Light'}</option>
+                    <option value="system">{isAr ? 'تلقائي حسب النظام' : 'System default'}</option>
+                  </select>
+                </label>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'لون التمييز (Accent)' : 'Accent colour'}</span>
+                  <select className="select-input" value={accentId} onChange={(e) => { setAccentId(e.target.value as AccentPresetId); }}>
+                    {ACCENT_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{isAr ? p.labelAr : p.labelEn}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'الأدوات الظاهرة' : 'Tools shown'}</span>
+                  <select className="select-input" value={prefs.uiMode} onChange={(e) => { const uiMode = e.target.value === 'advanced' ? 'advanced' : 'simple'; setPrefs((p) => ({ ...p, uiMode })); }}>
+                    <option value="simple">{isAr ? 'المبسّط: الأكثر استخداماً' : 'Simple: the most used'}</option>
+                    <option value="advanced">{isAr ? 'كل الأدوات في قائمة جانبية' : 'All tools in a side list'}</option>
+                  </select>
+                </label>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'شكل الأرقام' : 'Digits'}</span>
+                  <select
+                    className="select-input"
+                    value={prefs.defaultDigits}
                     onChange={(e) => {
-                      const enabled = e.target.checked;
-                      setPrefs((p) => ({ ...p, enableSessionBackup: enabled }));
-                      if (!enabled) {
-                        void deleteRecoverableSessionFiles(loadRecoverableSession());
-                      }
+                      const nextDigits = e.target.value as PreferredDigitStyle;
+                      setPrefs((p) => ({ ...p, defaultDigits: nextDigits }));
+                      updateCampus('mixedMainDigits', nextDigits);
+                      updateStage5('thesisMainDigits', nextDigits);
+                      updateOption('pageNumberFormat', nextDigits);
                     }}
-                  />
-                  <span>{isAr ? 'الاحتفاظ بملفاتي على هذا الجهاز مؤقتاً (تُحذف تلقائياً بعد 24 ساعة)' : 'Keep my files on this device temporarily (deleted automatically after 24 hours)'}</span>
+                  >
+                    <option value="western">123 (Western)</option>
+                    <option value="arabic-indic">١٢٣ (العربية المشرقية)</option>
+                  </select>
                 </label>
-                <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={personalProfile.enabled}
-                    onChange={(e) => { setPersonalProfile((p) => ({ ...p, enabled: e.target.checked })); }}
-                  />
-                  <span>{isAr ? 'حفظ بياناتي الشخصية محلياً للملء التلقائي' : 'Save my personal details locally for auto-fill'}</span>
-                </label>
-                {personalProfile.enabled && (
-                  <div className="form-grid" style={{ marginBlockEnd: '0.75rem' }}>
-                    <input type="text" className="text-input" placeholder={isAr ? 'الاسم الكامل' : 'Full Name'} value={personalProfile.fullName} onChange={(e) => { setPersonalProfile((p) => ({ ...p, fullName: e.target.value })); }} />
-                    <input type="text" className="text-input" placeholder={isAr ? 'الرقم الجامعي / الهوية' : 'Student / ID Number'} value={personalProfile.idNumber} onChange={(e) => { setPersonalProfile((p) => ({ ...p, idNumber: e.target.value })); }} />
-                    <input type="text" className="text-input" placeholder={isAr ? 'الجامعة / المؤسسة' : 'University / Org'} value={personalProfile.university} onChange={(e) => { setPersonalProfile((p) => ({ ...p, university: e.target.value })); }} />
-                    <input type="text" className="text-input" placeholder={isAr ? 'القسم / الكلية' : 'Department / College'} value={personalProfile.department} onChange={(e) => { setPersonalProfile((p) => ({ ...p, department: e.target.value })); }} />
-                    <input type="text" className="text-input" placeholder={isAr ? 'المشرف / المدرّس' : 'Instructor / Supervisor'} value={personalProfile.instructor} onChange={(e) => { setPersonalProfile((p) => ({ ...p, instructor: e.target.value })); }} />
-                  </div>
-                )}
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem' }}>
                   <input
                     type="checkbox"
@@ -1867,6 +1859,43 @@ export function App() {
                     ◐ {isAr ? 'تباين عالٍ' : 'High Contrast'}
                   </button>
                 </div>
+                <MoreSettings>
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={stopProgressMotion}
+                    onChange={(e) => { setStopProgressMotion(e.target.checked); }}
+                  />
+                  <span>{isAr ? 'إيقاف حركات شريط التقدم (مع إبقاء النسبة وزر الإلغاء)' : 'Disable animated progress decoration (keep % & cancel)'}</span>
+                </label>
+                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
+                  <span>{isAr ? 'اتجاه المستند (منفصل عن لغة الواجهة)' : 'Document direction (independent of UI language)'}</span>
+                  <select
+                    className="select-input"
+                    value={prefs.documentDirection}
+                    onChange={(e) => {
+                      const nextDir = e.target.value as DocumentDirectionPref;
+                      setPrefs((p) => ({ ...p, documentDirection: nextDir }));
+                      if (nextDir === 'rtl' || nextDir === 'ltr') {
+                        setCampus((prev) => ({ ...prev, coverDirection: nextDir }));
+                        setStage5((prev) => ({ ...prev, thesisDirection: nextDir }));
+                        setStage6((prev) => ({ ...prev, signInDirection: nextDir, roomDirection: nextDir }));
+                      }
+                    }}
+                  >
+                    <option value="auto">{isAr ? 'تلقائي من الملف' : 'Auto from file'}</option>
+                    <option value="rtl">{isAr ? 'عربي (من اليمين لليسار)' : 'Arabic (RTL)'}</option>
+                    <option value="ltr">{isAr ? 'إنجليزي (من اليسار لليمين)' : 'English (LTR)'}</option>
+                  </select>
+                </label>
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={plainLanguageMode}
+                    onChange={(e) => { setPlainLanguageMode(e.target.checked); }}
+                  />
+                  <span>{isAr ? 'لغة مبسّطة بدون مصطلحات تقنية في الوضع السهل' : 'Plain language mode (swap PDF jargon for clear terms)'}</span>
+                </label>
                 <div style={{ marginBlockEnd: '0.65rem' }}>
                   <span className="field-hint" style={{ display: 'block', margin: '0 0 0.3rem', fontWeight: 700 }}>
                     {isAr ? 'ملف الإعدادات السريع (Workspace Profile):' : 'Quick Workspace Profile:'}
@@ -1885,42 +1914,60 @@ export function App() {
                     ))}
                   </div>
                 </div>
-                {prefs.universityLabMode !== true && (
+                <button type="button" className="btn btn--sm" style={{ marginBlockEnd: '0.65rem' }} onClick={() => { globalFontInputRef.current?.click(); }}>
+                  {options.arabicFontName !== null ? options.arabicFontName : isAr ? 'تغيير الخط العربي للنص المضاف' : 'Change the Arabic font for added text'}
+                </button>
+                <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.75rem' }}>
                   <button
                     type="button"
                     className="btn btn--sm"
-                    style={{ marginBlockEnd: '0.55rem' }}
                     onClick={() => {
-                      saveSpotlightDismissed(false);
-                      setSpotlightStepIdx(0);
-                      setHeaderMenuOpen(false);
+                      clearPersistedToolSettings();
+                      setOptions(INITIAL_OPTIONS);
+                      setCampus(INITIAL_CAMPUS);
+                      setEveryday(INITIAL_EVERYDAY);
                     }}
                   >
-                    ✨ {isAr ? 'إعادة عرض جولة التعريف (3 خطوات)' : 'Replay 3-Step Intro Spotlight'}
+                    {isAr ? 'إعادة إعدادات الأدوات للافتراضي' : 'Reset Tool Settings'}
                   </button>
+                </div>
+                </MoreSettings>
+                  </>
                 )}
-                <label className="field" style={{ marginBlockEnd: '0.55rem' }}>
-                  <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>{isAr ? 'شكل الأرقام في الواجهة' : 'Interface Digit Style'}</span>
-                  <select
-                    className="select-input"
-                    value={prefs.defaultDigits}
+                {menuTab === 'privacy' && (
+                  <>
+                <div className="menu-privacy-line"><PrivacyBadge guardState={guardState} capabilities={capabilities} /></div>
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.85rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.enableSessionBackup}
                     onChange={(e) => {
-                      const val = e.target.value === 'arabic-indic' ? 'arabic-indic' : 'western';
-                      setPrefs((p) => ({ ...p, defaultDigits: val }));
+                      const enabled = e.target.checked;
+                      setPrefs((p) => ({ ...p, enableSessionBackup: enabled }));
+                      if (!enabled) {
+                        void deleteRecoverableSessionFiles(loadRecoverableSession());
+                      }
                     }}
-                  >
-                    <option value="western">{isAr ? 'أرقام غربية (1, 2, 3)' : 'Western (1, 2, 3)'}</option>
-                    <option value="arabic-indic">{isAr ? 'أرقام عربية هندية (١، ٢، ٣)' : 'Arabic-Indic (١, ٢, ٣)'}</option>
-                  </select>
+                  />
+                  <span>{isAr ? 'الاحتفاظ بملفاتي على هذا الجهاز مؤقتاً (تُحذف تلقائياً بعد 24 ساعة)' : 'Keep my files on this device temporarily (deleted automatically after 24 hours)'}</span>
                 </label>
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
                   <input
                     type="checkbox"
-                    checked={plainLanguageMode}
-                    onChange={(e) => { setPlainLanguageMode(e.target.checked); }}
+                    checked={personalProfile.enabled}
+                    onChange={(e) => { setPersonalProfile((p) => ({ ...p, enabled: e.target.checked })); }}
                   />
-                  <span>{isAr ? 'لغة مبسّطة بدون مصطلحات تقنية في الوضع السهل' : 'Plain language mode (swap PDF jargon for clear terms)'}</span>
+                  <span>{isAr ? 'حفظ بياناتي الشخصية محلياً للملء التلقائي' : 'Save my personal details locally for auto-fill'}</span>
                 </label>
+                {personalProfile.enabled && (
+                  <div className="form-grid" style={{ marginBlockEnd: '0.75rem' }}>
+                    <input type="text" className="text-input" placeholder={isAr ? 'الاسم الكامل' : 'Full Name'} value={personalProfile.fullName} onChange={(e) => { setPersonalProfile((p) => ({ ...p, fullName: e.target.value })); }} />
+                    <input type="text" className="text-input" placeholder={isAr ? 'الرقم الجامعي / الهوية' : 'Student / ID Number'} value={personalProfile.idNumber} onChange={(e) => { setPersonalProfile((p) => ({ ...p, idNumber: e.target.value })); }} />
+                    <input type="text" className="text-input" placeholder={isAr ? 'الجامعة / المؤسسة' : 'University / Org'} value={personalProfile.university} onChange={(e) => { setPersonalProfile((p) => ({ ...p, university: e.target.value })); }} />
+                    <input type="text" className="text-input" placeholder={isAr ? 'القسم / الكلية' : 'Department / College'} value={personalProfile.department} onChange={(e) => { setPersonalProfile((p) => ({ ...p, department: e.target.value })); }} />
+                    <input type="text" className="text-input" placeholder={isAr ? 'المشرف / المدرّس' : 'Instructor / Supervisor'} value={personalProfile.instructor} onChange={(e) => { setPersonalProfile((p) => ({ ...p, instructor: e.target.value })); }} />
+                  </div>
+                )}
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
                   <input
                     type="checkbox"
@@ -1928,14 +1975,6 @@ export function App() {
                     onChange={(e) => { setPresentationMode(e.target.checked); }}
                   />
                   <span>{isAr ? 'وضع العرض التقديمي (إخفاء أسماء الملفات والمعاينات بأرقام مؤقتة)' : 'Presentation mode (mask filenames & thumbnails as numbered placeholders)'}</span>
-                </label>
-                <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={stopProgressMotion}
-                    onChange={(e) => { setStopProgressMotion(e.target.checked); }}
-                  />
-                  <span>{isAr ? 'إيقاف حركات شريط التقدم (مع إبقاء النسبة وزر الإلغاء)' : 'Disable animated progress decoration (keep % & cancel)'}</span>
                 </label>
                 <StorageCacheManager />
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem', marginBlockStart: '0.5rem' }}>
@@ -1958,73 +1997,6 @@ export function App() {
                   <span>{isAr ? 'وضع مختبر الجامعة / جهاز مشترك (منع الحفظ والتذكير بحذف التنزيلات)' : 'University Lab / Shared PC mode (disable saving + cleanup reminder)'}</span>
                 </label>
                 <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
-                  <span>{isAr ? 'اتجاه المستند (منفصل عن لغة الواجهة)' : 'Document direction (independent of UI language)'}</span>
-                  <select
-                    className="select-input"
-                    value={prefs.documentDirection}
-                    onChange={(e) => {
-                      const nextDir = e.target.value as DocumentDirectionPref;
-                      setPrefs((p) => ({ ...p, documentDirection: nextDir }));
-                      if (nextDir === 'rtl' || nextDir === 'ltr') {
-                        setCampus((prev) => ({ ...prev, coverDirection: nextDir }));
-                        setStage5((prev) => ({ ...prev, thesisDirection: nextDir }));
-                        setStage6((prev) => ({ ...prev, signInDirection: nextDir, roomDirection: nextDir }));
-                      }
-                    }}
-                  >
-                    <option value="auto">{isAr ? 'تلقائي من الملف' : 'Auto from file'}</option>
-                    <option value="rtl">{isAr ? 'عربي (من اليمين لليسار)' : 'Arabic (RTL)'}</option>
-                    <option value="ltr">{isAr ? 'إنجليزي (من اليسار لليمين)' : 'English (LTR)'}</option>
-                  </select>
-                </label>
-                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
-                  <span>{isAr ? 'المظهر (داكن / فاتح / النظام)' : 'Theme mode'}</span>
-                  <select className="select-input" value={themePref} onChange={(e) => { setThemePref(e.target.value as ThemePreference); }}>
-                    <option value="dark">{isAr ? 'داكن' : 'Dark'}</option>
-                    <option value="light">{isAr ? 'فاتح' : 'Light'}</option>
-                    <option value="system">{isAr ? 'تلقائي حسب النظام' : 'System default'}</option>
-                  </select>
-                </label>
-                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
-                  <span>{isAr ? 'لون التمييز (Accent)' : 'Accent colour'}</span>
-                  <select className="select-input" value={accentId} onChange={(e) => { setAccentId(e.target.value as AccentPresetId); }}>
-                    {ACCENT_PRESETS.map((p) => (
-                      <option key={p.id} value={p.id}>{isAr ? p.labelAr : p.labelEn}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
-                  <span>{isAr ? 'الأرقام الافتراضية للترقيم والتواريخ' : 'Default Numbering Digits'}</span>
-                  <select
-                    className="select-input"
-                    value={prefs.defaultDigits}
-                    onChange={(e) => {
-                      const nextDigits = e.target.value as PreferredDigitStyle;
-                      setPrefs((p) => ({ ...p, defaultDigits: nextDigits }));
-                      updateCampus('mixedMainDigits', nextDigits);
-                      updateStage5('thesisMainDigits', nextDigits);
-                      updateOption('pageNumberFormat', nextDigits);
-                    }}
-                  >
-                    <option value="western">123 (Western)</option>
-                    <option value="arabic-indic">١٢٣ (العربية المشرقية)</option>
-                  </select>
-                </label>
-                <div className="actions-row" style={{ marginBlockStart: 0, marginBlockEnd: '0.75rem' }}>
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => {
-                      clearPersistedToolSettings();
-                      setOptions(INITIAL_OPTIONS);
-                      setCampus(INITIAL_CAMPUS);
-                      setEveryday(INITIAL_EVERYDAY);
-                    }}
-                  >
-                    {isAr ? 'إعادة إعدادات الأدوات للافتراضي' : 'Reset Tool Settings'}
-                  </button>
-                </div>
-                <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
                   <span>{isAr ? 'مؤقت المسح التلقائي للنسخة المحلية (للكمبيوتر المشترك)' : 'Shared-PC auto-clear timer (local working copy)'}</span>
                   <select className="select-input" value={autoClearMinutes} onChange={(e) => { setAutoClearMinutes(Number(e.target.value) as 0 | 10 | 30); }}>
                     <option value={0}>{isAr ? 'متوقف' : 'Off'}</option>
@@ -2046,6 +2018,41 @@ export function App() {
                   </ul>
                 </div>
                 <PanicClearButton onBeforeReload={() => clearWorkspace()} />
+                  </>
+                )}
+                {menuTab === 'about' && (
+                  <>
+                {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && (
+                  <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
+                    <span style={{ fontSize: '0.82rem' }}>
+                      {isAr ? `الجديد في ${APP_VERSION}: نواة النص العربي الموحّدة، الخط العربي المدمج تلقائياً، كشف فروقات التواريخ في المقارنة البصرية، دعم ملفات LibreOffice، وتحصين حزمة OCR (${String(TOOL_REGISTRY.length)} أداة مسجلة).` : `New in ${APP_VERSION}: Unified Arabic text core, bundled Arabic+Latin default font, cluster Visual Diff, LibreOffice inspector fix, self-hosted OCR integrity & ${String(TOOL_REGISTRY.length)} registered tools.`}
+                    </span>
+                    <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
+                      {isAr ? 'تم' : 'OK'}
+                    </button>
+                  </div>
+                )}
+                <p className="field-hint">PDF Station {APP_VERSION}</p>
+                <button type="button" className="btn btn--sm" style={{ marginBlockEnd: '0.55rem' }} onClick={() => { setShortcutsOpen(true); setHeaderMenuOpen(false); }}>
+                  <Icon name="help" size={15} /> {isAr ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}
+                </button>
+                {prefs.universityLabMode !== true && (
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    style={{ marginBlockEnd: '0.55rem' }}
+                    onClick={() => {
+                      saveSpotlightDismissed(false);
+                      setSpotlightStepIdx(0);
+                      setHeaderMenuOpen(false);
+                    }}
+                  >
+                    ✨ {isAr ? 'إعادة عرض جولة التعريف (3 خطوات)' : 'Replay 3-Step Intro Spotlight'}
+                  </button>
+                )}
+                  </>
+                )}
+                </div>
               </div>
             )}
           </div>
@@ -3079,6 +3086,7 @@ export function App() {
             </div>
           </section>
 
+          {result !== null && <div ref={resultRef} className="result-anchor" />}
           {result !== null && (
             <ResultCard
               result={result}

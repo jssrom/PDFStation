@@ -64,6 +64,7 @@ interface ThumbnailTileProps {
   readonly onDelete?: () => void;
   readonly onKeyboardSelect?: (shiftKey: boolean) => void;
   readonly onContextMenuTile?: (e: MouseEvent<HTMLElement>) => void;
+  readonly showActions?: boolean;
 }
 
 function ThumbnailTile({
@@ -95,6 +96,7 @@ function ThumbnailTile({
   onDelete,
   onKeyboardSelect,
   onContextMenuTile,
+  showActions = true,
 }: ThumbnailTileProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -223,7 +225,7 @@ function ThumbnailTile({
       </div>
       <footer className="thumb-footer">
         <span className="thumb-page-badge">{displayIndex + 1}</span>
-        <div className="thumb-actions">
+        <div className="thumb-actions" hidden={!showActions}>
           {onMoveByOffset !== undefined && displayIndex > 0 && (
             <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onMoveByOffset(-1); }} aria-label={isAr ? `نقل صفحة ${String(displayIndex + 1)} للخلف` : `Move page ${String(displayIndex + 1)} earlier`}>{isAr ? '→' : '←'}</button>
           )}
@@ -276,6 +278,7 @@ export function VirtualizedThumbnailGrid({
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const [tappedIndex, setTappedIndex] = useState<number | null>(null);
   const [contextMenu, setContextMenu] = useState<{ readonly index: number; readonly x: number; readonly y: number } | null>(null);
   const [moveTargetInput, setMoveTargetInput] = useState('1');
   const [moveAnnouncement, setMoveAnnouncement] = useState('');
@@ -324,8 +327,13 @@ export function VirtualizedThumbnailGrid({
     [filteredIndexList, pages.length, selectedIndices],
   );
 
-  const columns = Math.max(1, Math.floor((viewportWidth + gap) / (itemWidth + gap)));
-  const rowHeight = itemHeight + gap;
+  // Phones: two pages in a row, filling the width; the buttons show on the page you tapped.
+  const isPhone = IS_TOUCH && viewportWidth < 480;
+  const columns = isPhone ? 2 : Math.max(1, Math.floor((viewportWidth + gap) / (itemWidth + gap)));
+  // 8 px: the grid's own padding. 44 px: the page number under the picture.
+  const cardWidth = isPhone ? Math.floor((viewportWidth - gap - 8) / 2) : itemWidth;
+  const cardHeight = isPhone ? Math.round(cardWidth * 1.42) + 44 : itemHeight;
+  const rowHeight = cardHeight + gap;
   const totalRows = Math.ceil(filteredIndexList.length / columns);
   const totalHeight = Math.max(0, totalRows * rowHeight - gap);
 
@@ -386,7 +394,7 @@ export function VirtualizedThumbnailGrid({
           </div>
         </div>
       )}
-      <div ref={containerRef} role="grid" aria-rowcount={totalRows} aria-colcount={columns} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} className="virtual-grid-viewport">
+      <div ref={containerRef} data-compact={isPhone} role="grid" aria-rowcount={totalRows} aria-colcount={columns} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} className="virtual-grid-viewport">
       <div role="rowgroup" style={{ position: 'relative', height: `${String(totalHeight)}px`, width: '100%' }}>
         {visibleSlots.map(({ pos, pageIndex: index }) => {
           const page = pages[index];
@@ -397,7 +405,7 @@ export function VirtualizedThumbnailGrid({
             <div
               key={`${page.documentId}-${String(page.sourcePageIndex)}-${String(index)}`}
               role="row"
-              style={{ position: 'absolute', insetBlockStart: `${String(row * rowHeight)}px`, insetInlineStart: `${String(col * (itemWidth + gap))}px`, width: `${String(itemWidth)}px`, height: `${String(itemHeight)}px` }}
+              style={{ position: 'absolute', insetBlockStart: `${String(row * rowHeight)}px`, insetInlineStart: `${String(col * (cardWidth + gap))}px`, width: `${String(cardWidth)}px`, height: `${String(cardHeight)}px` }}
             >
               <ThumbnailTile
                 page={page}
@@ -422,7 +430,8 @@ export function VirtualizedThumbnailGrid({
                 {...(onToggleSelect !== undefined ? { onKeyboardSelect: (shift: boolean) => { onToggleSelect(index, shift); } } : {})}
                 draggable={onReorderPages !== undefined}
                 isDragTarget={dragOverIndex === index && dragFromIndex !== index}
-                {...(onToggleSelect !== undefined ? { onClickTile: (e: MouseEvent<HTMLElement>) => { onToggleSelect(index, e.shiftKey); } } : {})}
+                {...(onToggleSelect !== undefined ? { onClickTile: (e: MouseEvent<HTMLElement>) => { setTappedIndex(tappedIndex === index ? null : index); onToggleSelect(index, e.shiftKey); } } : {})}
+                showActions={!isPhone || tappedIndex === index}
                 {...(onZoomPage !== undefined ? { onDoubleClickTile: () => { onZoomPage(index); } } : {})}
                 onDragStart={() => { setDragFromIndex(index); }}
                 onDragOver={(e) => { e.preventDefault(); if (dragOverIndex !== index) setDragOverIndex(index); }}
@@ -431,10 +440,10 @@ export function VirtualizedThumbnailGrid({
                   setDragFromIndex(null); setDragOverIndex(null);
                 }}
                 onDragEnd={() => { setDragFromIndex(null); setDragOverIndex(null); }}
-                {...(onReorderPages !== undefined ? { onMoveByOffset: (offset: number) => { onReorderPages(index, index + offset); } } : {})}
+                {...(onReorderPages !== undefined ? { onMoveByOffset: (offset: number) => { onReorderPages(index, index + offset); setTappedIndex((t) => (t === index ? index + offset : t)); } } : {})}
                 {...(onRotatePage !== undefined ? { onRotate: () => { onRotatePage(index); } } : {})}
                 {...(onDuplicatePage !== undefined ? { onDuplicate: () => { onDuplicatePage(index); } } : {})}
-                {...(onDeletePage !== undefined ? { onDelete: () => { onDeletePage(index); } } : {})}
+                {...(onDeletePage !== undefined ? { onDelete: () => { onDeletePage(index); setTappedIndex(null); } } : {})}
               />
             </div>
           );
@@ -514,8 +523,8 @@ export function VirtualizedThumbnailGrid({
           )}
         </div>
       )}
-      <span className="sr-only" aria-live="polite" role="status">{moveAnnouncement}</span>
       </div>
+      <span className="sr-only" aria-live="polite" role="status">{moveAnnouncement}</span>
     </div>
   );
 }
