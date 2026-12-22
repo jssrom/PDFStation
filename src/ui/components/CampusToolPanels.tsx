@@ -103,6 +103,7 @@ export interface CampusOptionsState {
   readonly shareWatermarkText: string;
   readonly shareOwnerPassword: string;
   readonly shareStripAttachments: boolean;
+  readonly shareRemoveHidden: boolean;
   readonly pipelineSteps: readonly PipelineStepKind[];
   readonly pipelineSaveName: string;
 }
@@ -740,6 +741,10 @@ export function CampusToolPanels({
                 : 'No embedded file attachments detected. XMP and /Info metadata will be purged and verified.'}
           </span>
         </div>
+        <label className="checkbox-label">
+          <input type="checkbox" checked={campus.shareRemoveHidden} onChange={(e) => { onChange('shareRemoveHidden', e.target.checked); }} />
+          <span>{isAr ? 'ابحث عن نص مخفي تحت المربعات أو في طبقات مطفأة أو خارج الصفحة، واحذفه نهائياً (يُنصح به)' : 'Find text hidden under boxes, on switched-off layers or outside the page, and delete it (recommended)'}</span>
+        </label>
         <label className="checkbox-label">
           <input type="checkbox" checked={campus.shareStripAttachments} onChange={(e) => { onChange('shareStripAttachments', e.target.checked); }} />
           <span>{isAr ? 'إزالة جميع المرفقات المضمّنة (EmbeddedFiles وملفات التعليقات) قبل المشاركة' : 'Strip all embedded file attachments before sharing (recommended)'}</span>

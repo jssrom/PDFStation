@@ -975,6 +975,7 @@ export async function buildToolOperation(
         watermarkText: campus.shareWatermarkText,
         ownerPassword: campus.shareOwnerPassword,
         stripAttachments: campus.shareStripAttachments,
+        removeHidden: campus.shareRemoveHidden,
         ...(arabicFontBuffer !== null
           ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) }
           : {}),

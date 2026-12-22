@@ -287,6 +287,8 @@ export type CampusToolOperation =
       readonly watermarkText: string;
       readonly ownerPassword: string;
       readonly stripAttachments?: boolean;
+      /** Look for text hidden under boxes, on switched-off layers and outside the page, and delete it. */
+      readonly removeHidden?: boolean;
       readonly arabicFontBytes?: ArrayBuffer;
       readonly outputFileName: string;
     }

@@ -323,8 +323,9 @@ async function dispatchOperation(
     return { jobId, tool: op.tool, artifacts: await executeStripHeaderFooter(op, sourceBuffers, onProgress), durationMs: duration() };
   }
   if (op.tool === 'share-safe-preset') {
-    const { executeShareSafePreset } = await import('../engines/campus/reviewPrivacyEngine');
-    return { jobId, tool: op.tool, artifacts: await executeShareSafePreset(op, sourceBuffers, onProgress), durationMs: duration() };
+    const { executeShareSafe } = await import('../inspection/shareSafe');
+    const res = await executeShareSafe(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, ...(res.check !== undefined ? { redactionCheck: res.check } : {}), durationMs: duration() };
   }
 
   // Stage 5 Everyday Power & Student Academic Tools

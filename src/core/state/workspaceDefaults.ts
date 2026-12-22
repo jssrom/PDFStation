@@ -115,6 +115,7 @@ export const INITIAL_CAMPUS: CampusOptionsState = {
   shareWatermarkText: '',
   shareOwnerPassword: '',
   shareStripAttachments: true,
+  shareRemoveHidden: true,
   pipelineSteps: ['normalize-a4', 'wipe-metadata', 'compress-target-5mb'],
   pipelineSaveName: '',
 };
