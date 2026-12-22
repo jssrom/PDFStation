@@ -8,14 +8,14 @@ const DEFAULTS = { o: INITIAL_OPTIONS, c: INITIAL_CAMPUS, e: INITIAL_EVERYDAY };
 describe('settings links', () => {
   it('round-trips changed numbers, switches and option names', () => {
     const current = {
-      o: { ...INITIAL_OPTIONS, marginMm: 7, splitAsZip: !INITIAL_OPTIONS.splitAsZip, paperSize: 'Letter' as const },
+      o: { ...INITIAL_OPTIONS, marginMm: 7, splitAsZip: !INITIAL_OPTIONS.splitAsZip, paperSize: 'LETTER' as const },
       c: { ...INITIAL_CAMPUS, ocrDpi: 200 as const },
       e: INITIAL_EVERYDAY,
     };
     const encoded = encodeSettingsForLink(current, DEFAULTS);
     expect(encoded).not.toBeNull();
     const back = decodeSettingsFromLink(encoded, DEFAULTS);
-    expect(back.o).toEqual({ marginMm: 7, splitAsZip: !INITIAL_OPTIONS.splitAsZip, paperSize: 'Letter' });
+    expect(back.o).toEqual({ marginMm: 7, splitAsZip: !INITIAL_OPTIONS.splitAsZip, paperSize: 'LETTER' });
     expect(back.c).toEqual({ ocrDpi: 200 });
     expect(back.e).toBeUndefined();
   });

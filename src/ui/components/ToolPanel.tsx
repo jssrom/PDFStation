@@ -188,6 +188,7 @@ export interface ToolPanelProps {
   readonly activeDocSizeBytes: number;
   readonly activeDocPageCount: number;
   readonly workspaceResetCount?: number;
+  readonly typedTextResetCount?: number;
   readonly activePageGeometryMm?: { readonly widthMm: number; readonly heightMm: number; readonly rotation: 0 | 90 | 180 | 270; readonly mixedSizes: boolean } | null;
   readonly activeDocEncrypted?: boolean;
   readonly activeDocAttachmentCount?: number;
@@ -370,6 +371,7 @@ export function ToolPanel(props: ToolPanelProps) {
     if (DESIGNER_TOOLS.has(activeTool)) {
       return (
         <DesignerToolPanels
+          key={`designer-${String(props.typedTextResetCount ?? 0)}`}
           activeTool={activeTool}
           designer={props.designer}
           onChange={props.onDesignerChange}
@@ -403,6 +405,7 @@ export function ToolPanel(props: ToolPanelProps) {
     if (STAGE5_TOOLS.has(activeTool)) {
       return (
         <StudentToolPanels
+          key={`student-${String(props.typedTextResetCount ?? 0)}`}
           activeTool={activeTool}
           stage5={props.stage5}
           onChange={props.onStage5Change}
@@ -420,6 +423,7 @@ export function ToolPanel(props: ToolPanelProps) {
     if (EVERYDAY_TOOLS.has(activeTool)) {
       return (
         <EverydayToolPanels
+          key={`everyday-${String(props.typedTextResetCount ?? 0)}`}
           activeTool={activeTool}
           everyday={props.everyday}
           onChange={props.onEverydayChange}
@@ -452,6 +456,7 @@ export function ToolPanel(props: ToolPanelProps) {
     if (!CORE_AND_PRO_TOOLS.has(activeTool)) {
       return (
         <CampusToolPanels
+          key={`campus-${String(props.typedTextResetCount ?? 0)}`}
           activeTool={activeTool}
           campus={props.campus}
           onChange={props.onCampusChange}

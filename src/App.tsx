@@ -57,7 +57,9 @@ import {
   INITIAL_STAGE5,
   INITIAL_STAGE6,
 } from '@core/state/workspaceDefaults';
-import { loadPersonalProfile, savePersonalProfile, type SavedPersonalProfile } from '@core/utils/personalProfileStore';
+import { hasPersonalSettings, resetPersonalSettings } from '@core/state/linkRules';
+import { PdfToolboxDomainError } from '@core/errors';
+import { EMPTY_PERSONAL_PROFILE, fillFromProfile, loadPersonalProfile, savePersonalProfile, type SavedPersonalProfile } from '@core/utils/personalProfileStore';
 import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
 import { containsArabicScript, getLocalIsoDate } from '@core/utils/securityUtils';
 import { CONFIRM_BEFORE_RUN_TOOLS } from '@core/utils/toolLimitsAndRecovery';
@@ -153,8 +155,10 @@ import {
 import { clearAllSessionPasswords, rememberSessionPassword } from '@core/utils/sessionPasswordStore';
 import {
   clearPersistedToolSettings,
+  keepOwnSettings,
   loadPersistedToolSettings,
   savePersistedToolSettings,
+  type PersistedToolSettings,
 } from '@core/utils/toolSettingsStore';
 import { pdfWorkerPool } from '@core/workers/workerPool';
 import { useI18n } from '@i18n/I18nProvider';
@@ -200,6 +204,34 @@ const SAME_PAGE_COMPARE_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filte
 
 function makeJobId(): JobId {
   return asJobId(`job-${String(Date.now())}-${Math.random().toString(36).slice(2, 8)}`);
+}
+
+/** The few settings that are remembered on this device between visits. */
+function persistedPart(from: {
+  readonly options: Partial<ToolOptionsState> | undefined;
+  readonly campus: Partial<CampusOptionsState> | undefined;
+  readonly everyday: Partial<EverydayOptionsState> | undefined;
+}): PersistedToolSettings {
+  const all = {
+    compressionPreset: from.options?.compressionPreset,
+    imageDpi: from.options?.exportImageDpi,
+    grayscaleDpi: from.everyday?.grayscaleDpi,
+    ocrDpi: from.campus?.ocrDpi,
+    targetSizeMb: from.campus?.targetSizeMb,
+    cropPaddingPt: from.campus?.cropPaddingPt,
+    cropUniformAllPages: from.campus?.cropUniformAllPages,
+    stampSealStyle: from.everyday?.stampSealStyle,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined));
+}
+
+interface ContinueSnapshot {
+  readonly files: readonly File[];
+  /** The page list as it was: which file each page came from, its order and its rotation. */
+  readonly pages: readonly { readonly fileIndex: number; readonly page: PageReference }[];
+  readonly selectedFileIndex: number;
+  readonly result: OperationResult | null;
+  readonly tool: ActiveWorkspaceTool;
 }
 
 const SETTINGS_LINK_DEFAULTS: SettingsGroups = {
@@ -406,6 +438,7 @@ export function App() {
   const [stage5, setStage5] = useState<Stage5OptionsState>(() => ({ ...INITIAL_STAGE5, ...(linkSettings.s5 as Partial<Stage5OptionsState> | undefined) }));
   const [stage6, setStage6] = useState<Stage6OptionsState>(() => ({ ...INITIAL_STAGE6, ...(linkSettings.s6 as Partial<Stage6OptionsState> | undefined) }));
   const [workspaceResetCount, setWorkspaceResetCount] = useState(0);
+  const [typedTextResetCount, setTypedTextResetCount] = useState(0);
   const [designer, setDesigner] = useState<DesignerOptionsState>(() => ({ ...INITIAL_DESIGNER, ...(linkSettings.d as Partial<DesignerOptionsState> | undefined) }));
 
   const copySettingsLink = useCallback(() => {
@@ -420,17 +453,16 @@ export function App() {
       .catch(() => { window.prompt(isAr ? 'انسخ الرابط:' : 'Copy the link:', link); });
   }, [options, campus, everyday, stage5, stage6, designer, activeTool, isAr]);
 
+  const [ownToolSettings] = useState(loadPersistedToolSettings);
   useEffect(() => {
-    savePersistedToolSettings({
-      compressionPreset: options.compressionPreset,
-      imageDpi: options.exportImageDpi,
-      grayscaleDpi: everyday.grayscaleDpi,
-      ocrDpi: campus.ocrDpi,
-      targetSizeMb: campus.targetSizeMb,
-      cropPaddingPt: campus.cropPaddingPt,
-      cropUniformAllPages: campus.cropUniformAllPages,
-      stampSealStyle: everyday.stampSealStyle,
+    const current = persistedPart({ options, campus, everyday });
+    const fromLink = persistedPart({
+      options: linkSettings.o,
+      campus: linkSettings.c,
+      everyday: linkSettings.e,
     });
+    savePersistedToolSettings(keepOwnSettings(current, ownToolSettings, fromLink));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the eight saved settings matter
   }, [campus.cropPaddingPt, campus.cropUniformAllPages, campus.ocrDpi, campus.targetSizeMb, everyday.grayscaleDpi, everyday.stampSealStyle, options.compressionPreset, options.exportImageDpi]);
   const [personalProfile, setPersonalProfile] = useState<SavedPersonalProfile>(loadPersonalProfile);
   const [savedPipelines, setSavedPipelines] = useState<readonly SavedPipeline[]>(loadSavedPipelines);
@@ -464,7 +496,7 @@ export function App() {
   const [result, setResult] = useState<OperationResult | null>(null);
   // Suggestion 13: after "Continue with another tool" replaces your file with the result, one tap
   // brings back the file you had and the result you were looking at.
-  const [undoContinue, setUndoContinue] = useState<{ readonly files: readonly File[]; readonly result: OperationResult | null; readonly tool: ActiveWorkspaceTool } | null>(null);
+  const [undoContinue, setUndoContinue] = useState<ContinueSnapshot | null>(null);
   const [lastComparedDocId, setLastComparedDocId] = useState<DocumentId | null>(null);
   const [sessionOutputs, setSessionOutputs] = useState<
     readonly { readonly id: string; readonly fileName: string; readonly byteLength: number; readonly mimeType: OperationResult['artifacts'][number]['mimeType']; readonly buffer: ArrayBuffer }[]
@@ -649,27 +681,33 @@ export function App() {
   const updateStage6 = useCallback(<K extends keyof Stage6OptionsState>(key: K, value: Stage6OptionsState[K]) => { setStage6((prev) => ({ ...prev, [key]: value })); }, []);
   const updateDesigner = useCallback(<K extends keyof DesignerOptionsState>(key: K, value: DesignerOptionsState[K]) => { setDesigner((prev) => ({ ...prev, [key]: value })); }, []);
 
+  const lastFilledProfileRef = useRef<SavedPersonalProfile>(EMPTY_PERSONAL_PROFILE);
+  const fillFormsFromProfile = useCallback((profile: SavedPersonalProfile) => {
+    if (!profile.enabled) return;
+    const before = lastFilledProfileRef.current;
+    lastFilledProfileRef.current = profile;
+    setCampus((prev) => ({
+      ...prev,
+      coverUniversity: fillFromProfile(prev.coverUniversity, INITIAL_CAMPUS.coverUniversity, before.university, profile.university),
+      coverDepartment: fillFromProfile(prev.coverDepartment, INITIAL_CAMPUS.coverDepartment, before.department, profile.department),
+      coverStudentName: fillFromProfile(prev.coverStudentName, '', before.fullName, profile.fullName),
+      coverStudentId: fillFromProfile(prev.coverStudentId, '', before.idNumber, profile.idNumber),
+      coverInstructor: fillFromProfile(prev.coverInstructor, '', before.instructor, profile.instructor),
+    }));
+    setStage5((prev) => ({
+      ...prev,
+      thesisUniversity: fillFromProfile(prev.thesisUniversity, '', before.university, profile.university),
+      thesisDepartment: fillFromProfile(prev.thesisDepartment, '', before.department, profile.department),
+      thesisStudentName: fillFromProfile(prev.thesisStudentName, '', before.fullName, profile.fullName),
+      thesisStudentId: fillFromProfile(prev.thesisStudentId, '', before.idNumber, profile.idNumber),
+      thesisSupervisor: fillFromProfile(prev.thesisSupervisor, '', before.instructor, profile.instructor),
+    }));
+  }, []);
+
   useEffect(() => {
     savePersonalProfile(personalProfile);
-    if (personalProfile.enabled) {
-      setCampus((prev) => ({
-        ...prev,
-        coverUniversity: prev.coverUniversity === '' && personalProfile.university ? personalProfile.university : prev.coverUniversity,
-        coverDepartment: prev.coverDepartment === '' && personalProfile.department ? personalProfile.department : prev.coverDepartment,
-        coverStudentName: prev.coverStudentName === '' ? personalProfile.fullName : prev.coverStudentName,
-        coverStudentId: prev.coverStudentId === '' ? personalProfile.idNumber : prev.coverStudentId,
-        coverInstructor: prev.coverInstructor === '' ? personalProfile.instructor : prev.coverInstructor,
-      }));
-      setStage5((prev) => ({
-        ...prev,
-        thesisUniversity: prev.thesisUniversity === '' && personalProfile.university ? personalProfile.university : prev.thesisUniversity,
-        thesisDepartment: prev.thesisDepartment === '' && personalProfile.department ? personalProfile.department : prev.thesisDepartment,
-        thesisStudentName: prev.thesisStudentName === '' ? personalProfile.fullName : prev.thesisStudentName,
-        thesisStudentId: prev.thesisStudentId === '' ? personalProfile.idNumber : prev.thesisStudentId,
-        thesisSupervisor: prev.thesisSupervisor === '' ? personalProfile.instructor : prev.thesisSupervisor,
-      }));
-    }
-  }, [personalProfile]);
+    fillFormsFromProfile(personalProfile);
+  }, [fillFormsFromProfile, personalProfile]);
 
   const loadDocumentBuffer = useCallback(async (docId: DocumentId): Promise<ArrayBuffer> => {
     const entry = docsRef.current.find((d) => d.id === docId);
@@ -688,13 +726,16 @@ export function App() {
   const renderHighRes = useCallback((page: PageReference, signal: AbortSignal): Promise<ImageBitmap> => thumbnailRenderer.renderPageBitmap(page, loadDocumentBuffer, signal, 720), [loadDocumentBuffer, thumbnailRenderer]);
 
   const ingestFiles = useCallback(
-    async (files: readonly File[]) => {
+    /** Returns the new document id of each file, or null for one that did not load. */
+    async (files: readonly File[]): Promise<readonly (DocumentId | null)[]> => {
       setErrorMsg(null);
       setFailedRecovery(null);
       setResult(null);
+      const loadedIds: (DocumentId | null)[] = [];
       const newlyBackedUp: { readonly id: DocumentId; readonly fileName: string; readonly blob: Blob; readonly alreadyInOpfs: boolean }[] = [];
 
       for (const file of files) {
+        loadedIds.push(null);
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
           const docId = asDocumentId(`doc-${String(Date.now())}-${Math.random().toString(36).slice(2, 7)}`);
           try {
@@ -717,6 +758,7 @@ export function App() {
             newlyBackedUp.push({ id: docId, fileName: file.name, blob: file, alreadyInOpfs });
             setDocs((prev) => [...prev, loadedEntry]);
             setSelectedDocId(docId);
+            loadedIds[loadedIds.length - 1] = docId;
             pagesHistory.set((prev) => {
               const added: PageReference[] = [];
               for (let p = 0; p < loadedEntry.report.pageCount; p += 1) added.push({ documentId: docId, sourcePageIndex: p, rotation: 0 });
@@ -751,6 +793,7 @@ export function App() {
         setRecoverableSession([]);
         void persistSessionBackup(newlyBackedUp);
       }
+      return loadedIds;
     },
     [capabilities.opfsThresholdBytes, isAr, locale, pagesHistory, prefs.documentDirection, prefs.enableSessionBackup],
   );
@@ -801,15 +844,12 @@ export function App() {
   }, [activeTool, ingestFiles, isAr]);
   useClipboardIngest(handleClipboardPasteFiles);
 
+  // The drop areas only show the highlight: the window listener below loads the files, once,
+  // wherever they are dropped. Loading them here too would add every file twice.
   const handleDrop = useCallback((e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDraggingFiles(false);
-    if (e.dataTransfer.files.length > 0) {
-      const arr = Array.from(e.dataTransfer.files);
-      setSmartDropHint(detectSmartDropSuggestion(activeTool, arr));
-      void ingestFiles(arr);
-    }
-  }, [activeTool, ingestFiles]);
+  }, []);
 
   useEffect(() => {
     let dragDepth = 0;
@@ -838,7 +878,9 @@ export function App() {
       setIsDraggingFiles(false);
       const dropped = e.dataTransfer?.files;
       if (dropped !== undefined && dropped.length > 0) {
-        void ingestFiles(Array.from(dropped));
+        const files = Array.from(dropped);
+        setSmartDropHint(detectSmartDropSuggestion(activeTool, files));
+        void ingestFiles(files);
       }
     };
     window.addEventListener('dragenter', onDragEnter);
@@ -851,7 +893,7 @@ export function App() {
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDropWindow);
     };
-  }, [ingestFiles]);
+  }, [activeTool, ingestFiles]);
 
   const handleReorderPages = useCallback((fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex) return;
@@ -1043,7 +1085,8 @@ export function App() {
     setLastRemovedDoc(null);
   }, [lastRemovedDoc, pagesHistory]);
 
-  const clearWorkspace = useCallback(async () => {
+  /** `keepTypedText` is for going on with another file: only what was marked on the old pages goes. */
+  const clearWorkspace = useCallback(async (keepTypedText = false) => {
     thumbnailCache.clearAll();
     await thumbnailRenderer.closeAll();
     await documentStore.clearAll();
@@ -1074,9 +1117,25 @@ export function App() {
     void clearPersistedUserArabicFont();
     setCoverLogo(null);
     setSignaturePng(null);
-    setOptions((prev) => ({ ...prev, arabicFontName: null, metaTitle: '', metaAuthor: '', metaSubject: '', metaKeywords: '' }));
-    setCampus((prev) => ({ ...prev, coverLogoName: null }));
-    setEveryday((prev) => ({ ...prev, idFrontName: null, idBackName: null }));
+    if (keepTypedText) {
+      setOptions((prev) => ({ ...prev, arabicFontName: null, metaTitle: '', metaAuthor: '', metaSubject: '', metaKeywords: '' }));
+      setCampus((prev) => ({ ...prev, coverLogoName: null, redactionBoxes: [] }));
+      setEveryday((prev) => ({ ...prev, idFrontName: null, idBackName: null, officeFileName: null, passportPhotoName: null, photoOcrFileName: null, fillItems: [], typoPatches: [], smartSigPlacements: [], acroFormValues: [] }));
+      setStage5((prev) => ({ ...prev, cheatSheetBoxes: [], pastPaperBoxes: [], occlusionMasks: [] }));
+      setStage6((prev) => ({ ...prev, gradeMarks: [], redactExcludedIndices: [] }));
+      setDesigner((prev) => ({ ...prev, vectorRegionBox: null }));
+    } else {
+      setOptions((prev) => resetPersonalSettings(prev, INITIAL_OPTIONS));
+      setCampus((prev) => resetPersonalSettings(prev, INITIAL_CAMPUS));
+      setEveryday((prev) => resetPersonalSettings(prev, INITIAL_EVERYDAY));
+      setStage5((prev) => resetPersonalSettings(prev, INITIAL_STAGE5));
+      setStage6((prev) => resetPersonalSettings(prev, INITIAL_STAGE6));
+      setDesigner((prev) => resetPersonalSettings(prev, INITIAL_DESIGNER));
+      // Text typed inside the tool panels themselves goes by starting those panels afresh.
+      setTypedTextResetCount((c) => c + 1);
+      lastFilledProfileRef.current = EMPTY_PERSONAL_PROFILE;
+      fillFormsFromProfile(personalProfile);
+    }
     setResult(null);
     setUndoContinue(null);
     setLastComparedDocId(null);
@@ -1084,34 +1143,27 @@ export function App() {
     setAcknowledgedSignedDocIds(new Set());
     setMetadataDrafts({});
     setSessionOutputs([]);
-    setStage6((prev) => ({
-      ...prev,
-      classRosterCsv: '',
-      signInRoster: '',
-      roomRosterCsv: '',
-      gradeMarks: [],
-      gradeStudentLabel: '',
-      gradeStudentIdForRoster: '',
-      gradeRosterCsv: '',
-      gradeRubricRows: [],
-      gradeReportCsv: '',
-      gradeReportScoreCol: null,
-      gradeReportMissingPolicy: 'exclude-missing',
-      attendScanRoster: '',
-      reportCardCsv: '',
-      omrAnswerKeyText: '',
-      modMarkerACsv: '',
-      modMarkerBCsv: '',
-      feedbackMappingCsv: '',
-      feedbackNote: '',
-      feedbackHandoffConfirmed: false,
-      feedbackApprovalKey: '',
-      feedbackExcludedCodes: [],
-    }));
+    setSmartDropHint(null);
+    setSampleOutcomeNote(null);
     setWorkspaceResetCount((c) => c + 1);
-    setEveryday((prev) => ({ ...prev, fillItems: [], typoPatches: [] }));
-  }, [clearSensitivePasswords, pagesHistory, thumbnailCache, thumbnailRenderer]);
+  }, [clearSensitivePasswords, fillFormsFromProfile, pagesHistory, personalProfile, thumbnailCache, thumbnailRenderer]);
 
+  /** Tools without a file (letters, mark sheets) also need "Clear all" once something is typed. */
+  const hasTypedText = useMemo(
+    () =>
+      hasPersonalSettings(options, INITIAL_OPTIONS) ||
+      hasPersonalSettings(campus, INITIAL_CAMPUS) ||
+      hasPersonalSettings(everyday, INITIAL_EVERYDAY) ||
+      hasPersonalSettings(stage5, INITIAL_STAGE5) ||
+      hasPersonalSettings(stage6, INITIAL_STAGE6) ||
+      hasPersonalSettings(designer, INITIAL_DESIGNER),
+    [campus, designer, everyday, options, stage5, stage6],
+  );
+
+  // The countdown redraws the page every second. Reading the latest function from a ref keeps those
+  // redraws from starting the countdown again, which would mean it never reaches zero.
+  const clearWorkspaceRef = useRef(clearWorkspace);
+  useEffect(() => { clearWorkspaceRef.current = clearWorkspace; }, [clearWorkspace]);
   useEffect(() => {
     if (autoClearMinutes === 0) {
       setAutoClearRemainingSec(null);
@@ -1125,21 +1177,23 @@ export function App() {
       if (left <= 0) {
         window.clearInterval(id);
         setAutoClearMinutes(0);
-        void clearWorkspace();
+        void clearWorkspaceRef.current();
       }
     }, 1000);
     return () => { window.clearInterval(id); };
-  }, [autoClearMinutes, clearWorkspace]);
+  }, [autoClearMinutes]);
 
   const handleContinueWithArtifact = useCallback(
     async (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both' = 'replace') => {
-      let snapshot: { readonly files: readonly File[]; readonly result: OperationResult | null; readonly tool: ActiveWorkspaceTool } | null = null;
+      let snapshot: ContinueSnapshot | null = null;
       if (mode === 'replace') {
         const files = await Promise.all(
           docs.map(async (d) => new File([await loadDocumentBuffer(d.id)], d.report.fileName, { type: 'application/pdf' })),
         );
-        if (files.length > 0) snapshot = { files, result, tool: activeTool };
-        await clearWorkspace();
+        // Deleted, turned and moved pages live in the page list, not in the files.
+        const pages = workspacePages.map((p) => ({ fileIndex: docs.findIndex((d) => d.id === p.documentId), page: p }));
+        if (files.length > 0) snapshot = { files, pages, selectedFileIndex: docs.findIndex((d) => d.id === selectedDocId), result, tool: activeTool };
+        await clearWorkspace(true);
       }
       const chainedFile = new File([buffer.slice(0)], fileName, { type: 'application/pdf' });
       await ingestFiles([chainedFile]);
@@ -1147,7 +1201,7 @@ export function App() {
       if (snapshot !== null) setUndoContinue(snapshot);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [activeTool, clearWorkspace, docs, ingestFiles, loadDocumentBuffer, result],
+    [activeTool, clearWorkspace, docs, ingestFiles, loadDocumentBuffer, result, selectedDocId, workspacePages],
   );
 
   const handleUndoContinue = useCallback(async () => {
@@ -1164,7 +1218,14 @@ export function App() {
     pagesHistory.reset([]);
     setSelectedPages(new Set());
     wasStudioHomeRef.current = false;
-    await ingestFiles([...snap.files]);
+    const newIds = await ingestFiles([...snap.files]);
+    pagesHistory.reset(
+      snap.pages.flatMap(({ fileIndex, page }) => {
+        const documentId = newIds[fileIndex];
+        return documentId === undefined || documentId === null ? [] : [{ ...page, documentId }];
+      }),
+    );
+    setSelectedDocId(newIds[snap.selectedFileIndex] ?? newIds[0] ?? null);
     setFileStart(false);
     setResult(snap.result);
   }, [ingestFiles, pagesHistory, selectTool, thumbnailCache, thumbnailRenderer, undoContinue]);
@@ -1206,7 +1267,7 @@ export function App() {
   );
 
   const handleRepeatOnAnotherFile = useCallback(async () => {
-    await clearWorkspace();
+    await clearWorkspace(true);
     window.setTimeout(() => {
       fileInputRef.current?.click();
     }, 60);
@@ -1239,6 +1300,13 @@ export function App() {
       }
       if (activeTool === 'encrypt' && docs.length > 0 && (options.userPassword.trim().length === 0 || options.userPassword !== options.confirmUserPassword)) {
         setErrorMsg(isAr ? 'أدخل كلمة مرور الفتح وطابقها في خانة التأكيد.' : 'Enter and confirm a matching open password to continue.');
+        return;
+      }
+      const unreadable = GENERATOR_TOOLS.has(activeTool) || activeTool === 'repair-pdf' ? undefined : docs.find((d) => d.report.pageCount === 0 && !d.report.isEncrypted);
+      if (unreadable !== undefined) {
+        const damaged = new PdfToolboxDomainError('CORRUPTED_PDF_STRUCTURE', 'No readable pages.');
+        setErrorMsg(`${unreadable.report.fileName}: ${localizeToolboxError(damaged, locale)}`);
+        setErrorCode('CORRUPTED_PDF_STRUCTURE');
         return;
       }
     if (unacknowledgedSignedDocs.length > 0) {
@@ -1316,8 +1384,10 @@ export function App() {
       } catch (err) {
         const localized = localizeToolboxError(err, locale);
         setErrorMsg(localized);
-        setErrorCode(toolboxErrorCodeOf(err));
-        setFailedRecovery(createFailureRecoveryContext(activeTool, localized));
+        const code = toolboxErrorCodeOf(err);
+        setErrorCode(code);
+        // Trying one page, or another tool, does not bring the internet back.
+        setFailedRecovery(code === 'NETWORK_UNAVAILABLE' ? null : createFailureRecoveryContext(activeTool, localized));
       } finally {
         setActiveJobId(null);
         setProgress(null);
@@ -1751,6 +1821,8 @@ export function App() {
                     <input type="text" className="text-input" placeholder={isAr ? 'الاسم الكامل' : 'Full Name'} value={personalProfile.fullName} onChange={(e) => { setPersonalProfile((p) => ({ ...p, fullName: e.target.value })); }} />
                     <input type="text" className="text-input" placeholder={isAr ? 'الرقم الجامعي / الهوية' : 'Student / ID Number'} value={personalProfile.idNumber} onChange={(e) => { setPersonalProfile((p) => ({ ...p, idNumber: e.target.value })); }} />
                     <input type="text" className="text-input" placeholder={isAr ? 'الجامعة / المؤسسة' : 'University / Org'} value={personalProfile.university} onChange={(e) => { setPersonalProfile((p) => ({ ...p, university: e.target.value })); }} />
+                    <input type="text" className="text-input" placeholder={isAr ? 'القسم / الكلية' : 'Department / College'} value={personalProfile.department} onChange={(e) => { setPersonalProfile((p) => ({ ...p, department: e.target.value })); }} />
+                    <input type="text" className="text-input" placeholder={isAr ? 'المشرف / المدرّس' : 'Instructor / Supervisor'} value={personalProfile.instructor} onChange={(e) => { setPersonalProfile((p) => ({ ...p, instructor: e.target.value })); }} />
                   </div>
                 )}
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem' }}>
@@ -1977,7 +2049,7 @@ export function App() {
                     <li>{isAr ? 'ملفات العمل: تُمسح عند إغلاق التبويب إلا إذا فعّلت النسخ المؤقت.' : 'Working PDFs: cleared on tab close unless temporary backup is on.'}</li>
                   </ul>
                 </div>
-                <PanicClearButton onBeforeReload={clearWorkspace} />
+                <PanicClearButton onBeforeReload={() => clearWorkspace()} />
               </div>
             )}
           </div>
@@ -2753,6 +2825,7 @@ export function App() {
               hasRescuedPhoto={rescuedPhoto !== null}
               onRectifiedPhotoReady={(buffer, fileName) => { setRescuedPhoto({ buffer, fileName }); }}
               workspaceResetCount={workspaceResetCount}
+              typedTextResetCount={typedTextResetCount}
               activePageGeometryMm={targetDoc?.report.firstPageGeometryMm ?? null}
               activeDocEncrypted={targetDoc?.report.isEncrypted ?? false}
               activeDocAttachmentCount={targetDoc?.report.attachmentCount ?? 0}
@@ -2966,7 +3039,7 @@ export function App() {
                   );
                 })()}
                 {activeJobId !== null && <button type="button" className="btn" onClick={() => { pdfWorkerPool.cancel(activeJobId); }}>{dict.actions.cancel}</button>}
-                {(docs.length > 0 || images.length > 0 || scannerFrames.length > 0 || receipts.length > 0 || idFront !== null || idBack !== null) && (
+                {(hasTypedText || docs.length > 0 || images.length > 0 || scannerFrames.length > 0 || receipts.length > 0 || idFront !== null || idBack !== null) && (
                   <button type="button" className="btn" onClick={() => { void clearWorkspace(); }}>{dict.actions.clearAll}</button>
                 )}
               </div>

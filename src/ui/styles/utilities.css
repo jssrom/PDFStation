@@ -771,12 +771,12 @@
     border-radius: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center;
   }
   .thumb-rot-badge {
-    position: absolute; top: 6px; inset-inline-start: 6px; padding: 0.08rem 0.36rem;
+    position: absolute; top: 32px; inset-inline-start: 6px; padding: 0.08rem 0.36rem;
     border-radius: 4px; background: var(--status-info-bg); border: 1px solid var(--status-info-border);
     color: var(--status-info); font-size: 0.72rem; font-weight: 700; z-index: 2;
   }
   .thumb-source-tab {
-    position: absolute; bottom: 34px; inset-inline-start: 6px; padding: 0.06rem 0.36rem;
+    position: absolute; top: 6px; inset-inline-start: 6px; padding: 0.06rem 0.36rem;
     border-radius: 4px; color: #ffffff; font-size: 0.72rem; font-weight: 700; z-index: 2;
   }
   .thumb-tile--drag-target { border-inline-start: 4px solid var(--accent-primary) !important; position: relative; }
