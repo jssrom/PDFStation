@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { PDFDict, PDFDocument, PDFHexString, PDFRawStream, PDFString, StandardFonts, decodePDFRawStream, rgb } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString, StandardFonts, decodePDFRawStream, rgb } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { executeStripHeaderFooter, redactWithReport } from '@core/engines/campus/reviewPrivacyEngine';
 import { executeFixTypo } from '@core/engines/everyday/normalUserToolsEngine';
@@ -122,6 +122,93 @@ describe('what is covered really goes', () => {
     const res = await redact(toBuffer(await doc.save()), [NAME_BOX]);
     expect((await inside(res.artifacts[0]?.buffer ?? new ArrayBuffer(0))).text).not.toContain('99887766');
   });
+});
+
+interface Placed { readonly c: string; readonly x: number; readonly y: number }
+/** Every letter of the first page with the place where it stands. */
+async function placed(buffer: ArrayBuffer): Promise<readonly Placed[]> {
+  const mupdf = (await loadMuPdfWasm()) as unknown as { PDFDocument: { openDocument(b: Uint8Array, m: string): { loadPage(i: number): { toStructuredText(o: string): { walk(w: { onChar(c: string, at: readonly number[]): void }): void } } } } };
+  const out: Placed[] = [];
+  mupdf.PDFDocument.openDocument(new Uint8Array(buffer.slice(0)), 'application/pdf').loadPage(0).toStructuredText('preserve-whitespace,inhibit-spaces').walk({
+    onChar: (c, [x = 0, y = 0]) => { if (c.trim().length > 0) out.push({ c, x, y }); },
+  });
+  return out;
+}
+
+/** A page whose drawing program is given as it is, with Helvetica as /F. */
+async function pageThatDraws(program: string): Promise<ArrayBuffer> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 300]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  page.node.setFontDictionary(PDFName.of('F'), font.ref);
+  page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(program)));
+  return toBuffer(await doc.save({ useObjectStreams: false }));
+}
+
+describe('letters behind the removed ones do not move', () => {
+  // MuPDF 1.28 alone moves them to the left by the width of the first removed letter.
+  it.each([
+    ['one string', '(Dear Salim Example, your results) Tj'],
+    ['pieces with gaps', '[(Dear Sal)-20(im Exa)15(mple, your)-300( results)] TJ'],
+    ['a next-line operator', "14 TL 0 14 Td (Dear Salim Example, your results) '"],
+    ['spacing given with the text', '14 TL 0 14 Td 3 1 (Dear Salim Example, your results) "'],
+    ['spaced letters', '1.5 Tc 4 Tw (Dear Salim Example, your results) Tj'],
+    ['brackets and escapes', '(Dear \\(Salim\\) Ex\\141mple, your results) Tj'],
+  ])('written as %s', async (_how, text) => {
+    const source = await pageThatDraws(`BT /F 12 Tf 40 200 Td ${text} ET`);
+    const before = await placed(source);
+    const first = before.findIndex((p) => p.c === 'S');
+    const last = before.findIndex((p) => p.c === 'e' && p.x > (before[first]?.x ?? 0) + 40 && before[before.indexOf(p) + 1]?.c === ',');
+    const from = before[first]?.x ?? 0;
+    const to = before[last + 1]?.x ?? 0;
+    expect(to - from).toBeGreaterThan(60);
+    const res = await redact(source, [box((from + 0.5) / 400, 88 / 300, (to - from - 1) / 400, 14 / 300)]);
+    expect(res.pages.textPages).toEqual([1]);
+    const after = await placed(res.artifacts[0]?.buffer ?? new ArrayBuffer(0));
+    const expected = before.filter((_, i) => i < first || i > last);
+    expect(after.map((p) => p.c).join('')).toBe(expected.map((p) => p.c).join(''));
+    after.forEach((p, i) => {
+      expect(Math.abs(p.x - (expected[i]?.x ?? 0))).toBeLessThan(0.1);
+      expect(Math.abs(p.y - (expected[i]?.y ?? 0))).toBeLessThan(0.1);
+    });
+  });
+
+  it('a page where MuPDF would move them becomes a picture', async () => {
+    // Stretched text has a second mistake in MuPDF 1.28, which cannot be avoided from here.
+    const source = await pageThatDraws('BT /F 12 Tf 120 Tz 40 200 Td [(Dear Sa)-90(lim)-90( Example, y)-90(our results)] TJ ET');
+    const res = await redact(source, [box(70 / 400, 88 / 300, 100 / 400, 14 / 300)]);
+    expect(res.pages.picturePages).toEqual([1]);
+  });
+
+  it('in every line of a real Arabic page', async () => {
+    const source = load('arabic/chrome-exam-notice.pdf');
+    const before = await placed(source);
+    const doc = await PDFDocument.load(source.slice(0));
+    const { width, height } = doc.getPage(0).getSize();
+    const middle = before[Math.floor(before.length / 2)] ?? { c: '', x: 0, y: 0 };
+    const place = { x0: middle.x - 30, x1: middle.x + 30, y0: middle.y - 9, y1: middle.y + 2 };
+    const res = await redact(source, [box(place.x0 / width, place.y0 / height, 60 / width, 11 / height)]);
+    expect(res.pages.textPages).toEqual([1]);
+    const after = await placed(res.artifacts[0]?.buffer ?? new ArrayBuffer(0));
+    const outside = (p: Placed): boolean => p.y < place.y0 - 2 || p.y > place.y1 + 12 || p.x < place.x0 - 14 || p.x > place.x1 + 4;
+    const near = (p: Placed, all: readonly Placed[]): boolean => all.some((q) => Math.abs(p.x - q.x) < 0.2 && Math.abs(p.y - q.y) < 0.2);
+    expect(before.filter(outside).filter((p) => !near(p, after))).toEqual([]);
+    expect(after.filter((p) => !near(p, before))).toEqual([]);
+  });
+});
+
+it('vowel marks go with the letter they stand on', async () => {
+  const source = load('arabic/libreoffice-fully-vowelled.pdf');
+  const before = await placed(source);
+  const doc = await PDFDocument.load(source.slice(0));
+  const { width, height } = doc.getPage(0).getSize();
+  const line = before.filter((p) => Math.abs(p.y - (before[40]?.y ?? 0)) < 6);
+  const xs = line.map((p) => p.x);
+  const y = before[40]?.y ?? 0;
+  const res = await redact(source, [box((Math.min(...xs) - 3) / width, (y - 16) / height, (Math.max(...xs) - Math.min(...xs) + 24) / width, 24 / height)]);
+  if (res.pages.textPages.length === 0) return; // a picture is safe too
+  const after = await placed(res.artifacts[0]?.buffer ?? new ArrayBuffer(0));
+  expect(after.filter((p) => Math.abs(p.y - y) < 6)).toEqual([]);
 });
 
 describe('bookmarks', () => {

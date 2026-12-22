@@ -50,10 +50,14 @@ interface Cover {
   readonly isAnnotation: boolean;
 }
 
-interface Glyph {
+export interface Glyph {
   readonly x: number;
   readonly y: number;
   readonly code: number;
+  /** A point in the middle of its height, above where it stands. */
+  readonly middle: readonly [number, number];
+  /** False for the second letter of a shape that stands for two, which is not drawn on its own. */
+  readonly drawn: boolean;
   readonly seq: number;
   readonly invisible: boolean;
   used: boolean;
@@ -202,9 +206,10 @@ export function readDrawingOrder(mupdf: MuScanRuntime, page: MuScanPage, toPage:
   const addText = (text: MuText, ctm: Matrix, invisible: boolean): void => {
     seq += 1;
     text.walk({
-      showGlyph: (font: { destroy(): void }, trm: Matrix, _gid: number, code: number) => {
+      showGlyph: (font: { destroy(): void }, trm: Matrix, gid: number, code: number) => {
         const [x, y] = transformPoint(ctm, trm[4] ?? 0, trm[5] ?? 0);
-        glyphs.push({ x, y, code, seq, invisible, used: false });
+        const middle = transformPoint(ctm, (trm[4] ?? 0) + (trm[2] ?? 0) * 0.3, (trm[5] ?? 0) + (trm[3] ?? 0) * 0.3);
+        glyphs.push({ x, y, code, middle, drawn: gid >= 0, seq, invisible, used: false });
         font.destroy();
       },
     });

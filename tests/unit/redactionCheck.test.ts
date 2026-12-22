@@ -37,7 +37,11 @@ async function rawText(buffer: ArrayBuffer): Promise<string> {
     }
     if (obj instanceof PDFDict) for (const [, v] of obj.entries()) if (v instanceof PDFString || v instanceof PDFHexString) out += ` ${v.decodeText()}`;
   }
-  for (const m of out.matchAll(/<([0-9A-Fa-f]+)>/g)) out += ` ${Buffer.from(m[1] ?? '', 'hex').toString('latin1')}`;
+  // Letters of one run may be written one by one, so they are put together again.
+  for (const run of out.matchAll(/\[([^\]]*)\]\s*TJ|<[0-9A-Fa-f]+>/g)) {
+    out += ' ';
+    for (const m of run[0].matchAll(/<([0-9A-Fa-f]*)>|\(((?:\\.|[^\\)])*)\)/g)) out += m[1] === undefined ? (m[2] ?? '') : Buffer.from(m[1], 'hex').toString('latin1');
+  }
   return out;
 }
 

@@ -69,9 +69,12 @@ export function RedactionCheckPanel({ files, selectedId, onSelect, busy, loadPdf
   useEffect(() => { latest.current = { files, selectedId, loadPdfBuffer, locale }; });
   const ids = files.map((f) => f.id).join('|');
 
-  // One file after another; the chosen one always comes next.
+  // One file after another; the chosen one always comes next. Files added meanwhile join the queue.
+  const queue = useRef<AbortController | null>(null);
   useEffect(() => {
+    if (queue.current !== null) return;
     const controller = new AbortController();
+    queue.current = controller;
     const stopped = (): boolean => controller.signal.aborted;
     const put = (id: string, state: FileState): void => { if (!stopped()) setStates((all) => new Map(all).set(id, state)); };
     const nextId = (): string | null => {
@@ -81,27 +84,30 @@ export function RedactionCheckPanel({ files, selectedId, onSelect, busy, loadPdf
     void (async () => {
       for (let id = nextId(); id !== null && !stopped(); id = nextId()) {
         const fileId = id;
-        let current: typeof running.current = null;
         put(fileId, { kind: 'checking', percent: 0 });
         try {
           const buffer = await latest.current.loadPdfBuffer(fileId);
           if (stopped()) return;
           const job = runCheck(fileId, buffer, {}, (percent) => { put(fileId, { kind: 'checking', percent }); });
-          current = { id: fileId, jobId: job.jobId };
-          running.current = current;
+          running.current = { id: fileId, jobId: job.jobId };
           const { redactionCheck } = await job.result;
           if (redactionCheck !== undefined) put(fileId, { kind: 'done', report: redactionCheck.report });
         } catch (error) {
           if ((error as { readonly code?: unknown } | null)?.code === 'JOB_CANCELLED') { put(fileId, WAITING); continue; }
           put(fileId, { kind: 'error', message: localizeToolboxError(error, latest.current.locale) });
         } finally {
-          if (running.current === current) running.current = null;
+          if (!stopped()) running.current = null;
         }
         if (!stopped()) finished.current.add(fileId);
       }
+      if (queue.current === controller) queue.current = null;
     })();
-    return () => { controller.abort(); if (running.current !== null) pdfWorkerPool.cancel(running.current.jobId); };
   }, [ids]);
+  useEffect(() => () => {
+    queue.current?.abort();
+    queue.current = null;
+    if (running.current !== null) pdfWorkerPool.cancel(running.current.jobId);
+  }, []);
 
   // Tapping a file that was not checked yet puts it first.
   useEffect(() => {
@@ -170,6 +176,7 @@ function FileVerdicts({ files, states, words, pictureTexts, selectedId, onSelect
   );
   const wordsIn = (id: string): readonly string[] => (finders.get(id)?.(words) ?? []).filter(isFound).map((w) => w.word);
   const unsafe = reports.filter((r) => verdictOf(r.report) === 'danger').length;
+  const failed = files.filter((f) => states.get(f.id)?.kind === 'error').length;
   const allDone = files.every((f) => { const kind = states.get(f.id)?.kind; return kind === 'done' || kind === 'error'; });
   const answer = (state: FileState): { readonly look: string; readonly text: string } => {
     if (state.kind === 'waiting') return { look: 'wait', text: isAr ? 'في الانتظار' : 'Waiting' };
@@ -188,7 +195,10 @@ function FileVerdicts({ files, states, words, pictureTexts, selectedId, onSelect
           ? (isAr ? `فُحص ${String(reports.length)} من ${String(files.length)}` : `${String(reports.length)} of ${String(files.length)} checked`)
           : unsafe > 0
             ? (isAr ? `${String(unsafe)} من ${String(files.length)} ما زال فيه نص مخفي يمكن قراءته` : `${String(unsafe)} of ${String(files.length)} still have hidden text that can be read`)
-            : (isAr ? 'لا يوجد نص مخفي يمكن قراءته في أي ملف' : 'None of the files has hidden text that can be read')}
+            : failed > 0
+              ? ''
+              : (isAr ? 'لا يوجد نص مخفي يمكن قراءته في أي ملف' : 'None of the files has hidden text that can be read')}
+        {allDone && failed > 0 && (isAr ? ` تعذّر فحص ${String(failed)} من ${String(files.length)}، فلا تعتبرها آمنة.` : ` ${String(failed)} of ${String(files.length)} could not be checked, so don’t treat ${failed === 1 ? 'it' : 'them'} as safe.`)}
       </p>
       <ul>
         {files.map((f) => {

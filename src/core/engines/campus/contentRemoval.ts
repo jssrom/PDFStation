@@ -1,12 +1,13 @@
 import { PDFDocument } from 'pdf-lib';
 import {
   PagePicture, areaOf, coreOf, intersect, readDrawingOrder, readLines, readingText, shareInside,
-  type MuScanPage, type MuScanRuntime, type PageChar, type Rect,
+  type Glyph, type MuScanPage, type MuScanRuntime, type PageChar, type Rect,
 } from '../../inspection/pageCoverScan';
 import type { RedactionBox } from '../../types.campus';
 import { savePdfClean } from '../../utils/pdfCleanSave';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
 import { removeOrphanedCopies } from './invisibleCopies';
+import { writeLettersSingly } from './singleLetters';
 
 /**
  * Deletes what lies in chosen places of a page and leaves everything around it as it was: the rest
@@ -39,6 +40,22 @@ const TEXT_REMOVE = 0;
 const TEXT_KEEP = 1;
 /** A letter counts as covered when this much of its middle lies under the box. */
 const COVERED = 0.3;
+const MARK_RX = /\p{M}/u;
+const BLANK_CODES = new Set([0x20, 0xa0]);
+
+/** Finds what stands within half a point of a spot. */
+function finder<T>(items: readonly T[], at: (item: T) => readonly [number, number]): (x: number, y: number) => readonly T[] {
+  const cells = new Map<string, T[]>();
+  const key = (x: number, y: number): string => `${String(x)}:${String(y)}`;
+  for (const item of items) {
+    const [x, y] = at(item);
+    const k = key(Math.round(x), Math.round(y));
+    const cell = cells.get(k);
+    if (cell === undefined) cells.set(k, [item]); else cell.push(item);
+  }
+  return (x, y) => [-1, 0, 1].flatMap((dx) => [-1, 0, 1].flatMap((dy) => cells.get(key(Math.round(x) + dx, Math.round(y) + dy)) ?? []))
+    .filter((item) => { const [ix, iy] = at(item); return Math.hypot(ix - x, iy - y) < 0.5; });
+}
 
 export interface RemovalPlace {
   readonly pageIndex: number;
@@ -123,6 +140,25 @@ function belongsToNeighbour(c: PageChar, line: readonly PageChar[]): boolean {
   return line.some((o) => o !== c && o.x1 - o.x0 >= 0.2 && !o.blank && c.x0 >= o.x0 - 1 && c.x0 <= o.x1 + 1);
 }
 
+/**
+ * Vowel marks and accents that are drawn on their own and take up no width. They are not counted as
+ * letters above, so they need their own look: a mark goes when the letter it stands on goes.
+ */
+function marksIn(glyphs: readonly Glyph[], lines: readonly (readonly PageChar[])[], place: Rect): readonly Rect[] {
+  const inside = (g: Glyph): boolean => g.middle[0] >= place[0] && g.middle[0] <= place[2] && g.middle[1] >= place[1] && g.middle[1] <= place[3];
+  const candidates = glyphs.filter((g) => g.drawn && !BLANK_CODES.has(g.code) && inside(g));
+  if (candidates.length === 0) return [];
+  const wide = lines.flat().filter((c) => !c.blank && c.x1 - c.x0 >= 0.2);
+  const lettersAt = finder(wide, (c) => c.start);
+  return candidates
+    .filter((g) => {
+      if (lettersAt(g.x, g.y).length > 0 && !MARK_RX.test(String.fromCodePoint(g.code))) return false;
+      const under = wide.filter((c) => g.middle[0] >= c.rect[0] && g.middle[0] <= c.rect[2] && g.middle[1] >= c.rect[1] && g.middle[1] <= c.rect[3]);
+      return under.length === 0 || under.some((c) => shareInside(coreOf(c.rect), place) > COVERED);
+    })
+    .map(({ middle: [x, y] }): Rect => [x - 0.15, y - 0.15, x + 0.15, y + 0.15]);
+}
+
 /** Thin bands through the middle of letters that stand side by side. */
 function bandsOf(letters: readonly PageChar[], share: number): readonly Rect[] {
   const out: Rect[] = [];
@@ -154,7 +190,33 @@ function looksTheSame(before: PagePicture, after: PagePicture, scale: number, pl
   return changed <= Math.max(120, before.width * before.height * 0.0002);
 }
 
-interface PageLook { readonly picture: PagePicture; readonly scale: number }
+interface PageLook {
+  readonly picture: PagePicture;
+  readonly scale: number;
+  readonly glyphs: readonly Glyph[];
+  readonly lines: readonly (readonly PageChar[])[];
+}
+
+/** Every letter that is still there stands where it stood, and only letters in the places are gone. */
+function lettersInPlace(look: PageLook, after: readonly Glyph[], places: readonly Rect[]): boolean {
+  const spot = (g: Glyph): readonly [number, number] => [g.x, g.y];
+  const before = finder(look.glyphs, spot);
+  const now = finder(after, spot);
+  const read = finder(look.lines.flat(), (c) => c.start);
+  if (!after.every((g) => BLANK_CODES.has(g.code) || before(g.x, g.y).some((b) => b.code === g.code))) return false;
+  return look.glyphs.every((g) => {
+    if (BLANK_CODES.has(g.code) || now(g.x, g.y).some((n) => n.code === g.code)) return true;
+    const letters = read(g.x, g.y).filter((c) => !c.blank && !c.tiny);
+    if (letters.length > 0) return letters.some((c) => places.some((p) => shareInside(coreOf(c.rect), p) > 0.1));
+    return places.some((p) => g.x > p[0] - 12 && g.x < p[2] + 12 && g.y > p[1] - 12 && g.y < p[3] + 12);
+  });
+}
+
+async function lettersSingly(source: Uint8Array, pages: readonly number[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(source.slice(), { updateMetadata: false, throwOnInvalidObject: false });
+  for (const index of pages) writeLettersSingly(doc, doc.getPage(index));
+  return savePdfClean(doc);
+}
 
 export async function removeContent(source: Uint8Array, places: readonly RemovalPlace[], options: RemovalOptions = {}): Promise<ContentRemoval> {
   const mupdf = (await loadMuPdfWasm()) as unknown as MuRemovalRuntime;
@@ -169,11 +231,13 @@ export async function removeContent(source: Uint8Array, places: readonly Removal
 
   if (options.onlyRead === true) return answer(source, new Set());
 
+  const doable = [...wanted.keys()].filter((p) => !skip.has(p));
+  const prepared = doable.length === 0 ? source : await lettersSingly(source, doable);
   // A page that fails its check is left out, and the others are done again without it.
   for (;;) {
     const pages = new Set([...wanted.keys()].filter((p) => !skip.has(p)));
     if (pages.size === 0) return answer(source, pages);
-    let bytes = source;
+    let bytes = prepared;
     let todo: ReadonlySet<number> = pages;
     // Letters can turn up in another spot once their invisible copy is gone, so look again.
     for (let pass = 0; pass < 3 && todo.size > 0; pass += 1) {
@@ -239,7 +303,7 @@ function surveyPages(mupdf: MuRemovalRuntime, source: Uint8Array, wanted: Wanted
         // Marks that someone else made and never applied would be carried out along with ours.
         const otherMarks = page.getAnnotations().some((a) => a.getType() === 'Redact');
         if (options.bestEffort !== true && (pictureUnder || drawingUnder || otherMarks || (strict.length > 0 && hasHiddenLayer))) { unfit.add(index); return; }
-        looks.set(index, render(mupdf, page, width, height));
+        looks.set(index, { ...render(mupdf, page, width, height), glyphs: drawing.glyphs, lines });
       });
     }
   });
@@ -249,14 +313,15 @@ function surveyPages(mupdf: MuRemovalRuntime, source: Uint8Array, wanted: Wanted
 function applyRemoval(mupdf: MuRemovalRuntime, bytes: Uint8Array, pages: ReadonlySet<number>, wanted: Wanted, paint: boolean, options: RemovalOptions): Uint8Array {
   return withDocument(mupdf, bytes, (doc) => {
     for (const index of pages) {
-      withPage(doc, index, (page, { x0, y0 }) => {
+      withPage(doc, index, (page, { x0, y0, width, height }) => {
         const list = wanted.get(index) ?? [];
         const mark = (rect: Rect): void => { page.createAnnotation('Redact').setRect([rect[0] + x0, rect[1] + y0, rect[2] + x0, rect[3] + y0]); };
         // Letters go one run at a time, through a thin band along their middle: a whole box would also
         // take letters of the next line that it only brushes. What is left then gets a larger piece.
         for (const share of [0.2, 0.6, 0.95]) {
           const lines = readLines(page, [x0, y0]);
-          const bands = list.flatMap((p) => lettersIn(lines, p.rect, COVERED).flatMap((line) => bandsOf(line, share)));
+          const { glyphs } = readDrawingOrder(mupdf, page, [1, 0, 0, 1, -x0, -y0], [0, 0, width, height]);
+          const bands = list.flatMap((p) => [...lettersIn(lines, p.rect, COVERED).flatMap((line) => bandsOf(line, share)), ...marksIn(glyphs, lines, p.rect)]);
           if (bands.length === 0) break;
           bands.forEach(mark);
           page.applyRedactions(false, IMAGES_KEEP, DRAWINGS_KEEP, TEXT_REMOVE);
@@ -276,9 +341,10 @@ function applyRemoval(mupdf: MuRemovalRuntime, bytes: Uint8Array, pages: Readonl
 }
 
 function pagesWithLetters(mupdf: MuRemovalRuntime, bytes: Uint8Array, pages: ReadonlySet<number>, wanted: Wanted): ReadonlySet<number> {
-  return withDocument(mupdf, bytes, (doc) => new Set([...pages].filter((index) => withPage(doc, index, (page, { x0, y0 }) => {
+  return withDocument(mupdf, bytes, (doc) => new Set([...pages].filter((index) => withPage(doc, index, (page, { x0, y0, width, height }) => {
     const lines = readLines(page, [x0, y0]);
-    return (wanted.get(index) ?? []).some((p) => lettersIn(lines, p.rect, COVERED).length > 0);
+    const { glyphs } = readDrawingOrder(mupdf, page, [1, 0, 0, 1, -x0, -y0], [0, 0, width, height]);
+    return (wanted.get(index) ?? []).some((p) => lettersIn(lines, p.rect, COVERED).length > 0 || marksIn(glyphs, lines, p.rect).length > 0);
   }))));
 }
 
@@ -298,10 +364,9 @@ function pagesNotClean(mupdf: MuRemovalRuntime, bytes: Uint8Array, pages: Readon
     const strict = strictOnes(places);
     const look = looks.get(index);
     if (look === undefined) return true;
-    if (strict.length > 0 && !onlyLooks) {
-      const { art } = readDrawingOrder(mupdf, page, [1, 0, 0, 1, -x0, -y0], [0, 0, width, height]);
-      if (strict.some((p) => art.some((r) => touches(r, p)))) return true;
-    }
+    const { art, glyphs } = readDrawingOrder(mupdf, page, [1, 0, 0, 1, -x0, -y0], [0, 0, width, height]);
+    if (strict.length > 0 && !onlyLooks && strict.some((p) => art.some((r) => touches(r, p)))) return true;
+    if (!lettersInPlace(look, glyphs, places.map((p) => p.rect))) return true;
     const now = render(mupdf, page, width, height);
     if (!looksTheSame(look.picture, now.picture, look.scale, places.map((p) => p.rect))) return true;
     return places.some((p) => p.black && (now.picture.stats(coreOf(p.rect))?.high ?? 0) > 40);
