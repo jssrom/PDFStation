@@ -18,6 +18,13 @@ async function addReport(page: Page): Promise<void> {
   await expect(page.locator('.doc-item')).toHaveCount(1);
 }
 
+/** On phones the buttons of a page card show after a tap on the card; with a mouse they always show. */
+async function showPageButtons(page: Page, pageNumber: number): Promise<void> {
+  const actions = page.locator('.thumb-tile').nth(pageNumber - 1).locator('.thumb-actions');
+  if (!(await actions.isVisible())) await page.locator('.thumb-tile').nth(pageNumber - 1).locator('.thumb-page-badge').click();
+  await expect(actions).toBeVisible();
+}
+
 test('a file dropped on the drop area is added once', async ({ page }) => {
   await open(page, 'merge');
   await page.locator('.dropzone').first().evaluate((zone) => {
@@ -34,17 +41,20 @@ test('every button on a page card can be pressed', async ({ page }) => {
   await open(page, 'organize');
   await addReport(page);
   await expect(page.locator('.thumb-tile')).toHaveCount(3);
-  const covered = await page.locator('.thumb-tile .thumb-actions button').evaluateAll((buttons) =>
-    buttons
-      .filter((button) => {
-        button.scrollIntoView({ block: 'center' });
-        const box = button.getBoundingClientRect();
-        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-        return top === null || !(button === top || button.contains(top));
-      })
-      .map((button) => button.getAttribute('aria-label')),
-  );
-  expect(covered).toEqual([]);
+  for (const n of [1, 2, 3]) {
+    await showPageButtons(page, n);
+    const covered = await page.locator('.thumb-tile').nth(n - 1).locator('.thumb-actions button').evaluateAll((buttons) =>
+      buttons
+        .filter((button) => {
+          button.scrollIntoView({ block: 'center' });
+          const box = button.getBoundingClientRect();
+          const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+          return top === null || !(button === top || button.contains(top));
+        })
+        .map((button) => button.getAttribute('aria-label')),
+    );
+    expect(covered).toEqual([]);
+  }
 });
 
 test('a page that carries its own rotation is shown upright, as every reader shows it', async ({ page }) => {
@@ -58,7 +68,9 @@ test('a page that carries its own rotation is shown upright, as every reader sho
 test('Undo after Continue brings back deleted and turned pages as they were', async ({ page }) => {
   await open(page, 'organize');
   await addReport(page);
+  await showPageButtons(page, 1);
   await page.getByRole('button', { name: 'Rotate page 1', exact: true }).click();
+  await showPageButtons(page, 3);
   await page.getByRole('button', { name: 'Delete page 3', exact: true }).click();
   await expect(page.locator('.thumb-tile')).toHaveCount(2);
   await page.locator('.sticky-action-bar .btn--primary').first().click();
@@ -76,6 +88,7 @@ test('auto-clear empties typed text when its time is up', async ({ page }) => {
   const field = page.locator('.tool-panel input[type="text"]').first();
   await field.fill('Aisha Private');
   await page.getByTestId('header-menu-button').click();
+  await page.getByRole('tab', { name: 'Privacy' }).click();
   await page.locator('select').filter({ has: page.locator('option[value="10"]') }).first().selectOption('10');
   await page.getByTestId('header-menu-button').click();
   await page.clock.runFor(11 * 60_000);
@@ -117,4 +130,41 @@ test('search understands everyday words', async ({ page }) => {
     await expect(page.locator('.command-list [role="option"]').first()).toContainText(tool);
     await page.keyboard.press('Escape');
   }
+});
+
+test('the page jumps to the result after Run', async ({ page }) => {
+  await open(page, 'compress');
+  await addReport(page);
+  await page.locator('.sticky-action-bar .btn--primary').click();
+  const download = page.getByTestId('result-card').getByRole('button', { name: 'Download', exact: true });
+  await expect(download).toBeVisible({ timeout: 60_000 });
+  await expect(download).toBeInViewport();
+  await expect(page.locator('.result-title')).toBeInViewport();
+});
+
+test('phones show two pages in a row, with buttons on the page that was tapped', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phones only');
+  await open(page, 'organize');
+  await addReport(page);
+  const [first, second, third] = await page.locator('.thumb-tile').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, right: r.right })));
+  expect(second?.y).toBe(first?.y);
+  expect(third?.y).toBeGreaterThan(first?.y ?? 0);
+  expect(second?.right).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
+  await expect(page.locator('.thumb-actions:visible')).toHaveCount(0);
+  await showPageButtons(page, 2);
+  await expect(page.locator('.thumb-actions:visible')).toHaveCount(1);
+  // The buttons follow the page when it moves.
+  await page.getByRole('button', { name: 'Move page 2 earlier' }).click();
+  await expect(page.locator('.thumb-tile').first().locator('.thumb-actions')).toBeVisible();
+});
+
+test('the menu has three short parts', async ({ page }) => {
+  await open(page, 'merge');
+  await page.getByTestId('header-menu-button').click();
+  await expect(page.locator('.menu-tabs').getByRole('tab')).toHaveText(['Appearance', 'Privacy', 'About'], { useInnerText: true });
+  await expect(page.getByRole('combobox', { name: 'Language' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Appearance' }).press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Privacy' })).toBeFocused();
+  await expect(page.getByTestId('privacy-badge')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Language' })).toHaveCount(0);
 });

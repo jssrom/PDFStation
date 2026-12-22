@@ -22,7 +22,6 @@ async function assertDesignTokensLoaded(page: Page, expectedTheme: 'dark' | 'lig
 async function setThemeViaSettingsMenu(page: Page, mode: 'light' | 'dark'): Promise<void> {
   const menuBtn = page.getByTestId('header-menu-button');
   await menuBtn.click();
-  // The menu also has a quick theme button with a similar label, so ask for the select box.
   await page.getByRole('combobox', { name: /Theme mode|المظهر/i }).selectOption(mode);
   await menuBtn.click();
 }
@@ -30,7 +29,8 @@ async function setThemeViaSettingsMenu(page: Page, mode: 'light' | 'dark'): Prom
 async function switchLanguageViaMenu(page: Page): Promise<void> {
   const menuBtn = page.getByTestId('header-menu-button');
   await menuBtn.click();
-  await page.getByRole('button', { name: /Switch language|تبديل اللغة/i }).click();
+  const language = page.getByRole('combobox', { name: /Language|اللغة/i });
+  await language.selectOption((await language.inputValue()) === 'ar' ? 'en' : 'ar');
   await menuBtn.click();
 }
 
@@ -47,7 +47,9 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
     // The privacy badge lives in the header menu.
     await page.getByTestId('header-menu-button').click();
+    await page.getByRole('tab', { name: 'الخصوصية' }).click();
     await expect(page.getByTestId('privacy-badge')).toBeVisible();
+    await page.getByRole('tab', { name: 'المظهر' }).click();
     await page.getByTestId('header-menu-button').click();
 
     await assertDesignTokensLoaded(page, 'dark');
