@@ -195,10 +195,15 @@ function lineToItems(chars: readonly CharBox[], pageH: number, cropX0: number): 
     // MuPDF's own order is unreliable in short Arabic runs (table cells came out reversed), so
     // every run is read by position: left to right for digits and Latin, right to left for Arabic.
     // The sort is stable, so a vowel mark stays after the letter it shares a position with.
-    const indexed = run.map((r, i) => ({ r, i }));
+    // A mark drawn over the middle of its letter counts as standing where the letter starts.
+    const letters = run.filter((r) => !/\p{M}/u.test(r.c));
+    const placeOf = (r: CharBox): number =>
+      /\p{M}/u.test(r.c) ? (letters.find((l) => r.x0 >= l.x0 - 0.1 && r.x0 < l.x1 - 0.1)?.x0 ?? r.x0) : r.x0;
+    const isMark = (r: CharBox): number => (/\p{M}/u.test(r.c) ? 1 : 0);
+    const indexed = run.map((r, i) => ({ r, i, x: placeOf(r) }));
     const ordered = (
       kind === 'arabic'
-        ? indexed.sort((a, b) => b.r.x0 - a.r.x0 || a.i - b.i)
+        ? indexed.sort((a, b) => b.x - a.x || isMark(a.r) - isMark(b.r) || a.i - b.i)
         : indexed.sort((a, b) => a.r.x0 - b.r.x0 || a.i - b.i)
     ).map((e) => e.r);
     out.push({
@@ -206,6 +211,7 @@ function lineToItems(chars: readonly CharBox[], pageH: number, cropX0: number): 
       transform: [size, 0, 0, size, x0 + cropX0, pageH - baseline],
       width: Math.max(0.5, x1 - x0),
       fontName: run[0]?.font ?? '',
+      logicalOrder: true,
     });
     run = [];
     kind = null;
@@ -230,6 +236,38 @@ function lineToItems(chars: readonly CharBox[], pageH: number, cropX0: number): 
     run.push(ch);
   }
   flush();
+  return rejoinLoneLetters(out, chars.filter((c) => runKind(c.c) === 'space'));
+}
+
+/**
+ * Puts a word's last letter back on it: "ف" + "ي" is "في". MuPDF hands that letter over apart from
+ * its word, and in some fonts a small gap is left between the two. A letter is only a word of its
+ * own when the file has a space there, so without one it belongs to the word on its right.
+ */
+function rejoinLoneLetters(items: readonly PdfJsTextItem[], spaces: readonly CharBox[]): PdfJsTextItem[] {
+  if (spaces.length === 0) return [...items];
+  const out = [...items];
+  for (const lone of items) {
+    if (!/^\p{Script=Arabic}\p{M}*$/u.test(lone.str ?? '')) continue;
+    const size = lone.transform?.[0] ?? 0;
+    const x0 = lone.transform?.[4] ?? 0;
+    const end = x0 + (lone.width ?? 0);
+    const word = out.find((w) => {
+      const gap = (w.transform?.[4] ?? 0) - end;
+      return w !== lone && /\p{Script=Arabic}\p{M}*$/u.test(w.str ?? '') && gap > -size * 0.2 && gap <= size * 0.3;
+    });
+    const wordX = word?.transform?.[4];
+    if (word === undefined || wordX === undefined) continue;
+    const middle = (end + wordX) / 2;
+    if (spaces.some((s) => (s.x0 + s.x1) / 2 >= x0 && (s.x0 + s.x1) / 2 <= Math.max(wordX, middle) + size * 0.1)) continue;
+    out[out.indexOf(word)] = {
+      ...word,
+      str: `${word.str ?? ''}${lone.str ?? ''}`,
+      width: wordX + (word.width ?? 0) - x0,
+      transform: [...(word.transform ?? []).slice(0, 4), x0, word.transform?.[5] ?? 0],
+    };
+    out.splice(out.indexOf(lone), 1);
+  }
   return out;
 }
 

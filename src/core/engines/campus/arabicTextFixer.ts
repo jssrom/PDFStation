@@ -25,6 +25,7 @@ interface PositionedFragment {
   readonly measured: boolean;
   readonly fontSize: number;
   readonly str: string;
+  readonly logicalOrder: boolean;
 }
 
 function joinRowFragmentsWithRealGaps(
@@ -110,7 +111,7 @@ function reconstructColumnLines(
         multiCharArabic.length >= arabicFrags.length * 0.5 &&
         tokenScoreSum <= 0;
 
-      if (looksLogicalRtlPlaced) {
+      if (looksLogicalRtlPlaced || row.every((f) => f.logicalOrder)) {
         const rtlSorted = [...row].sort((a, b) => b.x - a.x);
         return joinRowFragmentsWithRealGaps(rtlSorted, true, false);
       }
@@ -189,6 +190,7 @@ export function reconstructLinesByCoordinates(
       measured,
       fontSize,
       str: cleanItemStr,
+      logicalOrder: item.logicalOrder === true,
     });
   }
   if (fragments.length === 0) return '';
@@ -199,10 +201,13 @@ export function reconstructLinesByCoordinates(
   // Column detection needs real glyph widths: with unmeasured glyphs nothing ever "crosses" the
   // middle, and a one-column vowelled page was split down the middle.
   const unmeasuredShare = fragments.filter((f) => !f.measured).length / fragments.length;
-  if (fragments.length >= 12 && pageSpan >= 280 && unmeasuredShare < 0.2) {
+  // One line of text is never two columns, however its words fall around the middle.
+  const manyLines = Math.max(...fragments.map((f) => f.y)) - Math.min(...fragments.map((f) => f.y)) > 24;
+  if (manyLines && fragments.length >= 12 && pageSpan >= 280 && unmeasuredShare < 0.2) {
     const midX = (minX + maxX) / 2;
     const gutterHalf = Math.max(12, pageSpan * 0.03);
-    const crossing = fragments.filter((f) => f.x < midX - gutterHalf && f.x + f.width > midX + gutterHalf);
+    // A word lying inside the gutter counts too: it would land in both columns and appear twice.
+    const crossing = fragments.filter((f) => (f.x < midX - gutterHalf) === (f.x + f.width > midX + gutterHalf));
     const leftCol = fragments.filter((f) => f.x + f.width <= midX + gutterHalf);
     const rightCol = fragments.filter((f) => f.x >= midX - gutterHalf);
     if (crossing.length === 0 && leftCol.length >= 4 && rightCol.length >= 4) {

@@ -12,6 +12,8 @@ export interface PdfJsTextItem {
   readonly width?: number;
   readonly transform?: readonly number[];
   readonly fontName?: string;
+  /** Set on items rebuilt from MuPDF: Arabic letters are in reading order for certain. */
+  readonly logicalOrder?: true;
 }
 
 export interface PdfJsPage {
