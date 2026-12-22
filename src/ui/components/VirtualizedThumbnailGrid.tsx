@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -300,7 +301,8 @@ export function VirtualizedThumbnailGrid({
   const [dragFromIndex, setDragFromIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
-  useEffect(() => {
+  // Measured before the first drawing: measuring after it showed the wide layout for a moment on phones.
+  useLayoutEffect(() => {
     const el = containerRef.current;
     if (el === null) return;
     const updateSize = (): void => { setViewportWidth(el.clientWidth); setViewportHeight(el.clientHeight); };
