@@ -134,7 +134,8 @@ export function ToolSidebar({
       )}
 
       {TOOL_JOB_GROUPS.map((group) => {
-        const items = visibleTools.filter((t) => t.group === group.id);
+        // Tools for everyday use come first in each group.
+        const items = visibleTools.filter((t) => t.group === group.id).sort((a, b) => Number(b.audiences.includes('everyday')) - Number(a.audiences.includes('everyday')));
         if (items.length === 0) return null;
         const isCollapsed = !isGroupOpen(group.id, items.some((t) => t.id === activePrimaryId));
 

@@ -53,3 +53,29 @@ export function triggerArtifactDownload(artifact: OutputArtifact): void {
     activeObjectUrls.delete(objectUrl);
   }, REVOKE_DELAY_MS);
 }
+
+interface SaveWindow {
+  showSaveFilePicker?(options: { readonly suggestedName: string; readonly types: readonly { readonly accept: Readonly<Record<string, readonly string[]>> }[] }): Promise<{
+    readonly name: string;
+    createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void> }>;
+  }>;
+}
+
+export const canChoosePlace = (): boolean => typeof window !== 'undefined' && typeof (window as SaveWindow).showSaveFilePicker === 'function';
+
+/** Asks where to save the file and under which name (Chrome and Edge on computers). Returns the name, or null when closed. */
+export async function saveArtifactAs(artifact: OutputArtifact): Promise<string | null> {
+  const ending = extensionForMime(artifact.mimeType);
+  const page = window as SaveWindow;
+  if (page.showSaveFilePicker === undefined) return null;
+  try {
+    const handle = await page.showSaveFilePicker({ suggestedName: sanitizeFileName(artifact.fileName, ending), types: [{ accept: { [artifact.mimeType]: [ending] } }] });
+    const out = await handle.createWritable();
+    await out.write(new Blob([artifact.buffer], { type: artifact.mimeType }));
+    await out.close();
+    return handle.name;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return null;
+    throw error;
+  }
+}

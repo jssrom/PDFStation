@@ -275,8 +275,8 @@ describe('Real Arabic PDFs: text extraction tools', () => {
   });
 
   it('Arabic Text Fixer: says when a page needs OCR instead of passing broken text for good', SLOW, async () => {
-    expect(await fixText('scanned-report-page-1.pdf')).toContain('استخراج النص من PDF أو صورة');
-    expect(await fixText('weasyprint-habibi.pdf')).toContain('OCR Scanned PDF or Photo');
+    expect(await fixText('scanned-report-page-1.pdf')).toContain('قراءة النص من الصور والمسح');
+    expect(await fixText('weasyprint-habibi.pdf')).toContain('Read Text in Scans & Photos');
     expect(await fixText('chrome-exam-notice.pdf')).not.toContain('OCR');
 
     const scanned = await extractArabicTextFromPdfBuffer(load('scanned-report-page-1.pdf'));

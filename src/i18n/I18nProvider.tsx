@@ -30,6 +30,9 @@ interface I18nContextValue {
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 function resolveInitialLocale(): Locale {
+  // Pages in one language, such as /en/tools/merge/, open the app in that language (?lang=en).
+  const asked = new URLSearchParams(window.location.search).get('lang');
+  if (asked === 'ar' || asked === 'en') return asked;
   try {
     const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
     if (saved === 'ar' || saved === 'en') return saved;

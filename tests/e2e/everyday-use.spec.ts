@@ -157,7 +157,7 @@ test('a damaged file is flagged when it is added, with the fix beside it', async
 
 test('search understands everyday words', async ({ page }) => {
   await open(page, 'merge');
-  for (const [words, tool] of [['باسورد', 'Protect with Password'], ['حذف صفحة', 'Organize & Rotate Pages'], ['تفريغ', 'OCR Scanned PDF or Photo'], ['make it smaller', 'Compress PDF']] as const) {
+  for (const [words, tool] of [['باسورد', 'Protect with Password'], ['حذف صفحة', 'Organize & Rotate Pages'], ['تفريغ', 'Read Text in Scans & Photos'], ['make it smaller', 'Compress PDF']] as const) {
     await page.keyboard.press('Control+k');
     await page.locator('.command-input').fill(words);
     await expect(page.locator('.command-list [role="option"]').first()).toContainText(tool);
@@ -201,4 +201,49 @@ test('the menu has three short parts', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Privacy' })).toBeFocused();
   await expect(page.getByTestId('privacy-badge')).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Language' })).toHaveCount(0);
+});
+
+test('a search such as "under 2 MB" opens the tool with that size filled in', async ({ page }) => {
+  await open(page, 'merge');
+  await page.keyboard.press('Control+k');
+  await page.locator('.command-input').fill('under 1.5 mb');
+  await expect(page.locator('.command-list [role="option"]').first()).toContainText('Make the file smaller than 1.5 MB');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.tool-intro-title')).toHaveText('Compress PDF');
+  await expect(page.locator('.tool-panel input[type="number"]').first()).toHaveValue('1.5');
+});
+
+test('the home page leads to Check Redaction, and a link can choose the language', async ({ page }) => {
+  await page.addInitScript(() => { window.localStorage.setItem('pdfstation.spotlight.v55.dismissed', '1'); });
+  await page.goto('/?lang=ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await page.goto('/?lang=en');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  await expect(page.locator('.intent-card')).toHaveCount(8);
+  await page.locator('.studio-lead').click();
+  await expect(page.locator('.tool-intro-title')).toHaveText('Check Redaction');
+});
+
+test('after a download people are asked whether it worked, and nothing is sent', async ({ page }) => {
+  await open(page, 'compress');
+  await addReport(page);
+  await page.locator('.sticky-action-bar .btn--primary').click();
+  const card = page.getByTestId('result-card');
+  await card.getByRole('button', { name: 'Download', exact: true }).click({ timeout: 60_000 });
+  const question = card.getByRole('group', { name: 'Did it work?' });
+  await expect(question).toContainText('Your answer is not sent anywhere.');
+  await question.getByRole('button', { name: 'No' }).click();
+  await question.getByRole('button', { name: 'Tell us' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Exact draft that will open in GitHub');
+});
+
+test('on an iPhone or iPad, "Install the app" shows the three steps', async ({ page, browserName }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem('pdftoolbox.locale', 'en');
+    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)' });
+  });
+  await page.goto('/');
+  test.skip(browserName === 'chromium' && (await page.getByRole('button', { name: 'Install the app' }).count()) === 0, 'installed or not offered');
+  await page.getByRole('button', { name: 'Install the app' }).click();
+  await expect(page.getByRole('dialog', { name: 'Install the app' }).getByRole('listitem')).toHaveCount(3);
 });
