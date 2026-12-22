@@ -97,7 +97,7 @@ export function WatermarkPreview({ page, renderPage, pageWidthMm, pageHeightMm, 
 
   return (
     <figure className="page-preview">
-      <div className="page-preview-sheet" style={{ aspectRatio: `${String(w)} / ${String(h)}` }}>
+      <div className="page-preview-sheet" style={{ aspectRatio: `${String(w)} / ${String(h)}`, inlineSize: `min(100%, ${String(Math.round(Math.min(280, (360 * w) / h)))}px)` }}>
         <canvas ref={canvasRef} hidden={aspect === 0} />
         <svg viewBox={`0 0 ${String(w)} ${String(h)}`} role="img" aria-label={isAr ? 'معاينة على صفحتك الأولى' : 'Preview on your first page'} fontFamily={`${FONT}, sans-serif`}>
           {mark !== '' && (

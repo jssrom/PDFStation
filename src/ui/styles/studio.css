@@ -265,7 +265,7 @@ body{min-block-size:100vh;background:var(--bg-app)}
 
 /* Preview on the user's own first page. */
 .page-preview{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
-.page-preview-sheet{position:relative;inline-size:min(260px,100%);max-block-size:360px;background:#fff;border:1px solid var(--border-subtle);border-radius:6px;overflow:hidden;direction:ltr}
+.page-preview-sheet{position:relative;background:#fff;border:1px solid var(--border-subtle);border-radius:6px;overflow:hidden;direction:ltr}
 .page-preview-sheet canvas,.page-preview-sheet svg{position:absolute;inset:0;inline-size:100%;block-size:100%}
 .page-preview figcaption{margin:0;flex:1 1 160px}
 @media(max-width:700px){.unified-tool-frame .actions-row>.micro-guide-bar{flex:1 0 100%!important}}
