@@ -66,7 +66,7 @@ export const TOOL_MICRO_GUIDES: Readonly<Record<ActiveWorkspaceTool, ToolMicroGu
   'extract-palette': { ar: 'يحلّل الصفحة ويستخرج أبرز الألوان السائدة برموز Hex وRGB مع بطاقة ألوان PDF وملف متغيرات CSS.', en: 'Extracts dominant colours from a page into copyable Hex values, a CSS variables file, and a Swatch Card PDF.' },
   'print-preflight': { ar: 'افحص الملف قبل المطبعة للتأكد من تطابق المقاسات وجودة الصور والخطوط.', en: 'Check page sizes, image resolution, and embedded fonts before printing.' },
   'strip-header-footer': { ar: 'أزل روابط المواقع والترويسات المزعجة من أعلى وأسفل صفحات المقالات.', en: 'Remove repetitive headers, footers, or website URLs from page edges.' },
-  'share-safe-preset': { ar: 'ضغطة واحدة: مسح البيانات الوصفية + علامة مائية باسمك + قفل التعديل.', en: 'One click: wipe metadata + add attribution watermark + edit lock.' },
+  'share-safe-preset': { ar: 'ضغطة واحدة: إزالة التعليقات والأسماء والأكواد والبيانات الوصفية + علامة مائية باسمك + قفل التعديل.', en: 'One click: remove comments, names, scripts and metadata + add your watermark + edit lock.' },
   'run-pipeline': { ar: 'احفظ سلسلة خطوات متكررة (مثل: توحيد A4 ← مسح بيانات ← ضغط) وشغّلها بضغطة.', en: 'Chain multiple tools into a saved one-click recipe.' },
   'id-card-merge': { ar: 'ضع وجهي البطاقة الشخصية أو الرخصة في صفحة A4 واحدة بحجمها الحقيقي للطباعة.', en: 'Place front & back of an ID/license on one A4 page at real card size.' },
   'type-and-fill': { ar: 'اكتب نصوصاً أو ضع علامة صح (✓) أو دائرة (○) فوق أي استمارة PDF مصوّرة.', en: 'Type text or place checkmarks (✓) and circles (○) on any scanned form.' },

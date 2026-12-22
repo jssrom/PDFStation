@@ -1,7 +1,11 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { PdfToolboxDomainError } from '../../errors';
 import type { OutputArtifact } from '../../types';
 import { getLocalIsoDate, sanitizeFileName } from '../../utils/securityUtils';
 import { computePdfSha256Hex } from '../designer/bookProductionEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
+import { removeActiveContent, removeComments } from '../wasm/activeContent';
+import { assertHasPages, loadMuPdfWasm } from '../wasm/wasmLoader';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -33,6 +37,8 @@ export async function executePortalLegalCleanroomExport(
     ignoreEncryption: true,
     throwOnInvalidObject: false,
   });
+
+  if (doc.isEncrypted) throw new PdfToolboxDomainError('ENCRYPTED_PDF_REQUIRES_PASSWORD', 'Remove the password first.');
 
   // 1. Flatten AcroForm fields if present
   let flattenedForms = false;
@@ -92,7 +98,19 @@ export async function executePortalLegalCleanroomExport(
     }
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  // 5. Scripts and program links anywhere else (form fields, link chains), and comments with their authors
+  const mupdf = await loadMuPdfWasm();
+  const muDoc = mupdf.PDFDocument.openDocument(await savePdfClean(doc), 'application/pdf');
+  let saved: Uint8Array;
+  try {
+    assertHasPages(muDoc);
+    removeActiveContent(muDoc);
+    removeComments(muDoc, true);
+    muDoc.getTrailer().delete('Info');
+    saved = muDoc.saveToBuffer('garbage=4,compress').asUint8Array();
+  } finally {
+    muDoc.destroy();
+  }
   const pdfBuf = toIndependentBuffer(saved);
   const sha256Hex = await computePdfSha256Hex(pdfBuf);
   const pdfName = sanitizeFileName(`${outputBaseName.replace(/\.pdf$/i, '')}-cleanroom`, '.pdf');
