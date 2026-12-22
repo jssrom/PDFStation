@@ -29,6 +29,7 @@ import {
 } from '../../utils/pressReadinessUtils';
 import { getLocalIsoDate, sanitizeFileName, sanitizeForWinAnsi, sanitizeZipEntryName } from '../../utils/securityUtils';
 import { computePdfSha256Hex } from './bookProductionEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -335,7 +336,7 @@ export async function exportDimensionedJacketOverlayPdf(
     },
   );
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   return {
     fileName: sanitizeFileName(outputFileName, '.pdf'),
     mimeType: 'application/pdf',
@@ -464,7 +465,7 @@ export async function auditRepeatedArtworkAndContactSheet(
     }
   }
 
-  const saved = await sheetDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(sheetDoc);
   return {
     groups,
     contactSheetArtifact: {
@@ -564,7 +565,7 @@ export async function exportPressCorrectionsPackPdf(
     y -= cardH + 12;
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   return {
     fileName: sanitizeFileName(outputFileName, '.pdf'),
     mimeType: 'application/pdf',

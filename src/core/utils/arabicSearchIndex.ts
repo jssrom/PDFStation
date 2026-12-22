@@ -29,6 +29,8 @@ export interface SearchMatchPreview {
   readonly matchedText: string;
   readonly term?: string;
   readonly box: RedactionBox;
+  /** Set when the match is not in the page text but in a comment, a form field or a link address. */
+  readonly hiddenIn?: 'comment' | 'form-field' | 'link';
 }
 
 export interface RedactionTermStat {
@@ -366,4 +368,22 @@ export function pageMatchesAnyNormalizedPattern(
     }
   }
   return false;
+}
+
+/** The search terms found in a plain string (a comment, a form value, a web address). */
+export function matchedTermsInText(text: string, rawTerms: readonly string[], caseSensitive: boolean): readonly string[] {
+  const spaced = normalizeArabicForSearch(text, caseSensitive).replace(/\s+/g, ' ');
+  const compact = spaced.replace(/\s+/g, '');
+  const hits: string[] = [];
+  for (const spec of compileNormalizedTermSpecs(rawTerms, caseSensitive)) {
+    spec.spacedRx.lastIndex = 0;
+    if (spec.compactRx !== null) spec.compactRx.lastIndex = 0;
+    // Regular expressions are also tried on the text as written (an address keeps its exact form).
+    if (spec.spacedRx.test(spaced) || (spec.compactRx?.test(compact) ?? false)) hits.push(spec.rawTerm);
+    else if (spec.isRegex) {
+      spec.spacedRx.lastIndex = 0;
+      if (spec.spacedRx.test(text)) hits.push(spec.rawTerm);
+    }
+  }
+  return hits;
 }

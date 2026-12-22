@@ -7,6 +7,7 @@ import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import type { ProgressCallback } from './structuralEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const ARABIC_INDIC_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'] as const;
 
@@ -137,7 +138,7 @@ export async function executeWatermarkAndNumbering(
     }
   }
 
-  const outBytes = await doc.save({ useObjectStreams: true });
+  const outBytes = await savePdfClean(doc);
   onProgress?.(100, 'done');
   return [
     {

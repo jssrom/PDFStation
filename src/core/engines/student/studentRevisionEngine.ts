@@ -18,6 +18,7 @@ import { escapeCsvCell } from '../campus/extractionEngine';
 import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { attachRootOutlines, type OutlineEntrySpec } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 const PT_TO_MM = 25.4 / 72;
 
@@ -442,7 +443,7 @@ export async function executeCheatSheetBuilder(
     session.destroy();
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -538,7 +539,7 @@ export async function executeCoursePackBuilder(
     lectureRecords.push({ title: detectedTitle, startPage1: dividerIdx + 1 });
 
     const srcDoc = await PDFDocument.load(rawBytes, { updateMetadata: false });
-    const copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+    const copied = await copyPagesClean(outDoc, srcDoc, srcDoc.getPageIndices());
     for (const cp of copied) outDoc.addPage(cp);
 
     onProgress(15 + Math.round(((i + 1) / op.documentIds.length) * 75), 'assembling-course-pack');
@@ -566,7 +567,7 @@ export async function executeCoursePackBuilder(
   });
 
   attachRootOutlines(outDoc, outlines);
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -643,7 +644,7 @@ export async function executeCleanNotebookScans(
     session.destroy();
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -699,7 +700,7 @@ export async function executePastPaperSelfTest(
     });
   });
 
-  const practiceBytes = await practiceDoc.save({ useObjectStreams: true });
+  const practiceBytes = await savePdfClean(practiceDoc);
   onProgress(90, 'packaging-selftest');
 
   if (!op.bundleAnswerKeyZip) {

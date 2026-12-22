@@ -3,6 +3,7 @@ import { type OutputArtifact } from '../../types';
 import { getLocalIsoDate, neutralizeCsvFormula, sanitizeFileName } from '../../utils/securityUtils';
 import { cleanArabicExtractedText, normalizeArabicKeyForMatch } from '../arabic/arabicTextCore';
 import { purgeAllMetadataObjectsFromDoc } from '../structural/structuralEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -118,7 +119,7 @@ export async function prepareDoubleBlindManuscriptPdf(
     }
   });
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   const md = [
     `# Double-Blind Review Preparation Report (${getLocalIsoDate()})`,
     `- Author/Creator/XMP Metadata: **Purged**`,

@@ -4,6 +4,7 @@ import type { OutputArtifact } from '../../types';
 import { compareVectorLogoPaths, type VectorLogoComparisonResult } from '../../utils/printShopUtils';
 import { getLocalIsoDate, sanitizeFileName } from '../../utils/securityUtils';
 import { parsePdfVectorPathSegments } from './pressReadinessEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -182,7 +183,7 @@ export async function remediatePdfCompliance(
     manualCaveats.push('Verify unembedded third-party fonts in Font Inspector if source PDF used non-embedded fonts.');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   const suffix = isPdfA ? 'pdfa-2b' : 'pdfx-4';
   return {
     target,

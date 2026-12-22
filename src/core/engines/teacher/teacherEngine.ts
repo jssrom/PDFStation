@@ -35,6 +35,8 @@ import { generateQrMatrix } from '../everyday/qrEncoder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { mergeGradeIntoRosterCsv } from './teacherExpansionEngine';
+import { findHiddenTextMatches, type HiddenTextMatch } from '../../utils/pdfAnnotationText';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -198,10 +200,10 @@ export async function executeExamBuilder(
   for (const docId of op.documentIds) {
     const src = await PDFDocument.load(getBytes(sourceBuffers, docId), { updateMetadata: false });
     const indices = Array.from({ length: src.getPageCount() }, (_, i) => i);
-    const copied = await combinedSource.copyPages(src, indices);
+    const copied = await copyPagesClean(combinedSource, src, indices);
     for (const p of copied) combinedSource.addPage(p);
   }
-  const combinedBytes = await combinedSource.save({ useObjectStreams: true });
+  const combinedBytes = await savePdfClean(combinedSource);
   const totalPages = combinedSource.getPageCount();
   const shuffleSeed = 20261217 + totalPages * 31;
 
@@ -211,7 +213,7 @@ export async function executeExamBuilder(
   ): Promise<Uint8Array> => {
     const srcDoc = await PDFDocument.load(combinedBytes, { updateMetadata: false });
     const outDoc = await PDFDocument.create();
-    const copied = await outDoc.copyPages(srcDoc, [...pageOrder]);
+    const copied = await copyPagesClean(outDoc, srcDoc, [...pageOrder]);
     for (const p of copied) outDoc.addPage(p);
 
     const { regular, bold, hasUnicode } = await resolveTeacherFonts(outDoc, op.arabicFontBytes);
@@ -268,7 +270,7 @@ export async function executeExamBuilder(
       });
     }
 
-    return await outDoc.save({ useObjectStreams: true });
+    return await savePdfClean(outDoc);
   };
 
   onProgress(20, 'building-version-a');
@@ -331,7 +333,7 @@ export async function executeExamBuilder(
       ky -= 22;
     });
   }
-  const keyBytes = await keyDoc.save({ useObjectStreams: true });
+  const keyBytes = await savePdfClean(keyDoc);
 
   onProgress(92, 'archiving-versions-zip');
   const zipInput: Zippable = {
@@ -402,7 +404,7 @@ export async function executeClassListPersonalize(
       if (op.includeQrCode && pIdx === 0) drawQrOnPage(page, `${student.id}|${student.name}`, geom.visualWidth - 64, geom.visualHeight - 66, 48);
     }
 
-    const saved = await doc.save({ useObjectStreams: true });
+    const saved = await savePdfClean(doc);
     const entryName = sanitizeZipEntryName(`${student.id}_${student.name}.pdf`);
     zipInput[entryName] = [saved, { level: 0 }];
     onProgress(10 + Math.round(((i + 1) / roster.length) * 80), 'personalizing-class-pdfs');
@@ -555,7 +557,7 @@ export async function executeTapToGrade(
     }
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   const artifacts: OutputArtifact[] = [
     { fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) },
   ];
@@ -664,7 +666,7 @@ export async function executeBubbleAnswerSheet(
 
   doc.setSubject(`OMR-TEMPLATE:v1;Q=${String(qCount)};C=${String(choices.length)};PAGE=A4`);
   doc.setKeywords(['OMR-TEMPLATE:v1', `Q:${String(qCount)}`, `C:${String(choices.length)}`]);
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -718,7 +720,7 @@ export async function executeAccessibleHandout(
     onProgress(15 + Math.round(((i + 1) / embedded.length) * 80), 'scaling-large-print');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -731,6 +733,10 @@ export async function executeAccessibleHandout(
  * Bug 10: Scans a PDF locally and returns a reviewable preview of every search-redaction
  * match (page number, matched snippet, and box) BEFORE burning pixels into flat images.
  */
+function hiddenMatchToPreview(match: HiddenTextMatch): SearchMatchPreview {
+  return { pageNumber: match.pageIndex + 1, matchedText: match.text, term: match.term, box: match.box, hiddenIn: match.kind };
+}
+
 export async function previewRedactBySearchMatches(
   buffer: ArrayBuffer,
   patternsText: string,
@@ -765,6 +771,9 @@ export async function previewRedactBySearchMatches(
         page.cleanup();
       }
     }
+    // Same order as the redaction itself, because matches are unticked by their number.
+    const hidden = findHiddenTextMatches(await PDFDocument.load(buffer, { updateMetadata: false }), rawTerms, caseSensitive);
+    previews.push(...hidden.map(hiddenMatchToPreview));
     return { previews, totalPages: pdfJsDoc.numPages, pagesWithTextLayer };
   } finally {
     textSource.close();
@@ -808,6 +817,7 @@ export async function executeRedactBySearch(
   const termCounts = new Map<string, number>(rawTerms.map((t) => [t, 0]));
   const termPages = new Map<string, Set<number>>(rawTerms.map((t) => [t, new Set<number>()]));
   let damagedTextLayerDetected = false;
+  const pagesWithoutText: number[] = [];
 
   try {
     for (let i = 0; i < pdfJsDoc.numPages; i += 1) {
@@ -815,6 +825,7 @@ export async function executeRedactBySearch(
       try {
         const vp = page.getViewport({ scale: 1 });
         const tc = await page.getTextContent();
+        if (!tc.items.some((it) => (it.str ?? '').trim().length > 0)) pagesWithoutText.push(i + 1);
         if (assessTextLayerHealth(tc.items).isDamagedArabicLayer) {
           damagedTextLayerDetected = true;
         }
@@ -838,6 +849,16 @@ export async function executeRedactBySearch(
     await pdfJsDoc.destroy();
   }
 
+  // Comments, form fields and link addresses are not page text, but they hold names too.
+  const pageTextMatchCount = boxes.length;
+  const hiddenMatches = findHiddenTextMatches(await PDFDocument.load(bytes, { updateMetadata: false }), rawTerms, op.caseSensitive);
+  for (const match of hiddenMatches) {
+    boxes.push(match.box);
+    allPreviews.push(hiddenMatchToPreview(match));
+    termCounts.set(match.term, (termCounts.get(match.term) ?? 0) + 1);
+    termPages.get(match.term)?.add(match.pageIndex + 1);
+  }
+
   const termStats: RedactionTermStat[] = rawTerms.map((term) => ({
     term,
     matchCount: termCounts.get(term) ?? 0,
@@ -846,10 +867,21 @@ export async function executeRedactBySearch(
   const missedTerms = termStats.filter((s) => s.matchCount === 0).map((s) => s.term);
 
   const excludedSet = new Set(op.excludedMatchIndices ?? []);
-  const selectedBoxes = boxes.filter((_, idx) => !excludedSet.has(idx));
+  const selectedMatches = boxes.filter((_, idx) => !excludedSet.has(idx));
+  const selectedHidden = hiddenMatches.filter((_, idx) => !excludedSet.has(pageTextMatchCount + idx));
+  // Text painted on the page gets a black box; a comment or a link address is taken out instead.
+  const selectedBoxes = [
+    ...boxes.slice(0, pageTextMatchCount).filter((_, idx) => !excludedSet.has(idx)),
+    ...selectedHidden.filter((m) => m.visible).map((m) => m.box),
+  ];
+  const annotationsToRemove = new Map<number, Set<number>>();
+  for (const m of selectedHidden) {
+    if (m.visible) continue;
+    annotationsToRemove.set(m.pageIndex, (annotationsToRemove.get(m.pageIndex) ?? new Set<number>()).add(m.annotIndex));
+  }
   const selectedPreviews = allPreviews.filter((_, idx) => !excludedSet.has(idx));
 
-  if (selectedBoxes.length === 0) {
+  if (selectedMatches.length === 0) {
     throw new PdfToolboxDomainError(
       'EMPTY_PAGE_SELECTION',
       damagedTextLayerDetected
@@ -868,6 +900,7 @@ export async function executeRedactBySearch(
     },
     sourceBuffers,
     (pct, stage) => { onProgress(40 + Math.round(pct * 0.42), stage); },
+    annotationsToRemove,
   );
 
   onProgress(85, 'verifying-redaction');
@@ -893,6 +926,13 @@ export async function executeRedactBySearch(
         }
       } finally {
         await verifyDoc.destroy();
+      }
+      const leftBehind = findHiddenTextMatches(await PDFDocument.load(redactedBuf, { updateMetadata: false }), rawTerms, op.caseSensitive)[0];
+      if (leftBehind !== undefined) {
+        throw new PdfToolboxDomainError(
+          'UNKNOWN_PROCESSING_ERROR',
+          `Redaction verification failed: matched text still present in a ${leftBehind.kind} on page ${String(leftBehind.pageIndex + 1)}. Output aborted for safety.`,
+        );
       }
     }
 
@@ -941,7 +981,7 @@ export async function executeRedactBySearch(
     }
   }
 
-  const isPartial = missedTerms.length > 0 || excludedSet.size > 0 || !pixelCoverageVerified;
+  const isPartial = missedTerms.length > 0 || excludedSet.size > 0 || !pixelCoverageVerified || pagesWithoutText.length > 0;
   const warningParts: string[] = [];
   if (missedTerms.length > 0) {
     warningParts.push(`Missed term(s) with 0 matches: ${missedTerms.join(', ')}. Review pages carefully before sharing.`);
@@ -949,11 +989,14 @@ export async function executeRedactBySearch(
   if (damagedTextLayerDetected) {
     warningParts.push('Fragmented Arabic text layer detected — run Offline OCR first if any word was missed.');
   }
+  if (pagesWithoutText.length > 0) {
+    warningParts.push(`Page(s) ${pagesWithoutText.slice(0, 12).join(', ')} are pictures with no text to search. Run Offline OCR first, or black out names there by hand.`);
+  }
   const warningNote = warningParts.length > 0 ? warningParts.join(' ') : undefined;
 
   const statusHeading = isPartial
-    ? `# Search Redaction Summary — PARTLY DONE (${String(selectedBoxes.length)} region(s) redacted · ${String(missedTerms.length)} term(s) had 0 matches)`
-    : `# Search Redaction Summary (${String(selectedBoxes.length)} matched region(s) permanently redacted & pixel-verified)`;
+    ? `# Search Redaction Summary — PARTLY DONE (${String(selectedMatches.length)} region(s) redacted · ${String(missedTerms.length)} term(s) had 0 matches)`
+    : `# Search Redaction Summary (${String(selectedMatches.length)} matched region(s) permanently redacted & pixel-verified)`;
 
   const previewLines = [
     statusHeading,
@@ -968,18 +1011,18 @@ export async function executeRedactBySearch(
     '',
     '## Redacted Regions',
     ...selectedPreviews.slice(0, 40).map(
-      (pv, idx) => `- #${String(idx + 1)} **Page ${String(pv.pageNumber)}:** \`${pv.matchedText}\``,
+      (pv, idx) => `- #${String(idx + 1)} **Page ${String(pv.pageNumber)}${pv.hiddenIn !== undefined ? ` (${pv.hiddenIn})` : ''}:** \`${pv.matchedText}\``,
     ),
   ];
 
   onProgress(100, 'done');
   return {
     artifacts,
-    matchCount: selectedBoxes.length,
+    matchCount: selectedMatches.length,
     extractedText: previewLines.join('\n'),
     redactionReport: {
       status: isPartial ? 'partial' : 'verified',
-      totalMatchedRegions: selectedBoxes.length,
+      totalMatchedRegions: selectedMatches.length,
       missedTerms,
       termStats,
       pixelCoverageVerified,
@@ -1019,7 +1062,7 @@ export async function executePerPageQr(
     onProgress(15 + Math.round(((i + 1) / Math.max(1, pages.length)) * 80), 'stamping-per-page-qrs');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -1108,7 +1151,7 @@ export async function executeSignInSheetGenerator(
     onProgress(15 + Math.round(((p + 1) / totalPages) * 80), 'drawing-attendance-pages');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -1180,9 +1223,9 @@ export async function executeSplitSubmissions(
     const indices = groups[g];
     if (indices === undefined || indices.length === 0) continue;
     const subDoc = await PDFDocument.create();
-    const copied = await subDoc.copyPages(srcDoc, indices);
+    const copied = await copyPagesClean(subDoc, srcDoc, indices);
     for (const p of copied) subDoc.addPage(p);
-    const saved = await subDoc.save({ useObjectStreams: true });
+    const saved = await savePdfClean(subDoc);
     const numLabel = String(g + 1).padStart(3, '0');
     zipInput[sanitizeZipEntryName(`${op.outputBaseName}_student_${numLabel}.pdf`)] = [saved, { level: 0 }];
     onProgress(55 + Math.round(((g + 1) / groups.length) * 35), 'packaging-submissions');

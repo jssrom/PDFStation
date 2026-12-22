@@ -27,6 +27,7 @@ import { escapeCsvCell } from '../campus/extractionEngine';
 import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { executeColorPreflight, executeFontInspector } from './designerPrintEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const PT_TO_MM = 25.4 / 72;
 
@@ -169,7 +170,7 @@ export async function executePageBoxInspector(
     ...rows.map((r) => [String(r.pageNumber), escapeCsvCell(r.mediaMm), escapeCsvCell(r.cropMm), escapeCsvCell(r.bleedMm), escapeCsvCell(r.trimMm)].join(',')),
   ];
 
-  const savedPdf = await doc.save({ useObjectStreams: true });
+  const savedPdf = await savePdfClean(doc);
   const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
   onProgress(100, 'done');
   return {
@@ -343,7 +344,7 @@ export async function executePlateSeparations(
     session.destroy();
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   const notes = [
     `# Separation Plates Preview (Page ${String(targetIdx + 1)}: ${plates.join(', ')})`,
     spotPages.length > 0
@@ -424,7 +425,7 @@ export async function executeHairlineFinder(
   ];
   const csvRows = ['Page,Stroke Width (pt)', ...hits.map((h) => `${String(h.pageNumber)},${String(h.strokeWidthPt)}`)];
 
-  const proofPdf = await doc.save({ useObjectStreams: true });
+  const proofPdf = await savePdfClean(doc);
   const csvBytes = new TextEncoder().encode(`\uFEFF${csvRows.join('\n')}`);
   onProgress(100, 'done');
   return {
@@ -697,7 +698,7 @@ export async function executePrintHandoffPackage(
     y -= 17;
   }
 
-  const ticketPdfBytes = await ticketDoc.save({ useObjectStreams: true });
+  const ticketPdfBytes = await savePdfClean(ticketDoc);
   const zipInput: Zippable = {};
   zipInput[sanitizeZipEntryName(`01_APPROVED_${op.fileName}`)] = [origBytes, { level: 0 }];
   zipInput['02_JOB_TICKET.pdf'] = [ticketPdfBytes, { level: 0 }];

@@ -36,6 +36,7 @@ import { attachRootOutlines, type OutlineEntrySpec } from '../structural/outline
 import { executeStructuralOperation, type ProgressCallback } from '../structural/structuralEngine';
 import { COMPRESSION_PRESETS } from '../wasm/compressionProfiles';
 import { executeWasmOperation } from '../wasm/wasmEngine';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -254,8 +255,8 @@ export async function executeCollateDuplex(
     : Array.from({ length: backCount }, (_, i) => i);
 
   const [copiedFronts, copiedBacks] = await Promise.all([
-    frontIndices.length > 0 ? outDoc.copyPages(frontsDoc, frontIndices) : Promise.resolve([]),
-    backIndices.length > 0 ? outDoc.copyPages(backsDoc, backIndices) : Promise.resolve([]),
+    frontIndices.length > 0 ? copyPagesClean(outDoc, frontsDoc, frontIndices) : Promise.resolve([]),
+    backIndices.length > 0 ? copyPagesClean(outDoc, backsDoc, backIndices) : Promise.resolve([]),
   ]);
 
   const maxLen = Math.max(copiedFronts.length, copiedBacks.length);
@@ -267,7 +268,7 @@ export async function executeCollateDuplex(
     onProgress(25 + Math.round(((i + 1) / Math.max(1, maxLen)) * 65), 'collating-pages');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -325,7 +326,7 @@ export async function executeGroupProjectMerge(
 
     const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, member.documentId), { updateMetadata: false });
     const indices = Array.from({ length: srcDoc.getPageCount() }, (_, idx) => idx);
-    const copied = await outDoc.copyPages(srcDoc, indices);
+    const copied = await copyPagesClean(outDoc, srcDoc, indices);
     for (const p of copied) outDoc.addPage(p);
 
     onProgress(10 + Math.round(((i + 1) / op.members.length) * 75), 'merging-group-sections');
@@ -342,7 +343,7 @@ export async function executeGroupProjectMerge(
     });
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -728,7 +729,7 @@ export async function executeThesisWizard(
     }));
   attachRootOutlines(doc, outlineSpecs);
 
-  const intermediate = await doc.save({ useObjectStreams: true });
+  const intermediate = await savePdfClean(doc);
   onProgress(75, 'applying-mixed-numbering-and-labels');
 
   // Step 5: Mixed Academic Numbering + real PDF /PageLabels (skip cover, roman/abjad for declaration+TOC, 1,2,3 for main chapters!)

@@ -7,6 +7,7 @@ import { drawArabicCanvasFallback } from '../../utils/arabicCanvasFallback';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
 import { containsArabicScript, getLocalIsoDate, prepareArabicPdfText, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { OmrMissedQuestionStat } from '../../utils/top10UpgradesUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -189,7 +190,7 @@ export async function generateRemedialWorksheetPdf(
     }
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   return {
     matchedCount,
     selectedQuestionNumbers: input.lowestQuestions.map((q) => q.questionNumber1),

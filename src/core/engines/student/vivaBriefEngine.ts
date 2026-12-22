@@ -11,6 +11,7 @@ import {
   sanitizeFileName,
   sanitizeForWinAnsi,
 } from '../../utils/securityUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -175,7 +176,7 @@ async function renderSingleVivaBriefPdf(
     y -= 12;
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   return {
     fileName: sanitizeFileName(isExaminer ? 'viva-examiner-private' : 'viva-candidate-clean', '.pdf'),
     mimeType: 'application/pdf',

@@ -27,6 +27,7 @@ import {
 import { escapeCsvCell } from '../campus/extractionEngine';
 import { encodeRgbaBuffer, openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -164,7 +165,7 @@ export async function executeInkCoverageCheck(
     session.destroy();
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return {
     extractedText: reportLines.join('\n'),
@@ -244,7 +245,7 @@ export async function executeCmykSoftProof(
     session.destroy();
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -404,7 +405,7 @@ export async function executeLowResMap(
     ...entries.map((e) => [String(e.pageNumber), escapeCsvCell(e.name), `${String(e.widthPx)}x${String(e.heightPx)}`, String(e.effectivePpi), e.isLowRes ? 'LOW RES' : 'OK'].join(',')),
   ];
 
-  const savedPdf = await doc.save({ useObjectStreams: true });
+  const savedPdf = await savePdfClean(doc);
   const csvBytes = new TextEncoder().encode(`\uFEFF${csvLines.join('\n')}`);
   onProgress(100, 'done');
   return {
@@ -813,7 +814,7 @@ export async function executeGridGuidesOverlay(
     onProgress(20 + Math.round(((i + 1) / Math.max(1, pages.length)) * 75), 'overlaying-guides');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -926,7 +927,7 @@ export async function executePortfolioBuilder(
     onProgress(20 + Math.round(((s + 1) / totalSheets) * 75), 'laying-out-portfolio');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -1043,7 +1044,7 @@ export async function executeClientProofSheet(
     onProgress(20 + Math.round(((s + 1) / totalSheets) * 75), 'building-proof-sheets');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -1113,7 +1114,7 @@ export async function executeExportSpreads(
       onProgress(15 + Math.round(((i + 1) / spreads.length) * 80), 'assembling-spreads');
     }
 
-    const saved = await outDoc.save({ useObjectStreams: true });
+    const saved = await savePdfClean(outDoc);
     onProgress(100, 'done');
     return [{ fileName: sanitizeFileName(`${op.outputBaseName}-spreads`, '.pdf'), mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
   }

@@ -13,6 +13,7 @@ import { buildCompressionReport } from '../wasm/compressionProfiles';
 import { executeSplitBySize } from '../everyday/normalUserToolsEngine';
 import { downsampleEmbeddedImages } from '../wasm/imageDownsampler';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const ARABIC_INDIC = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'] as const;
 const ARABIC_ABJAD = [
@@ -132,7 +133,7 @@ export async function executeTargetSizeCompress(
       strippedDoc.setCreator('');
       strippedDoc.setProducer('');
       strippedDoc.catalog.delete(PDFName.of('Metadata'));
-      finalBytes = await strippedDoc.save({ useObjectStreams: true });
+      finalBytes = await savePdfClean(strippedDoc);
       keptOriginal = false;
     }
     onProgress(100, 'already-under-target');
@@ -343,7 +344,7 @@ export async function executeAcademicCover(
   }
 
   onProgress(85, 'saving-pdf');
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -359,7 +360,7 @@ export async function executeEditBookmarks(
     .filter((b) => b.title.trim().length > 0)
     .map((b) => ({ title: b.title.trim(), targetPageIndex: Math.max(0, Math.min(doc.getPageCount() - 1, b.pageNumber - 1)) }));
   attachRootOutlines(doc, entries);
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -436,7 +437,7 @@ export async function executeMixedNumbering(
     attachPageLabels(doc, labelRanges);
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -478,7 +479,7 @@ export async function executeSignHandwritten(
     });
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }

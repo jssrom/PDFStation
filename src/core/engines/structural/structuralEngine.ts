@@ -16,6 +16,7 @@ import { loadMuPdfWasm } from '../wasm/wasmLoader';
 import { exifOrientationToDegrees, readJpegExifOrientation } from '../../utils/imageExif';
 import { sanitizeZipEntryName } from '../../utils/securityUtils';
 import { resolveSplitGroups } from './pageRangeParser';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 export type ProgressCallback = (percent: number, stage: string) => void;
 
@@ -86,7 +87,7 @@ async function buildDocumentFromPageRefs(
     if (srcDoc === undefined) {
       throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Document not loaded: ${docId}`);
     }
-    const batch = await outputDoc.copyPages(srcDoc, indices);
+    const batch = await copyPagesClean(outputDoc, srcDoc, indices);
     copiedQueues.set(docId, batch);
     copiedDocsCount += 1;
     onProgress(10 + Math.round((copiedDocsCount / Math.max(1, indicesByDoc.size)) * 60), 'copying-pages');
@@ -163,7 +164,7 @@ async function buildDocumentFromPageRefs(
   rebuildAcroFormForPages(outputDoc, assembledOwners, ownerIndexByDoc.size > 1);
 
   onProgress(95, 'saving-pdf');
-  const savedBytes = await outputDoc.save({ useObjectStreams: true });
+  const savedBytes = await savePdfClean(outputDoc);
   onProgress(100, 'done');
 
   return [
@@ -208,8 +209,13 @@ function rebuildAcroFormForPages(
       if (annotDict === undefined) continue;
       if (annotDict.get(PDFName.of('Subtype')) !== PDFName.of('Widget')) continue;
 
-      const parentRef = annotDict.get(PDFName.of('Parent'));
-      const fieldRef = parentRef instanceof PDFRef ? parentRef : annotRef;
+      // The form lists its top-level fields; a box can sit several levels below one.
+      let fieldRef: PDFRef = annotRef;
+      for (let hops = 0; hops < 32; hops += 1) {
+        const parentRef = outputDoc.context.lookupMaybe(fieldRef, PDFDict)?.get(PDFName.of('Parent'));
+        if (!(parentRef instanceof PDFRef)) break;
+        fieldRef = parentRef;
+      }
       const fieldDict = outputDoc.context.lookupMaybe(fieldRef, PDFDict) ?? annotDict;
       const tag = fieldRef.toString();
       if (!seenFieldRefTags.has(tag)) {
@@ -281,7 +287,7 @@ async function executeSplit(
     if (pageIndices === undefined || pageIndices.length === 0) continue;
 
     const partDoc = await PDFDocument.create();
-    const copiedPages = await partDoc.copyPages(srcDoc, [...pageIndices]);
+    const copiedPages = await copyPagesClean(partDoc, srcDoc, [...pageIndices]);
     for (const page of copiedPages) {
       partDoc.addPage(page);
     }
@@ -291,7 +297,7 @@ async function executeSplit(
       false,
     );
 
-    const partBytes = await partDoc.save({ useObjectStreams: true });
+    const partBytes = await savePdfClean(partDoc);
     const partNumber = String(i + 1).padStart(3, '0');
     producedFiles.push({
       name: sanitizeZipEntryName(`${op.outputBaseName}_part_${partNumber}.pdf`),
@@ -386,7 +392,7 @@ async function executeMetadata(
   }
 
   onProgress(70, 'saving-pdf');
-  let savedBytes = await doc.save({ useObjectStreams: true });
+  let savedBytes = await savePdfClean(doc);
 
   if (op.mode === 'wipe-all') {
     onProgress(85, 'garbage-collecting-metadata');
@@ -516,7 +522,7 @@ async function executeImagesToPdf(
   }
 
   onProgress(95, 'saving-pdf');
-  const savedBytes = await doc.save({ useObjectStreams: true });
+  const savedBytes = await savePdfClean(doc);
   onProgress(100, 'done');
 
   return [

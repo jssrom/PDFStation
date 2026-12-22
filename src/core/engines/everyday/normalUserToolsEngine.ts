@@ -18,6 +18,7 @@ import {
 } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -53,9 +54,9 @@ export async function executeSplitBySize(
   const buildRangePdf = async (startIdx: number, endIdx: number): Promise<Uint8Array> => {
     const outDoc = await PDFDocument.create();
     const indices = Array.from({ length: endIdx - startIdx + 1 }, (_, k) => startIdx + k);
-    const copied = await outDoc.copyPages(srcDoc, indices);
+    const copied = await copyPagesClean(outDoc, srcDoc, indices);
     for (const p of copied) outDoc.addPage(p);
-    return await outDoc.save({ useObjectStreams: true });
+    return await savePdfClean(outDoc);
   };
 
   if (srcBytes.byteLength <= maxBytes) {
@@ -324,7 +325,7 @@ export async function executeAutoStraighten(
     await pdfJsDoc.destroy();
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return {
     rotatedPages,
@@ -458,7 +459,7 @@ export async function executeFixTypo(
     onProgress(20 + Math.round(((i + 1) / op.patches.length) * 70), 'patching-typos');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [
     {

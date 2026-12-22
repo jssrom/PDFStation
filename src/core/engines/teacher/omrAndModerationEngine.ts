@@ -19,6 +19,7 @@ import {
 import { escapeCsvCell } from '../campus/extractionEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -826,10 +827,10 @@ export async function executePrivateFeedbackReturn(
     drawBiDiText(cover, noteLine, { x: isRtl ? Math.max(48, width - 48 - nw) : 48, y: height - 138, size: 11.5, font: regular, color: rgb(0.16, 0.22, 0.3), baseDir: dir });
 
     const srcDoc = await PDFDocument.load(getBytes(sourceBuffers, docId), { updateMetadata: false });
-    const copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+    const copied = await copyPagesClean(outDoc, srcDoc, srcDoc.getPageIndices());
     for (const cp of copied) outDoc.addPage(cp);
 
-    const pdfBytes = await outDoc.save({ useObjectStreams: true });
+    const pdfBytes = await savePdfClean(outDoc);
     const safeOutName = buildUniqueFeedbackZipName(recipient, codeKey, reservedNames);
     zipInput[safeOutName] = [pdfBytes, { level: 0 }];
     manifestLines.push(`- **${codeKey}** → **${recipient}** (${safeOutName})`);
@@ -1061,7 +1062,7 @@ async function renderAccessibleVariantPdf(
     y -= lineStep * 0.8;
   });
 
-  return await doc.save({ useObjectStreams: true });
+  return await savePdfClean(doc);
 }
 
 /**

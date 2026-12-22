@@ -11,6 +11,7 @@ import {
   sanitizeFileName,
   sanitizeForWinAnsi,
 } from '../../utils/securityUtils';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -131,7 +132,7 @@ export async function exportMarkingChangeCorrectionSheetPdf(
     if (y < 60) break;
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   return {
     fileName: sanitizeFileName(
       `marking-correction-Q${String(simulation.questionNumber1)}-${getLocalIsoDate()}`,

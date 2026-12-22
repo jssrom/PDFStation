@@ -5,6 +5,7 @@ import type { CampusToolOperation, NotePagePattern } from '../../types.campus';
 import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import { detectIncrementalRevealSlides } from '../../utils/top10UpgradesUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -179,7 +180,7 @@ export async function executeNupHandout(
     onProgress(10 + Math.round(((i + chunk.length) / embeddedPages.length) * 85), 'building-handout');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [
     {
@@ -254,7 +255,7 @@ export async function executeInsertNotePages(
     }
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [
     {
@@ -303,10 +304,10 @@ export async function executeExtractAnnotated(
 
   onProgress(60, 'extracting-annotated-pages');
   const outDoc = await PDFDocument.create();
-  const copied = await outDoc.copyPages(srcDoc, annotatedIndices);
+  const copied = await copyPagesClean(outDoc, srcDoc, annotatedIndices);
   for (const p of copied) outDoc.addPage(p);
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [
     {
@@ -357,7 +358,7 @@ export async function executeNormalizePages(
     onProgress(15 + Math.round(((i + 1) / Math.max(1, embedded.length)) * 80), 'normalizing-pages');
   }
 
-  const saved = await outDoc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(outDoc);
   onProgress(100, 'done');
   return [
     {

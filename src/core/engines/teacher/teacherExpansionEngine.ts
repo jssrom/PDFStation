@@ -20,6 +20,7 @@ import { escapeCsvCell } from '../campus/extractionEngine';
 import { executeTrueRedaction } from '../campus/reviewPrivacyEngine';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { parseClassRosterText } from './teacherEngine';
+import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -331,7 +332,7 @@ export async function executeAnonymousMarking(
       color: rgb(0.08, 0.2, 0.42),
     });
 
-    const saved = await doc.save({ useObjectStreams: true });
+    const saved = await savePdfClean(doc);
     zipInput[sanitizeZipEntryName(`${blindCode}.pdf`)] = [saved, { level: 0 }];
     keyRows.push([escapeCsvCell(blindCode), escapeCsvCell(origName), dateStamp].join(','));
     onProgress(10 + Math.round(((i + 1) / op.documentIds.length) * 80), 'anonymizing-submissions');
@@ -529,7 +530,7 @@ export async function executePracticePaper(
     onProgress(15 + Math.round(((p + 1) / pageCount) * 80), 'drawing-paper');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
@@ -680,7 +681,7 @@ export async function executeExamRoomLabels(
     onProgress(20 + Math.round((Math.min(i + cardsPerPage, roster.length) / roster.length) * 75), 'generating-labels');
   }
 
-  const saved = await doc.save({ useObjectStreams: true });
+  const saved = await savePdfClean(doc);
   onProgress(100, 'done');
   return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
 }
