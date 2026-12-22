@@ -7,10 +7,9 @@ import {
   type ToolJobGroupId,
 } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
-import { isUniversityLabModeActive, type PreferredDigitStyle, type SidebarDensity } from '@core/utils/preferencesStore';
+import type { PreferredDigitStyle, SidebarDensity } from '@core/utils/preferencesStore';
 import { formatDisplayDigits, getToolIoFlowBadge } from '@core/utils/toolHintsUtils';
 import { Icon } from './Icon';
-import { getToolCatalogCounts } from '@core/utils/catalogAndQualityBadgesUtils';
 import { useI18n } from '@i18n/I18nProvider';
 
 export interface ToolSidebarProps {
@@ -18,114 +17,126 @@ export interface ToolSidebarProps {
   readonly audienceFilter: ToolAudienceFilter;
   readonly onAudienceFilterChange: (next: ToolAudienceFilter) => void;
   readonly pinnedTools: readonly ActiveWorkspaceTool[];
+  /** Recently used tools, newest first (shown at the top of the list). */
+  readonly recentTools?: readonly ActiveWorkspaceTool[];
+  /** Tool names for the favourites/recent shortcuts. */
+  readonly toolLabel?: (tool: ActiveWorkspaceTool) => string;
+  /** Phone sheet: shows a close button. */
+  readonly onClose?: () => void;
   readonly onSelectTool: (tool: ActiveWorkspaceTool) => void;
   readonly onTogglePin: (tool: ActiveWorkspaceTool) => void;
   readonly isDesktopRuntime: boolean;
   readonly density: SidebarDensity;
   readonly digitStyle?: PreferredDigitStyle;
-  readonly onToggleDensity: () => void;
 }
 
-const COLLAPSED_GROUPS_KEY = 'pdftoolbox.sidebar.collapsed.v1';
-
-const DEFAULT_COLLAPSED_GROUPS: ReadonlySet<ToolJobGroupId> = new Set<ToolJobGroupId>(['print-studio']);
-
-function loadCollapsedGroups(): ReadonlySet<ToolJobGroupId> {
-  try {
-    const raw = window.localStorage.getItem(COLLAPSED_GROUPS_KEY);
-    if (raw === null) return new Set(DEFAULT_COLLAPSED_GROUPS);
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((x): x is ToolJobGroupId => typeof x === 'string'));
-  } catch {
-    return new Set();
-  }
-}
-
-function saveCollapsedGroups(groups: ReadonlySet<ToolJobGroupId>): void {
-  try {
-    if (!isUniversityLabModeActive()) window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(Array.from(groups)));
-  } catch {
-    // Ignore restricted storage
-  }
-}
+/** When a role filter leaves this many tools or fewer, every group is shown open. */
+const SHORT_LIST_SIZE = 20;
 
 export function ToolSidebar({
   activeTool,
   audienceFilter,
   onAudienceFilterChange,
   pinnedTools,
+  recentTools = [],
+  toolLabel,
+  onClose,
   onSelectTool,
   onTogglePin,
   isDesktopRuntime,
   density,
   digitStyle = 'western',
-  onToggleDensity,
 }: ToolSidebarProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
-  const [collapsed, setCollapsed] = useState<ReadonlySet<ToolJobGroupId>>(loadCollapsedGroups);
+  // Groups the user opened or closed by hand in this visit. Otherwise only the group of the
+  // current tool is open, so the list stays short (suggestion 8).
+  const [groupChoice, setGroupChoice] = useState<ReadonlyMap<ToolJobGroupId, boolean>>(new Map());
 
   const activePrimaryId = getPrimaryToolFor(activeTool).id;
   const visibleTools = getVisibleSidebarTools(audienceFilter, isDesktopRuntime);
+  const shortList = visibleTools.length <= SHORT_LIST_SIZE;
 
-  const toggleGroup = (groupId: ToolJobGroupId): void => {
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
-      saveCollapsedGroups(next);
-      return next;
-    });
+  const isGroupOpen = (groupId: ToolJobGroupId, hasActive: boolean): boolean => {
+    const choice = groupChoice.get(groupId);
+    if (choice !== undefined) return choice;
+    // The Designer filter exists to show the print-shop tools, so never hide them there.
+    if (audienceFilter === 'designer' && groupId === 'print-studio') return true;
+    return hasActive || shortList;
+  };
+
+  const toggleGroup = (groupId: ToolJobGroupId, open: boolean): void => {
+    setGroupChoice((prev) => new Map(prev).set(groupId, !open));
   };
 
   const audiences: readonly { readonly id: ToolAudienceFilter; readonly label: string }[] = [
-    { id: 'all', label: dict.audiences.all },
-    { id: 'everyday', label: dict.audiences.everyday },
-    { id: 'student', label: dict.audiences.student },
-    { id: 'teacher', label: dict.audiences.teacher },
-    { id: 'designer', label: dict.audiences.designer },
+    { id: 'all', label: isAr ? 'الجميع' : 'Everyone' },
+    { id: 'everyday', label: isAr ? 'الاستخدام اليومي' : 'Everyday use' },
+    { id: 'student', label: isAr ? 'الطلاب' : 'Students' },
+    { id: 'teacher', label: isAr ? 'المعلمين' : 'Teachers' },
+    { id: 'designer', label: isAr ? 'المصممين' : 'Designers' },
   ];
+  const label = (tool: ActiveWorkspaceTool): string => toolLabel?.(tool) ?? tool;
+  const recentShortcuts = recentTools.filter((t) => !pinnedTools.includes(t)).slice(0, 4);
 
   return (
     <aside className={density === "compact" ? "tool-sidebar tool-sidebar--compact" : "tool-sidebar"} aria-label={isAr ? 'قائمة الأدوات المصنّفة حسب المهمة' : 'Tools by Job'}>
-      {(() => {
-        const counts = getToolCatalogCounts(isDesktopRuntime);
-        const activeAudLabel = audiences.find((a) => a.id === audienceFilter)?.label ?? dict.audiences.all;
-        const shownCount = formatDisplayDigits(visibleTools.length, digitStyle);
-        const totalCount = formatDisplayDigits(counts.totalRegisteredCount, digitStyle);
-        return (
-          <div className="sidebar-active-category-bar" role="status" aria-live="polite" style={{ marginBlockEnd: '0.4rem' }}>
-            <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>
-              {isAr ? `${activeAudLabel} (${shownCount} من ${totalCount})` : `${activeAudLabel} (${shownCount} / ${totalCount})`}
-            </span>
-            <button type="button" className="btn btn--sm" onClick={onToggleDensity} title={isAr ? 'تبديل كثافة القائمة' : 'Toggle sidebar density'}>
-              {density === 'compact' ? (isAr ? 'مريح' : 'Comfort') : (isAr ? 'مضغوط' : 'Compact')}
-            </button>
-          </div>
-        );
-      })()}
-      <div className="audience-filter-bar" role="tablist" aria-label={dict.workspace.filterByRole}>
-        {audiences.map((aud) => (
-          <button
-            key={aud.id}
-            type="button"
-            role="tab"
-            aria-selected={audienceFilter === aud.id}
-            className={audienceFilter === aud.id ? 'audience-pill audience-pill--active' : 'audience-pill'}
-            onClick={() => { onAudienceFilterChange(aud.id); }}
-          >
-            {aud.label}
+      {onClose !== undefined && (
+        <div className="sidebar-sheet-head">
+          <strong>{isAr ? 'كل الأدوات' : 'All tools'}</strong>
+          <button type="button" className="icon-btn" aria-label={isAr ? 'إغلاق' : 'Close'} onClick={onClose}>
+            <Icon name="close" size={18} />
           </button>
-        ))}
+        </div>
+      )}
+      {/* One choice for who the tools are for, and a plain count (suggestions 9 and 10). */}
+      <div className="sidebar-active-category-bar">
+        <label className="sidebar-audience">
+          <span>{isAr ? 'الأدوات لـ' : 'Tools for'}</span>
+          <select
+            className="select-input"
+            value={audienceFilter}
+            aria-label={dict.workspace.filterByRole}
+            onChange={(e) => { onAudienceFilterChange(e.target.value as ToolAudienceFilter); }}
+          >
+            {audiences.map((aud) => <option key={aud.id} value={aud.id}>{aud.label}</option>)}
+          </select>
+        </label>
+        <span className="sidebar-count" role="status" aria-live="polite">
+          {isAr ? `${formatDisplayDigits(visibleTools.length, digitStyle)} أداة` : `${formatDisplayDigits(visibleTools.length, digitStyle)} tools`}
+        </span>
       </div>
+
+      {/* Favourites and recent tools sit here on tool pages, instead of a full row above the page (suggestion 11). */}
+      {(pinnedTools.length > 0 || recentShortcuts.length > 0) && (
+        <div className="sidebar-shortcuts">
+          {pinnedTools.length > 0 && (
+            <div className="sidebar-shortcuts-row" role="group" aria-label={dict.workspace.pinnedTools}>
+              <span className="sidebar-shortcuts-label">★ {dict.workspace.pinnedTools}</span>
+              {pinnedTools.map((t) => (
+                <button key={`pin-${t}`} type="button" className={getPrimaryToolFor(t).id === activePrimaryId ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { onSelectTool(t); }}>
+                  {label(t)}
+                </button>
+              ))}
+            </div>
+          )}
+          {recentShortcuts.length > 0 && (
+            <div className="sidebar-shortcuts-row" role="group" aria-label={dict.workspace.recentTools}>
+              <span className="sidebar-shortcuts-label">{dict.workspace.recentTools}</span>
+              {recentShortcuts.map((t) => (
+                <button key={`recent-${t}`} type="button" className={getPrimaryToolFor(t).id === activePrimaryId ? 'chip-pill chip-pill--active' : 'chip-pill'} onClick={() => { onSelectTool(t); }}>
+                  {label(t)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {TOOL_JOB_GROUPS.map((group) => {
         const items = visibleTools.filter((t) => t.group === group.id);
         if (items.length === 0) return null;
-        // The Designer filter exists to show the print-shop tools, so never hide them behind a collapsed group there.
-        const forcedOpen = audienceFilter === 'designer' && group.id === 'print-studio';
-        const isCollapsed = !forcedOpen && collapsed.has(group.id) && !items.some((t) => t.id === activePrimaryId);
+        const isCollapsed = !isGroupOpen(group.id, items.some((t) => t.id === activePrimaryId));
 
         return (
           <div key={group.id} className="sidebar-group">
@@ -133,7 +144,7 @@ export function ToolSidebar({
               type="button"
               className="sidebar-group-toggle"
               aria-expanded={!isCollapsed}
-              onClick={() => { toggleGroup(group.id); }}
+              onClick={() => { toggleGroup(group.id, !isCollapsed); }}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}><span className="group-hue-dot" style={{ background: `var(${group.tintToken})` }} aria-hidden="true" />{isAr ? group.titleAr : group.titleEn}</span>
               <span className="badge-pill">

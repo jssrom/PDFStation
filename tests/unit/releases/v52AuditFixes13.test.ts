@@ -105,13 +105,14 @@ describe('v5.3.0 Deep Audit Remediation Suite (All 13 Findings)', () => {
       'src/core/utils/pipelineStorage.ts',
       'src/core/utils/questionBankStore.ts',
       'src/core/memory/sessionRecovery.ts',
-      'src/ui/components/ToolSidebar.tsx',
       'src/i18n/I18nProvider.tsx',
     ];
     for (const rel of guardedFiles) {
       const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
       expect(src).toContain('isUniversityLabModeActive');
     }
+    // v5.9: the sidebar no longer saves anything (open groups last for the visit only).
+    expect(fs.readFileSync(path.join(REPO_ROOT, 'src/ui/components/ToolSidebar.tsx'), 'utf8')).not.toContain('localStorage');
     setUniversityLabModeActive(true);
     expect(isUniversityLabModeActive()).toBe(true);
     setUniversityLabModeActive(false);

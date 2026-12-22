@@ -196,7 +196,7 @@ body {
 .tool-tab--active {
   background: var(--accent-strong);
   border-color: var(--accent-primary);
-  color: #ffffff;
+  color: var(--accent-on-primary);
 }
 
 .badge-pill {

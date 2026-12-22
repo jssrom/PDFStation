@@ -33,6 +33,7 @@ import {
   type OperationResult,
   type PageReference,
   type PageRotation,
+  type PdfToolboxErrorCode,
   type SupportedImageMime,
 } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
@@ -42,7 +43,8 @@ import type { DesktopBatchProgress } from '@core/types.securityAndBatch';
 import { isPanelOnlyTool, type ActiveWorkspaceTool, type UnifiedToolOperation } from '@core/types.unified';
 import { buildSettingsLink, decodeSettingsFromLink, encodeSettingsForLink, readSettingsParam, type SettingsGroups } from '@core/utils/settingsLink';
 import { getSourceDocBadge, mapWorkerStageToPhase, truncateFilenamePreserveExt, type SourceDocBadge } from '@core/utils/docIdentity';
-import { localizeToolboxError } from '@core/utils/errorLocalizer';
+import { localizeToolboxError, toolboxErrorCodeOf } from '@core/utils/errorLocalizer';
+import { getErrorFixActions } from '@core/utils/errorFixActions';
 import { formatPageCount, getCommandShortcutHint } from '@core/utils/i18nHelpers';
 import { getPrimaryToolFor, getToolEntry, getVisibleSidebarToolCount, TOOL_JOB_GROUPS, TOOL_REGISTRY, type ToolAudienceFilter } from '@core/registry/toolRegistry';
 import {
@@ -58,7 +60,7 @@ import {
 import { loadPersonalProfile, savePersonalProfile, type SavedPersonalProfile } from '@core/utils/personalProfileStore';
 import { loadSavedPipelines, savePipelines } from '@core/utils/pipelineStorage';
 import { containsArabicScript, getLocalIsoDate } from '@core/utils/securityUtils';
-import { CONFIRM_BEFORE_RUN_TOOLS, getFailureRecoveryActions } from '@core/utils/toolLimitsAndRecovery';
+import { CONFIRM_BEFORE_RUN_TOOLS } from '@core/utils/toolLimitsAndRecovery';
 import { computeFeedbackApprovalKey, parseFeedbackMappingCsv } from '@core/utils/feedbackMapping';
 import { resolveToolFromQueryString } from '@core/utils/toolDeepLink';
 import {
@@ -77,6 +79,7 @@ import {
 } from '@core/utils/workspacePowerUserUtils';
 import { getDestructiveCostPreview } from '@core/utils/uxIntelligence';
 import {
+  applyPlainLanguageText,
   buildConcreteJobSummary,
   buildErrorRescueCard,
   buildFileHealthChips,
@@ -163,6 +166,7 @@ import { CommandPalette, type CommandPaletteItem } from '@ui/components/CommandP
 import type { EverydayOptionsState } from '@ui/components/EverydayToolPanels';
 import type { Stage5OptionsState } from '@ui/components/StudentToolPanels';
 import { ToolSidebar } from '@ui/components/ToolSidebar';
+import { ReadToolAloudButton } from '@ui/components/UnifiedToolFrame';
 import type { DesignerOptionsState } from '@ui/components/DesignerToolPanels';
 import type { Stage6OptionsState } from '@ui/components/TeacherToolPanels';
 import { InspectionAlerts } from '@ui/components/InspectionAlerts';
@@ -271,6 +275,7 @@ export function App() {
   const [homeGridOpen, setHomeGridOpen] = useState(false);
   const [fileStart, setFileStart] = useState(false);
   const [recentSheetOpen, setRecentSheetOpen] = useState(false);
+  const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
   const [progressStageKey, setProgressStageKey] = useState<string>('');
   const [sampleOutcomeNote, setSampleOutcomeNote] = useState<string | null>(null);
   const [suggestionsDismissed, setSuggestionsDismissed] = useState(false);
@@ -457,6 +462,9 @@ export function App() {
   const [activeJobId, setActiveJobId] = useState<JobId | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<OperationResult | null>(null);
+  // Suggestion 13: after "Continue with another tool" replaces your file with the result, one tap
+  // brings back the file you had and the result you were looking at.
+  const [undoContinue, setUndoContinue] = useState<{ readonly files: readonly File[]; readonly result: OperationResult | null; readonly tool: ActiveWorkspaceTool } | null>(null);
   const [lastComparedDocId, setLastComparedDocId] = useState<DocumentId | null>(null);
   const [sessionOutputs, setSessionOutputs] = useState<
     readonly { readonly id: string; readonly fileName: string; readonly byteLength: number; readonly mimeType: OperationResult['artifacts'][number]['mimeType']; readonly buffer: ArrayBuffer }[]
@@ -468,7 +476,9 @@ export function App() {
     readonly prevPages: readonly PageReference[];
   } | null>(null);
   const [failedRecovery, setFailedRecovery] = useState<FailedJobRecoveryContext | null>(null);
-  const [mobileSettingsDrawerOpen, setMobileSettingsDrawerOpen] = useState(true);
+  // The type of the last error, used to offer the right fix button (suggestion 14).
+  const [errorCode, setErrorCode] = useState<PdfToolboxErrorCode | null>(null);
+  useEffect(() => { if (errorMsg === null) setErrorCode(null); }, [errorMsg]);
   const jobStartedAtRef = useRef<number>(0);
   const undoToastTimerRef = useRef<number | null>(null);
   const [desktopBatchProgress, setDesktopBatchProgress] = useState<DesktopBatchProgress | null>(null);
@@ -713,7 +723,9 @@ export function App() {
               return [...prev, ...added];
             });
           } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : dict.errors.unknownError);
+            // Say why in the user's language, and keep the type so the right fix button shows.
+            setErrorMsg(`${file.name}: ${localizeToolboxError(err, locale)}`);
+            setErrorCode(toolboxErrorCodeOf(err));
           }
         } else {
           const imgMime = detectSupportedImageMime(file);
@@ -740,7 +752,7 @@ export function App() {
         void persistSessionBackup(newlyBackedUp);
       }
     },
-    [capabilities.opfsThresholdBytes, dict.errors.unknownError, isAr, pagesHistory, prefs.documentDirection, prefs.enableSessionBackup],
+    [capabilities.opfsThresholdBytes, isAr, locale, pagesHistory, prefs.documentDirection, prefs.enableSessionBackup],
   );
 
   useEffect(() => { registerPwaFileLaunchConsumer((sharedFiles) => { void ingestFiles(sharedFiles); }); }, [ingestFiles]);
@@ -1066,6 +1078,7 @@ export function App() {
     setCampus((prev) => ({ ...prev, coverLogoName: null }));
     setEveryday((prev) => ({ ...prev, idFrontName: null, idBackName: null }));
     setResult(null);
+    setUndoContinue(null);
     setLastComparedDocId(null);
     setErrorMsg(null);
     setAcknowledgedSignedDocIds(new Set());
@@ -1120,16 +1133,41 @@ export function App() {
 
   const handleContinueWithArtifact = useCallback(
     async (fileName: string, buffer: ArrayBuffer, mode: 'replace' | 'keep-both' = 'replace') => {
+      let snapshot: { readonly files: readonly File[]; readonly result: OperationResult | null; readonly tool: ActiveWorkspaceTool } | null = null;
       if (mode === 'replace') {
+        const files = await Promise.all(
+          docs.map(async (d) => new File([await loadDocumentBuffer(d.id)], d.report.fileName, { type: 'application/pdf' })),
+        );
+        if (files.length > 0) snapshot = { files, result, tool: activeTool };
         await clearWorkspace();
       }
       const chainedFile = new File([buffer.slice(0)], fileName, { type: 'application/pdf' });
       await ingestFiles([chainedFile]);
       setResult(null);
+      if (snapshot !== null) setUndoContinue(snapshot);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [clearWorkspace, ingestFiles],
+    [activeTool, clearWorkspace, docs, ingestFiles, loadDocumentBuffer, result],
   );
+
+  const handleUndoContinue = useCallback(async () => {
+    const snap = undoContinue;
+    if (snap === null) return;
+    setUndoContinue(null);
+    // Swap the files without going back to the start page.
+    selectTool(snap.tool);
+    thumbnailCache.clearAll();
+    await thumbnailRenderer.closeAll();
+    await documentStore.clearAll();
+    setDocs([]);
+    setSelectedDocId(null);
+    pagesHistory.reset([]);
+    setSelectedPages(new Set());
+    wasStudioHomeRef.current = false;
+    await ingestFiles([...snap.files]);
+    setFileStart(false);
+    setResult(snap.result);
+  }, [ingestFiles, pagesHistory, selectTool, thumbnailCache, thumbnailRenderer, undoContinue]);
 
   const handleSessionUnlock = useCallback(
     async (docId: DocumentId, password: string) => {
@@ -1160,6 +1198,7 @@ export function App() {
       } catch (err) {
         const localized = localizeToolboxError(err, locale);
         setErrorMsg(localized);
+        setErrorCode(toolboxErrorCodeOf(err));
         setFailedRecovery(createFailureRecoveryContext('unlock', localized));
       }
     },
@@ -1210,6 +1249,7 @@ export function App() {
       setErrorMsg(null);
       setFailedRecovery(null);
       setResult(null);
+      setUndoContinue(null);
       setLastComparedDocId(null);
       jobStartedAtRef.current = Date.now();
 
@@ -1276,6 +1316,7 @@ export function App() {
       } catch (err) {
         const localized = localizeToolboxError(err, locale);
         setErrorMsg(localized);
+        setErrorCode(toolboxErrorCodeOf(err));
         setFailedRecovery(createFailureRecoveryContext(activeTool, localized));
       } finally {
         setActiveJobId(null);
@@ -1723,6 +1764,17 @@ export function App() {
                   />
                   <span>{isAr ? 'الوضع السهل (خط 125% وأزرار كبيرة)' : 'Easy mode (125% text & large buttons)'}</span>
                 </label>
+                <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem' }}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.sidebarDensity === 'compact'}
+                    onChange={(e) => {
+                      const compact = e.target.checked;
+                      setPrefs((p) => ({ ...p, sidebarDensity: compact ? 'compact' : 'comfortable' }));
+                    }}
+                  />
+                  <span>{isAr ? 'قائمة أدوات مضغوطة (صفوف أقصر)' : 'Compact tool list (shorter rows)'}</span>
+                </label>
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.5rem' }}>
                   <input
                     type="checkbox"
@@ -1987,7 +2039,8 @@ export function App() {
         </div>
       )}
 
-      {(prefs.pinnedTools.length > 0 || prefs.recentTools.length > 0) && (() => {
+      {/* On tool pages the favourites and recent tools live at the top of the sidebar (suggestion 11). */}
+      {(studioHome || homeGridOpen) && (prefs.pinnedTools.length > 0 || prefs.recentTools.length > 0) && (() => {
         const effectiveTab: 'pinned' | 'recent' =
           shelfTab === 'pinned' && prefs.pinnedTools.length > 0
             ? 'pinned'
@@ -2038,6 +2091,8 @@ export function App() {
             onSelectTool={(t) => { selectTool(t); setHomeGridOpen(false); }}
             onSwitchToAdvanced={() => {
               setPrefs((p) => ({ ...p, uiMode: 'advanced' }));
+              // Phones show the full list as a sheet; larger screens scroll to the sidebar.
+              if (window.matchMedia('(max-width: 700px)').matches) { setToolsSheetOpen(true); return; }
               requestAnimationFrame(() => { document.querySelector('.tool-sidebar')?.scrollIntoView({ block: 'nearest' }); });
             }}
           />
@@ -2080,6 +2135,22 @@ export function App() {
         </details>
       )}
 
+      {undoContinue !== null && !studioHome && (
+        <div className="undo-continue-bar" role="status">
+          <Icon name="undo" size={16} />
+          <span>
+            {isAr
+              ? `تابعت بنتيجة «${toolLabelById.get(undoContinue.tool) ?? undoContinue.tool}» بدلاً من ملفك.`
+              : `You continued with the result of “${toolLabelById.get(undoContinue.tool) ?? undoContinue.tool}” instead of your file.`}
+          </span>
+          <button type="button" className="btn btn--sm btn--primary" onClick={() => { void handleUndoContinue(); }}>
+            {isAr ? 'تراجع' : 'Undo'}
+          </button>
+          <button type="button" className="icon-btn" aria-label={isAr ? 'إخفاء' : 'Dismiss'} onClick={() => { setUndoContinue(null); }}>
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+      )}
       {showFileStart && (
         <FileStartPanel
           reports={docs.map((d) => d.report)}
@@ -2116,7 +2187,8 @@ export function App() {
             isDesktopRuntime={isDesktop}
             density={prefs.sidebarDensity}
             digitStyle={prefs.defaultDigits}
-            onToggleDensity={() => { setPrefs((p) => ({ ...p, sidebarDensity: p.sidebarDensity === 'compact' ? 'comfortable' : 'compact' })); }}
+            recentTools={prefs.recentTools}
+            toolLabel={(t) => toolLabelById.get(t) ?? t}
           />
         )}
 
@@ -2140,15 +2212,17 @@ export function App() {
             {(() => {
               const activePrimary = getPrimaryToolFor(activeTool);
               const activeCur = getToolEntry(activeTool);
+              const ioBadge = getToolIoFlowBadge(activeTool, isAr);
+              const purpose = applyPlainLanguageText(isAr ? activeCur.purposeAr : activeCur.purposeEn, prefs.uiMode === 'simple' && plainLanguageMode, isAr);
               return (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBlockEnd: '0.65rem' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: '1.08rem' }}>{isAr ? activePrimary.nameAr : activePrimary.nameEn}</strong>
-                      <span className="tool-io-badge">{getToolIoFlowBadge(activeTool, isAr)}</span>
-                    </div>
-                    <span className="field-hint" style={{ margin: 0 }}>{isAr ? activeCur.purposeAr : activeCur.purposeEn}</span>
+                <div className="tool-intro">
+                  <div className="tool-intro-title-row">
+                    <h2 className="tool-intro-title">{isAr ? activePrimary.nameAr : activePrimary.nameEn}</h2>
+                    {/* Nearly every tool is PDF → PDF, so the badge only appears when the result is something else. */}
+                    {ioBadge !== 'PDF → PDF' && <span className="tool-io-badge">{ioBadge}</span>}
+                    <ReadToolAloudButton activeTool={activeTool} />
                   </div>
+                  <p className="field-hint" style={{ margin: 0 }}>{purpose}</p>
                 </div>
               );
             })()}
@@ -2525,7 +2599,7 @@ export function App() {
               </ul>
             )}
 
-            <div className="tool-panel-drawer-wrap" data-drawer-open={mobileSettingsDrawerOpen ? 'true' : 'false'}>
+            <div className="tool-panel-drawer-wrap">
             <ToolPanel
               activeTool={activeTool}
               activeToolTitle={toolLabelById.get(activeTool) ?? activeTool}
@@ -2536,8 +2610,6 @@ export function App() {
               loadActivePdfBuffer={loadActivePdfBuffer}
               loadDocBufferById={loadDocumentBuffer}
               presentationMode={presentationMode}
-              canRunPrimaryAction={canRunPrimaryAction}
-              hasResult={result !== null}
               plainLanguageMode={prefs.uiMode === 'simple' && plainLanguageMode}
               activeDocName={targetDoc?.report.fileName ?? null}
               isPinned={prefs.pinnedTools.includes(activeTool)}
@@ -2765,102 +2837,6 @@ export function App() {
                 </div>
               );
             })()}
-            <details
-              className="result-more-menu"
-              style={{ marginBlockEnd: '0.5rem' }}
-              onToggle={(e) => { setWorkflowDrawerOpen(e.currentTarget.open); }}
-            >
-              <summary>{isAr ? 'الموقع رفض ملفك؟ احصل على حل فوري (والفروع المؤقتة وتذكرة النقل)' : 'Website rejected your file? Get a quick fix (plus branches & job ticket)'}</summary>
-              <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
-                <div className="form-grid">
-                  <label className="field">
-                    <span>{isAr ? 'ما سبب رفض البوابة لملفك؟' : 'What did the portal reject?'}</span>
-                    <select className="select-input" value={portalConstraint} onChange={(e) => { setPortalConstraint(e.target.value as PortalRejectionConstraint); }}>
-                      <option value="file-size-limit">{isAr ? 'حجم الملف أكبر من الحد المسموح' : 'File size over limit'}</option>
-                      <option value="page-dimensions-a4">{isAr ? 'مقاسات الصفحات غير موحدة (A4)' : 'Page dimensions not A4'}</option>
-                      <option value="password-or-signed">{isAr ? 'الملف محمي بكلمة مرور أو توقيع' : 'Password-protected or locked'}</option>
-                      <option value="missing-text-layer">{isAr ? 'الملف مصوّر ولا يقبل البحث النصي' : 'Image-only / missing text layer'}</option>
-                      <option value="too-many-files">{isAr ? 'يجب رفع ملف واحد مدمج فقط' : 'Multiple files — portal wants one PDF'}</option>
-                    </select>
-                  </label>
-                  <div className="actions-row" style={{ alignSelf: 'end', marginBlockStart: 0 }}>
-                    {proposeWorkflowFromConstraint(portalConstraint, campus.targetSizeMb).steps.map((st, si) => (
-                      <button key={`cst-${String(si)}`} type="button" className="btn btn--sm" onClick={() => { selectTool(st.tool); }}>
-                        {isAr ? st.stepAr : st.stepEn}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="actions-row" style={{ marginBlockStart: 0 }}>
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => {
-                      const snap = createExperimentBranch(
-                        `Branch ${String(experimentBranches.length + 1)}`,
-                        activeTool,
-                        `${activeTool} (${String(docs.length)} file(s))`,
-                        experimentBranches.length,
-                      );
-                      setExperimentBranches([...experimentBranches, snap]);
-                    }}
-                  >
-                    🌿 {isAr ? `إنشاء فرع تجريبي بالذاكرة (${String(experimentBranches.length)})` : `Fork In-Memory Branch (${String(experimentBranches.length)})`}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => {
-                      const jsonText = serializeSettingsOnlyJobTicket(
-                        activeTool,
-                        docs.map((d) => d.report.pageCount),
-                        { splitInterval: options.splitInterval, targetSizeMb: campus.targetSizeMb, bleedMm: designer.bleedMm },
-                      );
-                      const blob = new Blob([jsonText], { type: 'application/json' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = `job-ticket-${activeTool}.json`;
-                      a.click();
-                      window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
-                    }}
-                  >
-                    🎟 {isAr ? 'حفظ تذكرة الإعدادات فقط (JSON)' : 'Save Settings-Only Job Ticket'}
-                  </button>
-                  {workflowDrawerOpen && (
-                    <label className="btn btn--sm">
-                      <span>⬆ {isAr ? 'استئناف تذكرة عمل' : 'Resume Job Ticket'}</span>
-                      <input
-                        type="file"
-                        accept="application/json,.json"
-                        style={{ display: 'none' }}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f !== undefined) {
-                            void f.text().then((txt) => {
-                              const parsed = parseSettingsOnlyJobTicket(txt);
-                              setImportedTicket(parsed);
-                              if (parsed !== null) selectTool(parsed.tool);
-                            });
-                          }
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  )}
-                </div>
-                {importedTicket !== null && (() => {
-                  const check = verifyJobTicketAgainstLoadedDocs(importedTicket, docs.map((d) => d.report.pageCount));
-                  return (
-                    <p className={check.matches ? 'field-hint text-safe' : 'field-hint text-warn'} style={{ margin: 0 }}>
-                      {check.matches
-                        ? (isAr ? `✓ التذكرة مطابقة للملفات المحمّلة (${String(importedTicket.expectedFileCount)} ملف).` : `✓ Job ticket matches loaded source files (${String(importedTicket.expectedFileCount)} file(s)).`)
-                        : (isAr ? `⚠ ${check.mismatchesAr.join(' · ')}` : `⚠ ${check.mismatchesEn.join(' · ')}`)}
-                    </p>
-                  );
-                })()}
-              </div>
-            </details>
             {targetDoc !== null && (() => {
               const cost = getDestructiveCostPreview(activeTool);
               if (cost === null) return null;
@@ -2989,14 +2965,6 @@ export function App() {
                     </span>
                   );
                 })()}
-                <button
-                  type="button"
-                  className="btn btn--sm mobile-drawer-toggle"
-                  aria-expanded={mobileSettingsDrawerOpen}
-                  onClick={() => { setMobileSettingsDrawerOpen((v) => !v); }}
-                >
-                  {mobileSettingsDrawerOpen ? (isAr ? 'إخفاء الإعدادات' : 'Hide settings') : (isAr ? 'درج الإعدادات' : 'Settings drawer')}
-                </button>
                 {activeJobId !== null && <button type="button" className="btn" onClick={() => { pdfWorkerPool.cancel(activeJobId); }}>{dict.actions.cancel}</button>}
                 {(docs.length > 0 || images.length > 0 || scannerFrames.length > 0 || receipts.length > 0 || idFront !== null || idBack !== null) && (
                   <button type="button" className="btn" onClick={() => { void clearWorkspace(); }}>{dict.actions.clearAll}</button>
@@ -3065,23 +3033,14 @@ export function App() {
               })()}
               {errorMsg !== null && (() => {
                 const rescue = buildErrorRescueCard(errorMsg);
-                const recoveryActions = getFailureRecoveryActions(activeTool, errorMsg);
+                const fixes = getErrorFixActions(activeTool, errorMsg, errorCode);
                 return (
                   <div className="alert-banner alert-banner--danger" role="alert" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                         <Icon name="alert" size={18} />
-                        <span>{isAr ? rescue.causeAr : rescue.causeEn}</span>
+                        <span>{errorCode !== null && errorCode !== 'UNKNOWN_PROCESSING_ERROR' ? errorMsg : (isAr ? rescue.causeAr : rescue.causeEn)}</span>
                       </div>
-                      {rescue.fixTool !== null && (
-                        <button
-                          type="button"
-                          className="btn btn--sm btn--primary"
-                          onClick={() => { const t = rescue.fixTool; if (t !== null) { setErrorMsg(null); selectTool(t); } }}
-                        >
-                          🔧 {isAr ? rescue.fixLabelAr : rescue.fixLabelEn}
-                        </button>
-                      )}
                       <a
                         href={buildPrivateProblemReportUrl({ appVersion: APP_VERSION, toolId: activeTool, locale, errorSummary: errorMsg })}
                         target="_blank"
@@ -3091,21 +3050,23 @@ export function App() {
                         {isAr ? 'الإبلاغ عن المشكلة' : 'Report Problem'}
                       </a>
                     </div>
-                    {recoveryActions.length > 0 && (
+                    {/* One-tap fixes, chosen from the error's type (suggestion 14). Your file stays loaded. */}
+                    {fixes.length > 0 && (
                       <div className="actions-row" style={{ marginBlockStart: '0.45rem' }}>
-                        {recoveryActions.map((act) => (
+                        {fixes.map((fix, i) => (
                           <button
-                            key={act.targetTool}
+                            key={fix.targetTool}
                             type="button"
-                            className="btn btn--sm btn--primary"
-                            onClick={() => { setErrorMsg(null); selectTool(act.targetTool); }}
+                            className={i === 0 ? 'btn btn--sm btn--primary' : 'btn btn--sm'}
+                            onClick={() => { setErrorMsg(null); selectTool(fix.targetTool); }}
                           >
-                            ➜ {isAr ? act.labelAr : act.labelEn}
+                            🔧 {isAr ? fix.labelAr : fix.labelEn}
                           </button>
                         ))}
                       </div>
                     )}
-                    {failedRecovery !== null && targetDoc !== null && (
+                    {/* Retrying one page only helps when one page may be the problem, not a password or a scan. */}
+                    {failedRecovery !== null && targetDoc !== null && (errorCode === null || errorCode === 'UNKNOWN_PROCESSING_ERROR' || errorCode === 'CORRUPTED_PDF_STRUCTURE' || errorCode === 'MEMORY_LIMIT_EXCEEDED') && (
                       <div className="actions-row" style={{ marginBlockStart: '0.45rem' }}>
                         <span className="field-hint" style={{ margin: 0 }}>
                           {isAr ? '✓ تم الاحتفاظ بخياراتك في الذاكرة.' : '✓ Your tool options were preserved in memory.'}
@@ -3153,6 +3114,106 @@ export function App() {
               {...(lastComparedDocId !== null ? { sourceBytes: docs.find((d) => d.id === lastComparedDocId)?.report.fileSizeBytes ?? 0 } : {})}
             />
           )}
+          {/* "The website rejected my file" is a question about the result, so it sits under it (suggestion 6). */}
+          {result !== null && (
+            <div className="result-followup">
+              <details
+                className="result-more-menu"
+                onToggle={(e) => { setWorkflowDrawerOpen(e.currentTarget.open); }}
+              >
+                <summary>{isAr ? 'الموقع رفض ملفك؟ احصل على حل فوري (والفروع المؤقتة وتذكرة النقل)' : 'Website rejected your file? Get a quick fix (plus branches & job ticket)'}</summary>
+                <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
+                  <div className="form-grid">
+                    <label className="field">
+                      <span>{isAr ? 'ما سبب رفض البوابة لملفك؟' : 'What did the portal reject?'}</span>
+                      <select className="select-input" value={portalConstraint} onChange={(e) => { setPortalConstraint(e.target.value as PortalRejectionConstraint); }}>
+                        <option value="file-size-limit">{isAr ? 'حجم الملف أكبر من الحد المسموح' : 'File size over limit'}</option>
+                        <option value="page-dimensions-a4">{isAr ? 'مقاسات الصفحات غير موحدة (A4)' : 'Page dimensions not A4'}</option>
+                        <option value="password-or-signed">{isAr ? 'الملف محمي بكلمة مرور أو توقيع' : 'Password-protected or locked'}</option>
+                        <option value="missing-text-layer">{isAr ? 'الملف مصوّر ولا يقبل البحث النصي' : 'Image-only / missing text layer'}</option>
+                        <option value="too-many-files">{isAr ? 'يجب رفع ملف واحد مدمج فقط' : 'Multiple files — portal wants one PDF'}</option>
+                      </select>
+                    </label>
+                    <div className="actions-row" style={{ alignSelf: 'end', marginBlockStart: 0 }}>
+                      {proposeWorkflowFromConstraint(portalConstraint, campus.targetSizeMb).steps.map((st, si) => (
+                        <button key={`cst-${String(si)}`} type="button" className="btn btn--sm" onClick={() => { selectTool(st.tool); }}>
+                          {isAr ? st.stepAr : st.stepEn}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => {
+                        const snap = createExperimentBranch(
+                          `Branch ${String(experimentBranches.length + 1)}`,
+                          activeTool,
+                          `${activeTool} (${String(docs.length)} file(s))`,
+                          experimentBranches.length,
+                        );
+                        setExperimentBranches([...experimentBranches, snap]);
+                      }}
+                    >
+                      🌿 {isAr ? `إنشاء فرع تجريبي بالذاكرة (${String(experimentBranches.length)})` : `Fork In-Memory Branch (${String(experimentBranches.length)})`}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => {
+                        const jsonText = serializeSettingsOnlyJobTicket(
+                          activeTool,
+                          docs.map((d) => d.report.pageCount),
+                          { splitInterval: options.splitInterval, targetSizeMb: campus.targetSizeMb, bleedMm: designer.bleedMm },
+                        );
+                        const blob = new Blob([jsonText], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `job-ticket-${activeTool}.json`;
+                        a.click();
+                        window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                      }}
+                    >
+                      🎟 {isAr ? 'حفظ تذكرة الإعدادات فقط (JSON)' : 'Save Settings-Only Job Ticket'}
+                    </button>
+                    {workflowDrawerOpen && (
+                      <label className="btn btn--sm">
+                        <span>⬆ {isAr ? 'استئناف تذكرة عمل' : 'Resume Job Ticket'}</span>
+                        <input
+                          type="file"
+                          accept="application/json,.json"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f !== undefined) {
+                              void f.text().then((txt) => {
+                                const parsed = parseSettingsOnlyJobTicket(txt);
+                                setImportedTicket(parsed);
+                                if (parsed !== null) selectTool(parsed.tool);
+                              });
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  {importedTicket !== null && (() => {
+                    const check = verifyJobTicketAgainstLoadedDocs(importedTicket, docs.map((d) => d.report.pageCount));
+                    return (
+                      <p className={check.matches ? 'field-hint text-safe' : 'field-hint text-warn'} style={{ margin: 0 }}>
+                        {check.matches
+                          ? (isAr ? `✓ التذكرة مطابقة للملفات المحمّلة (${String(importedTicket.expectedFileCount)} ملف).` : `✓ Job ticket matches loaded source files (${String(importedTicket.expectedFileCount)} file(s)).`)
+                          : (isAr ? `⚠ ${check.mismatchesAr.join(' · ')}` : `⚠ ${check.mismatchesEn.join(' · ')}`)}
+                      </p>
+                    );
+                  })()}
+                </div>
+              </details>
+            </div>
+          )}
           {sessionOutputs.length > 0 && (
             <details className="card session-tray" open={result === null}>
               <summary className="popover-title" style={{ cursor: 'pointer', marginBlockEnd: '0.45rem' }}>
@@ -3199,19 +3260,53 @@ export function App() {
         </main>
       </div>
 
-      {(studioHome || homeGridOpen || showFileStart) && (
-        <nav className="phone-bottom-bar" aria-label={isAr ? 'التنقل' : 'Navigation'}>
-          <button type="button" onClick={() => { setHomeGridOpen(true); window.scrollTo({ top: 0 }); }}><Icon name="layout-grid" size={22} /><span>{isAr ? 'الأدوات' : 'Tools'}</span></button>
-          <button type="button" onClick={() => { setPaletteOpen(true); }}><Icon name="search" size={22} /><span>{isAr ? 'بحث' : 'Search'}</span></button>
-          <button type="button" onClick={() => { setHeaderMenuOpen(false); setRecentSheetOpen((o) => !o); }} aria-expanded={recentSheetOpen}><Icon name="undo" size={22} /><span>{isAr ? 'الأخيرة' : 'Recent'}</span></button>
-          <button type="button" onClick={() => { setRecentSheetOpen(false); setHeaderMenuOpen(true); window.scrollTo({ top: 0 }); }}><Icon name="settings" size={22} /><span>{isAr ? 'الإعدادات' : 'Settings'}</span></button>
-        </nav>
-      )}
-      {recentSheetOpen && (studioHome || homeGridOpen || showFileStart) && (
+      {/* Phones: one bar for Tools, Search, Recent and Settings, on the start pages and tool pages (suggestion 12). */}
+      <nav className="phone-bottom-bar" aria-label={isAr ? 'التنقل' : 'Navigation'}>
+        <button
+          type="button"
+          aria-expanded={prefs.uiMode === 'advanced' ? toolsSheetOpen : undefined}
+          onClick={() => {
+            setRecentSheetOpen(false);
+            setHeaderMenuOpen(false);
+            if (prefs.uiMode === 'advanced') { setToolsSheetOpen((o) => !o); return; }
+            setHomeGridOpen(true);
+            window.scrollTo({ top: 0 });
+          }}
+        >
+          <Icon name="layout-grid" size={22} /><span>{isAr ? 'الأدوات' : 'Tools'}</span>
+        </button>
+        <button type="button" onClick={() => { setToolsSheetOpen(false); setRecentSheetOpen(false); setPaletteOpen(true); }}><Icon name="search" size={22} /><span>{isAr ? 'بحث' : 'Search'}</span></button>
+        <button type="button" onClick={() => { setHeaderMenuOpen(false); setToolsSheetOpen(false); setRecentSheetOpen((o) => !o); }} aria-expanded={recentSheetOpen}><Icon name="undo" size={22} /><span>{isAr ? 'الأخيرة' : 'Recent'}</span></button>
+        <button type="button" onClick={() => { setRecentSheetOpen(false); setToolsSheetOpen(false); setHeaderMenuOpen(true); window.scrollTo({ top: 0 }); }}><Icon name="settings" size={22} /><span>{isAr ? 'الإعدادات' : 'Settings'}</span></button>
+      </nav>
+      {recentSheetOpen && (
         <div className="phone-recent-sheet" role="dialog" aria-label={isAr ? 'الأدوات الأخيرة' : 'Recent tools'}>
           {prefs.recentTools.length === 0 ? <p className="field-hint">{isAr ? 'لا أدوات بعد.' : 'No tools yet.'}</p> : prefs.recentTools.slice(0, 6).map((t) => (
             <button key={t} type="button" className="btn" onClick={() => { setRecentSheetOpen(false); selectTool(t); }}>{toolLabelById.get(t) ?? t}</button>
           ))}
+        </div>
+      )}
+      {toolsSheetOpen && prefs.uiMode === 'advanced' && (
+        <div
+          className="phone-tools-sheet"
+          role="dialog"
+          aria-label={isAr ? 'كل الأدوات' : 'All tools'}
+          onKeyDown={(e) => { if (e.key === 'Escape') setToolsSheetOpen(false); }}
+        >
+          <ToolSidebar
+            activeTool={activeTool}
+            audienceFilter={audienceFilter}
+            onAudienceFilterChange={setAudienceFilter}
+            pinnedTools={prefs.pinnedTools}
+            recentTools={prefs.recentTools}
+            toolLabel={(t) => toolLabelById.get(t) ?? t}
+            onSelectTool={(t) => { setToolsSheetOpen(false); selectTool(t); window.scrollTo({ top: 0 }); }}
+            onTogglePin={(toolId) => { setPrefs((p) => ({ ...p, pinnedTools: togglePinnedTool(p.pinnedTools, toolId) })); }}
+            onClose={() => { setToolsSheetOpen(false); }}
+            isDesktopRuntime={isDesktop}
+            density={prefs.sidebarDensity}
+            digitStyle={prefs.defaultDigits}
+          />
         </div>
       )}
       <AppFooter
