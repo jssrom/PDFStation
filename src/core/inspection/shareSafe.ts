@@ -10,7 +10,7 @@ type ShareSafeOperation = Extract<CampusToolOperation, { readonly tool: 'share-s
 /** Hidden parts that nobody would want to send along. Text of a searchable scan is not among them. */
 const REMOVED_ALWAYS: ReadonlySet<RedactionLeakKind> = new Set(['covered-text', 'covered-picture', 'unapplied-mark', 'hidden-layer', 'hidden-field', 'outside-page']);
 
-const only = (id: DocumentId, buffer: ArrayBuffer): Readonly<Record<DocumentId, ArrayBuffer>> => Object.fromEntries([[id, buffer]]) as Record<DocumentId, ArrayBuffer>;
+const only = (id: DocumentId, buffer: ArrayBuffer): Readonly<Record<DocumentId, ArrayBuffer>> => Object.fromEntries([[id, buffer]]);
 
 /**
  * "Share-safe copy" with its promise kept: first the redaction check, then what it finds is deleted
