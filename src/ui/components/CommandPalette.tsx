@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
-import { normalizeForSearch } from '@core/utils/i18nHelpers';
-import { remapKeyboardLayoutQuery } from '@core/utils/workspacePowerUserUtils';
+import { searchTools, suggestOtherKeyboard } from '@core/utils/toolSearch';
 import { matchEverydayQuestions } from '@core/utils/uxIntelligence';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
@@ -40,18 +39,13 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
     }
   }, [open]);
 
-  const questionSuggestions = useMemo(() => matchEverydayQuestions(query), [query]);
-
-  const filtered = useMemo(() => {
-    const q = normalizeForSearch(query);
-    if (q.length === 0) return items.slice(0, 14);
-    return items
-      .filter((item) => {
-        const hay = normalizeForSearch(`${item.label} ${item.pathHint ?? ''} ${item.category} ${item.keywords}`);
-        return hay.includes(q);
-      })
-      .slice(0, 14);
-  }, [items, query]);
+  const filtered = useMemo(() => (query.trim().length === 0 ? items : searchTools(items, query)).slice(0, 14), [items, query]);
+  /** Only for a tool the list below does not already show near the top. */
+  const questionSuggestions = useMemo(() => {
+    const top = new Set(filtered.slice(0, 5).map((item) => item.id));
+    return matchEverydayQuestions(query).filter((q) => !top.has(`tool-${q.toolId}`));
+  }, [filtered, query]);
+  const otherKeyboard = useMemo(() => (query.trim().length >= 2 ? suggestOtherKeyboard(items, query) : null), [items, query]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -126,22 +120,14 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
             </div>
           );
         })()}
-        {filtered.length === 0 && query.trim().length >= 2 && (() => {
-          const remap = remapKeyboardLayoutQuery(query);
-          if (remap.direction === 'none' || remap.remapped.length === 0) return null;
-          return (
-            <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.5rem' }} role="status">
-              <span>
-                ⌨ {isAr
-                  ? `لم نجد نتائج لـ «${query.trim()}» — هل كتبت بلوحة مفاتيح مختلفة؟`
-                  : `No results for "${query.trim()}" — possible keyboard layout mismatch?`}
-              </span>
-              <button type="button" className="btn btn--sm btn--primary" onClick={() => { setQuery(remap.remapped); }}>
-                {isAr ? `جرّب: ${remap.remapped}` : `Try: ${remap.remapped}`}
-              </button>
-            </div>
-          );
-        })()}
+        {otherKeyboard !== null && (
+          <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.5rem' }} role="status">
+            <span>⌨ {isAr ? 'يبدو أن لوحة المفاتيح على لغة أخرى.' : 'Your keyboard seems to be set to another language.'}</span>
+            <button type="button" className="btn btn--sm btn--primary" onClick={() => { setQuery(otherKeyboard); }}>
+              {isAr ? `ابحث عن: ${otherKeyboard}` : `Search for: ${otherKeyboard}`}
+            </button>
+          </div>
+        )}
         <ul className="command-list" role="listbox">
           {filtered.map((item, idx) => (
             <li key={item.id} role="option" aria-selected={idx === activeIndex}>

@@ -17,9 +17,9 @@ import {
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 
 describe('v5.3.0 Top 10 High-Impact Upgrades Suite', () => {
-  it('Top 10 #1, #8, #9: ships collapsible upload strip, multi-file order strip, and folded sub-tool breadcrumbs in App.tsx', () => {
+  it('Top 10 #1, #8, #9: ships compact file list, multi-file order strip, and folded sub-tool breadcrumbs in App.tsx', () => {
     const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
-    expect(appSrc).toContain('compact-upload-strip');
+    expect(appSrc).toContain('<FileList');
     expect(appSrc).toContain('multi-file-order-strip');
     expect(appSrc).toContain('subtool-breadcrumb-bar');
   });

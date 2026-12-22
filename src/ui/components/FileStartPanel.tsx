@@ -1,6 +1,7 @@
 import type { PdfInspectionReport } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { getToolEntry } from '@core/registry/toolRegistry';
+import { formatBytes } from '@core/utils/formatBytes';
 import { useI18n } from '@i18n/I18nProvider';
 import { Icon } from './Icon';
 
@@ -18,7 +19,7 @@ export interface FileSuggestion {
   readonly reasonEn: string;
 }
 
-const PORTAL_LIMIT_BYTES = 2 * 1024 * 1024;
+const PORTAL_LIMIT_BYTES = 2_000_000;
 
 /** The tools that fit these files, most useful first (at most six). */
 export function suggestToolsForFiles(reports: readonly PdfInspectionReport[]): readonly FileSuggestion[] {
@@ -49,11 +50,6 @@ export function suggestToolsForFiles(reports: readonly PdfInspectionReport[]): r
   return out.slice(0, 6);
 }
 
-function formatBytes(n: number, isAr: boolean): string {
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} ${isAr ? 'ميجابايت' : 'MB'}`;
-  return `${String(Math.max(1, Math.round(n / 1024)))} ${isAr ? 'كيلوبايت' : 'KB'}`;
-}
-
 interface FileStartPanelProps {
   readonly reports: readonly PdfInspectionReport[];
   readonly onPickTool: (tool: ActiveWorkspaceTool) => void;
@@ -77,7 +73,7 @@ export function FileStartPanel({ reports, onPickTool, onShowAllTools }: FileStar
         {reports.map((r) => {
           const facts: { readonly key: string; readonly text: string; readonly tone?: 'warn' | 'info' }[] = [
             { key: 'pages', text: isAr ? `${String(r.pageCount)} صفحة` : `${String(r.pageCount)} page${r.pageCount === 1 ? '' : 's'}` },
-            { key: 'size', text: formatBytes(r.fileSizeBytes, isAr), ...(r.fileSizeBytes > PORTAL_LIMIT_BYTES ? { tone: 'warn' as const } : {}) },
+            { key: 'size', text: formatBytes(r.fileSizeBytes), ...(r.fileSizeBytes > PORTAL_LIMIT_BYTES ? { tone: 'warn' as const } : {}) },
             r.estimatedHasTextLayer === false
               ? { key: 'scan', text: isAr ? 'ممسوح ضوئياً (صور بلا نص)' : 'Scanned (images, no text)', tone: 'warn' as const }
               : { key: 'text', text: isAr ? 'نصه قابل للبحث' : 'Searchable text' },

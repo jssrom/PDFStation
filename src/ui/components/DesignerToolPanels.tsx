@@ -62,6 +62,7 @@ import {
 } from '@core/utils/pressReadinessUtils';
 import { BOOK_PAPER_STOCKS, calculateBookSpineWidthMm, type BookPaperStockId } from '@core/utils/top10UpgradesUtils';
 import { useI18n } from '@i18n/I18nProvider';
+import { FilePick } from './FilePick';
 import { EditableCsvTable } from './EditableCsvTable';
 import { GlossaryTerm } from './GlossaryTerm';
 import { SecondaryToolsGroup } from './SecondaryToolsGroup';
@@ -1465,8 +1466,7 @@ export function DesignerToolPanels({
         </div>
         <label className="field">
           <span>{isAr ? 'أضف صور أعمالك (أو ارفع PDF أعلاه لاستخدام صفحاته)' : 'Add portfolio images (or load a PDF above to grid its pages)'}</span>
-          <input
-            type="file"
+          <FilePick
             multiple
             accept="image/jpeg,image/png,image/webp"
             onChange={(e) => {

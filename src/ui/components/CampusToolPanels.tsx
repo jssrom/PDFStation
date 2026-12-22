@@ -16,17 +16,17 @@ import type {
 } from '@core/types.campus';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { useI18n } from '@i18n/I18nProvider';
+import { FilePick } from './FilePick';
+import { MoreSettings } from './MoreSettings';
 import { CameraScannerPanel } from './CameraScannerPanel';
 import { bestModelDownloadMb, getOcrCacheReadiness, type OcrCacheReadinessStatus } from '@core/engines/campus/ocrAssetCache';
 import { calculatePrintBudgetComparison } from '@core/engines/student/revisionPlannerEngine';
 import { dryRunPipelineSteps } from '@core/utils/uxIntelligence';
-import { GlossaryTerm } from './GlossaryTerm';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
 import { RedactionProofView } from './RedactionProofView';
 import { SegmentedControl } from './SegmentedControl';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { computeBeforeYouPrintSummary } from '@core/utils/uxPolishBatch2Utils';
-import { DateQuickPicker } from './DateQuickPicker';
 import { BookmarkVisualEditor } from './BookmarkVisualEditor';
 import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
 import { LiveLayoutDiagram } from './LiveLayoutDiagram';
@@ -456,7 +456,6 @@ export function CampusToolPanels({
   if (activeTool === 'academic-cover') {
     return (
       <div className="tool-panel form-grid">
-        <label className="field"><span>{isAr ? 'الاتجاه' : 'Direction'}</span><select className="select-input" value={campus.coverDirection} onChange={(e) => { onChange('coverDirection', e.target.value as 'rtl' | 'ltr'); }}><option value="rtl">RTL</option><option value="ltr">LTR</option></select></label>
         <label className="field"><span>{isAr ? 'الجامعة' : 'University'}</span><input type="text" className="text-input" value={campus.coverUniversity} placeholder={isAr ? 'اسم الجامعة' : 'University Name'} onChange={(e) => { onChange('coverUniversity', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'القسم' : 'Department'}</span><input type="text" className="text-input" value={campus.coverDepartment} placeholder={isAr ? 'الكلية أو القسم' : 'Department'} onChange={(e) => { onChange('coverDepartment', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'المادة' : 'Course'}</span><input type="text" className="text-input" value={campus.coverCourse} placeholder={isAr ? 'اسم المقرر (اختياري)' : 'Course (Optional)'} onChange={(e) => { onChange('coverCourse', e.target.value); }} /></label>
@@ -466,9 +465,12 @@ export function CampusToolPanels({
         <label className="field"><span>{isAr ? 'المشرف' : 'Instructor'}</span><input type="text" className="text-input" value={campus.coverInstructor} onChange={(e) => { onChange('coverInstructor', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'التاريخ' : 'Date'}</span><input type="text" className="text-input" value={campus.coverDate} onChange={(e) => { onChange('coverDate', e.target.value); }} /></label>
         <label className="field"><span>{isAr ? 'قالب التصميم' : 'Cover Template'}</span><select className="select-input" value={campus.coverTemplate} onChange={(e) => { onChange('coverTemplate', e.target.value as 'classic' | 'modern' | 'calligraphic'); }}><option value="classic">{isAr ? 'كلاسيكي بإطار مزدوج' : 'Classic Double Border'}</option><option value="modern">{isAr ? 'عصري بترويسة ملونة' : 'Modern Color Header'}</option><option value="calligraphic">{isAr ? 'زخرفي أكاديمي' : 'Ornamental Academic'}</option></select></label>
+        <label className="field"><span>{isAr ? 'الشعار (PNG/JPG)' : 'Logo'}</span><FilePick accept="image/png,image/jpeg" onChange={handleLogoFile} fileName={campus.coverLogoName} /></label>
+        <MoreSettings>
+        <label className="field"><span>{isAr ? 'الاتجاه' : 'Direction'}</span><select className="select-input" value={campus.coverDirection} onChange={(e) => { onChange('coverDirection', e.target.value as 'rtl' | 'ltr'); }}><option value="rtl">RTL</option><option value="ltr">LTR</option></select></label>
         <label className="field"><span>{isAr ? 'اللون الرئيسي' : 'Accent Color'}</span><input type="color" className="text-input" value={campus.coverAccentColor} onChange={(e) => { onChange('coverAccentColor', e.target.value); }} /></label>
-        <label className="field"><span>{isAr ? 'الشعار (PNG/JPG)' : 'Logo'}</span><input type="file" accept="image/png,image/jpeg" onChange={handleLogoFile} />{campus.coverLogoName !== null && <small className="text-safe">✓ {campus.coverLogoName}</small>}</label>
-        <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        <label className="field"><span>{isAr ? 'خط عربي (.ttf)' : 'Arabic Font'}</span><FilePick accept=".ttf,.otf" onChange={handleFontFile} fileName={arabicFontName} /></label>
+        </MoreSettings>
       </div>
     );
   }
@@ -492,7 +494,7 @@ export function CampusToolPanels({
         <label className="field"><span>{isAr ? 'نهاية التمهيد' : 'Front Matter End'}</span><input type="number" min={0} className="text-input" value={campus.mixedFrontMatterEnd} onChange={(e) => { onChange('mixedFrontMatterEnd', Math.max(0, Number(e.target.value) || 0)); }} /></label>
         <label className="field"><span>{isAr ? 'نمط التمهيد' : 'Front Style'}</span><select className="select-input" value={campus.mixedFrontStyle} onChange={(e) => { onChange('mixedFrontStyle', e.target.value as FrontMatterStyle); }}><option value="roman">i, ii, iii</option><option value="arabic-abjad">أ، ب، ج</option></select></label>
         <label className="field"><span>{isAr ? 'أرقام المتن' : 'Main Digits'}</span><select className="select-input" value={campus.mixedMainDigits} onChange={(e) => { onChange('mixedMainDigits', e.target.value as 'arabic-indic' | 'western'); }}><option value="western">1, 2, 3</option><option value="arabic-indic">١، ٢، ٣</option></select></label>
-        <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+        <MoreSettings><label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><FilePick accept=".ttf,.otf" onChange={handleFontFile} fileName={arabicFontName} /></label></MoreSettings>
       </div>
     );
   }
@@ -504,10 +506,11 @@ export function CampusToolPanels({
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'رقم الصفحة' : 'Page'}</span><input type="number" min={1} className="text-input" value={campus.sigPageNumber} onChange={(e) => { onChange('sigPageNumber', Math.max(1, Number(e.target.value) || 1)); }} /></label>
           <label className="field"><span>{isAr ? 'الموضع' : 'Placement'}</span><select className="select-input" value={campus.sigPlacement} onChange={(e) => { onChange('sigPlacement', e.target.value as SignaturePlacement); }}><option value="bottom-end">{isAr ? 'أسفل النهاية' : 'Bottom Right'}</option><option value="bottom-center">{isAr ? 'أسفل المنتصف' : 'Bottom Center'}</option><option value="bottom-start">{isAr ? 'أسفل البداية' : 'Bottom Left'}</option></select></label>
-          <label className="field"><span>{isAr ? 'العرض (نقطة)' : 'Width (pt)'}</span><input type="number" min={50} max={300} className="text-input" value={campus.sigWidthPt} onChange={(e) => { onChange('sigWidthPt', Math.max(50, Number(e.target.value) || 140)); }} /></label>
         </div>
         <label className="checkbox-label"><input type="checkbox" checked={campus.sigIncludeDate} onChange={(e) => { onChange('sigIncludeDate', e.target.checked); }} /><span>{isAr ? 'إضافة تاريخ اليوم' : 'Add today’s date'}</span></label>
-        <DateQuickPicker onPickDateText={() => { onChange('sigIncludeDate', true); }} />
+        <MoreSettings>
+          <label className="field" style={{ maxInlineSize: '180px' }}><span>{isAr ? 'العرض (نقطة)' : 'Width (pt)'}</span><input type="number" min={50} max={300} className="text-input" value={campus.sigWidthPt} onChange={(e) => { onChange('sigWidthPt', Math.max(50, Number(e.target.value) || 140)); }} /></label>
+        </MoreSettings>
       </div>
     );
   }
@@ -524,7 +527,6 @@ export function CampusToolPanels({
   if (activeTool === 'offline-ocr') {
     return (
       <div className="tool-panel">
-        <div><GlossaryTerm term="ocr" /> <GlossaryTerm term="dpi" /></div>
         <div className="form-grid">
           <SegmentedControl
             label={isAr ? 'اللغة' : 'Language'}
@@ -536,24 +538,6 @@ export function CampusToolPanels({
               { value: 'eng', label: 'English' },
             ]}
           />
-          <SegmentedControl
-            label="DPI"
-            value={campus.ocrDpi}
-            onChange={(val) => { onChange('ocrDpi', val); }}
-            options={[
-              { value: 150 as const, label: '150 DPI' },
-              { value: 200 as const, label: '200 DPI' },
-            ]}
-          />
-          <label className="field"><span>{isAr ? 'خط عربي لطبقة البحث العربية (مطلوب للعربية)' : 'Arabic Font for Searchable Arabic Layer (Required for Arabic)'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null ? <small className="text-safe">✓ {arabicFontName}</small> : campus.ocrLanguage.includes('ara') ? <small className="text-warn">{isAr ? 'أرفق ملف .ttf/.otf ليصبح النص العربي قابلاً للبحث والنسخ داخل PDF.' : 'Attach a .ttf/.otf font so Arabic text is searchable inside the exported PDF.'}</small> : null}</label>
-        </div>
-        <div className="storage-explain-box" role="note">
-          <strong>💡 {isAr ? 'ما معنى OCR (التعرّف الضوئي)؟' : 'What does OCR do?'}</strong>
-          <p className="field-hint" style={{ margin: '0.25rem 0 0' }}>
-            {isAr
-              ? 'يحوّل صور الصفحات الممسوحة إلى نص حقيقي قابل للنسخ والبحث داخل الملف — قبل: [صورة ثابتة لا يمكن نسخ كلماتها] ← بعد: [ملف PDF يمكنك البحث فيه عن أي كلمة ونسخها].'
-              : 'Turns scanned word images into real selectable, searchable text — Before: [flat photo you cannot search or copy] → After: [searchable PDF where every word can be copied].'}
-          </p>
         </div>
         {ocrReadiness !== null && (
           <div className="actions-row" style={{ marginBlockStart: 0 }}>
@@ -585,6 +569,26 @@ export function CampusToolPanels({
               : 'Allow one-time download & local cache of OCR language pack (up to 20.9 MB from jsDelivr — Wi-Fi recommended) for offline use'}
           </span>
         </label>
+        <MoreSettings>
+          <SegmentedControl
+            label="DPI"
+            value={campus.ocrDpi}
+            onChange={(val) => { onChange('ocrDpi', val); }}
+            options={[
+              { value: 150 as const, label: '150 DPI' },
+              { value: 200 as const, label: '200 DPI' },
+            ]}
+          />
+          <label className="field"><span>{isAr ? 'خط آخر للنص العربي في الملف' : 'Another font for the Arabic text in the file'}</span><FilePick accept=".ttf,.otf" onChange={handleFontFile} fileName={arabicFontName} /></label>
+        <div className="storage-explain-box" role="note">
+          <strong>💡 {isAr ? 'ما معنى OCR (التعرّف الضوئي)؟' : 'What does OCR do?'}</strong>
+          <p className="field-hint" style={{ margin: '0.25rem 0 0' }}>
+            {isAr
+              ? 'يحوّل صور الصفحات الممسوحة إلى نص حقيقي قابل للنسخ والبحث داخل الملف — قبل: [صورة ثابتة لا يمكن نسخ كلماتها] ← بعد: [ملف PDF يمكنك البحث فيه عن أي كلمة ونسخها].'
+              : 'Turns scanned word images into real selectable, searchable text — Before: [flat photo you cannot search or copy] → After: [searchable PDF where every word can be copied].'}
+          </p>
+        </div>
+        </MoreSettings>
       </div>
     );
   }
@@ -632,7 +636,7 @@ export function CampusToolPanels({
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'الاتجاه' : 'Direction'}</span><select className="select-input" value={campus.markdownDirection} onChange={(e) => { onChange('markdownDirection', e.target.value as 'rtl' | 'ltr'); }}><option value="ltr">LTR</option><option value="rtl">RTL</option></select></label>
           <label className="field"><span>{isAr ? 'الورق' : 'Paper'}</span><select className="select-input" value={campus.markdownPaperSize} onChange={(e) => { onChange('markdownPaperSize', e.target.value as Exclude<PaperSize, 'FIT'>); }}><option value="A4">A4</option><option value="LETTER">Letter</option></select></label>
-          <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><FilePick accept=".ttf,.otf" onChange={handleFontFile} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           <button type="button" className="btn btn--sm" onClick={() => {
@@ -739,7 +743,7 @@ export function CampusToolPanels({
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'علامة نسب الملخص' : 'Attribution Watermark'}</span><input type="text" className="text-input" value={campus.shareWatermarkText} onChange={(e) => { onChange('shareWatermarkText', e.target.value); }} /></label>
           <label className="field"><span>{isAr ? 'كلمة مرور قفل التعديل' : 'Edit-Lock Password'}</span><input type="password" className="text-input" value={campus.shareOwnerPassword} onChange={(e) => { onChange('shareOwnerPassword', e.target.value); }} /></label>
-          <label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><input type="file" accept=".ttf,.otf" onChange={handleFontFile} />{arabicFontName !== null && <small className="text-safe">✓ {arabicFontName}</small>}</label>
+          <MoreSettings><label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><FilePick accept=".ttf,.otf" onChange={handleFontFile} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <div className="storage-explain-box" style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
           <strong>🏛 {isAr ? 'تصدير «الغرفة النظيفة» للبوابات الحكومية والقانونية (Cleanroom Preset)' : 'One-Click "Portal & Legal Cleanroom" Export Preset'}</strong>

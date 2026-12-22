@@ -142,6 +142,9 @@ function ThumbnailTile({
     return () => { active = false; controller.abort(); };
   }, [cache, cacheKey, page, renderThumbnail]);
 
+  // In Arabic the first page is on the right, so the next page is one step to the left.
+  const earlierKey = isAr ? 'ArrowRight' : 'ArrowLeft';
+  const laterKey = isAr ? 'ArrowLeft' : 'ArrowRight';
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
       if ((e.key === ' ' || e.key === 'Enter') && e.target === e.currentTarget && onKeyboardSelect !== undefined) {
@@ -161,13 +164,13 @@ function ThumbnailTile({
       }
     }
     if (e.altKey && onMoveByOffset !== undefined) {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); if (displayIndex > 0) onMoveByOffset(-1); }
-      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); if (displayIndex < totalPages - 1) onMoveByOffset(1); }
+      if (e.key === earlierKey || e.key === 'ArrowUp') { e.preventDefault(); if (displayIndex > 0) onMoveByOffset(-1); }
+      else if (e.key === laterKey || e.key === 'ArrowDown') { e.preventDefault(); if (displayIndex < totalPages - 1) onMoveByOffset(1); }
       return;
     }
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); onArrowFocus(-1); }
-      else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); onArrowFocus(1); }
+      if (e.key === earlierKey || e.key === 'ArrowUp') { e.preventDefault(); onArrowFocus(-1); }
+      else if (e.key === laterKey || e.key === 'ArrowDown') { e.preventDefault(); onArrowFocus(1); }
     }
   };
 
@@ -222,10 +225,10 @@ function ThumbnailTile({
         <span className="thumb-page-badge">{displayIndex + 1}</span>
         <div className="thumb-actions">
           {onMoveByOffset !== undefined && displayIndex > 0 && (
-            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onMoveByOffset(-1); }} aria-label={isAr ? `نقل صفحة ${String(displayIndex + 1)} للخلف` : `Move page ${String(displayIndex + 1)} earlier`}>←</button>
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onMoveByOffset(-1); }} aria-label={isAr ? `نقل صفحة ${String(displayIndex + 1)} للخلف` : `Move page ${String(displayIndex + 1)} earlier`}>{isAr ? '→' : '←'}</button>
           )}
           {onMoveByOffset !== undefined && displayIndex < totalPages - 1 && (
-            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onMoveByOffset(1); }} aria-label={isAr ? `نقل صفحة ${String(displayIndex + 1)} للأمام` : `Move page ${String(displayIndex + 1)} later`}>→</button>
+            <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onMoveByOffset(1); }} aria-label={isAr ? `نقل صفحة ${String(displayIndex + 1)} للأمام` : `Move page ${String(displayIndex + 1)} later`}>{isAr ? '←' : '→'}</button>
           )}
           {onDoubleClickTile !== undefined && (
             <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onDoubleClickTile(); }} aria-label={isAr ? `تكبير صفحة ${String(displayIndex + 1)}` : `Zoom page ${String(displayIndex + 1)}`}>🔍</button>

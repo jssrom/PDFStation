@@ -7,35 +7,27 @@ import {
   applyPlainLanguageText,
   shouldShowOriginalSafeNote,
 } from '@core/utils/uxPolishBatch1Utils';
-import type { PreferredDigitStyle } from '@core/utils/preferencesStore';
-import { formatDisplayDigits, getToolCapabilityFacts } from '@core/utils/toolHintsUtils';
+import { getToolCapabilityFacts } from '@core/utils/toolHintsUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { Icon } from './Icon';
 
 export interface UnifiedToolFrameProps {
   readonly activeTool: ActiveWorkspaceTool;
   readonly onSwitchToolMode: (tool: ActiveWorkspaceTool) => void;
-  readonly activeDocName: string | null;
-  readonly totalDocsCount: number;
   readonly isDesktopRuntime: boolean;
   readonly plainLanguageMode?: boolean;
-  readonly digitStyle?: PreferredDigitStyle;
   readonly children: ReactNode;
 }
 
 export function UnifiedToolFrame({
   activeTool,
   onSwitchToolMode,
-  activeDocName,
-  totalDocsCount,
   isDesktopRuntime,
   plainLanguageMode = false,
-  digitStyle = 'western',
   children,
 }: UnifiedToolFrameProps) {
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
-  const currentEntry = getToolEntry(activeTool);
   const primaryEntry = getPrimaryToolFor(activeTool);
   const groupSpec = TOOL_JOB_GROUPS.find((g) => g.id === primaryEntry.group);
   const honestLimit = HONEST_TOOL_LIMITS[activeTool];
@@ -53,13 +45,6 @@ export function UnifiedToolFrame({
     <div className="unified-tool-frame">
       {/* The tool name and description are shown once, in the card above the drop area. */}
       <header className="unified-frame-header" style={headerTintStyle}>
-        {activeDocName !== null && currentEntry.isGenerator !== true && (
-          <span className="working-on-chip">
-            <span>{dict.workspace.workingOn}</span>
-            <strong><bdi>{activeDocName}</bdi></strong>
-            {totalDocsCount > 1 && <span className="badge-pill">+{formatDisplayDigits(totalDocsCount - 1, digitStyle)}</span>}
-          </span>
-        )}
         {warnFacts.map((fact) => (
           <p key={fact.id} className="field-hint" style={{ margin: 0, color: 'var(--status-warn)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
             <Icon name="alert" size={14} />

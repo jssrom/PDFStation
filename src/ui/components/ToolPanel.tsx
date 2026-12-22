@@ -9,6 +9,8 @@ import type { DesktopBatchProgress, PageNumberFormat, PdfPermissions, WatermarkP
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { isTauriDesktopRuntime } from '@core/desktop/tauriBatchBridge';
 import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
+import { formatBytes } from '@core/utils/formatBytes';
+import { formatDisplayDigits } from '@core/utils/toolHintsUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import type { CampusOptionsState } from './CampusToolPanels';
 import type { EverydayOptionsState } from './EverydayToolPanels';
@@ -18,6 +20,7 @@ import type { PreferredDigitStyle } from '@core/utils/preferencesStore';
 import { describePageRangeSentence } from '@core/utils/uxIntelligence';
 import { classifyPaperSizeBadge } from '@core/utils/catalogAndQualityBadgesUtils';
 import { buildArabicRangeThumbnailPreview } from '@core/utils/workspaceUxUtils';
+import { FilePick } from './FilePick';
 import { CompressionProofModal } from './CompressionProofModal';
 import { GlossaryTerm } from './GlossaryTerm';
 import {
@@ -39,13 +42,12 @@ import {
   type SuggestedTitleResult,
 } from '@core/utils/uxPolishBatch3Utils';
 import { Icon } from './Icon';
-import { LiveLayoutDiagram } from './LiveLayoutDiagram';
-import { PairedDimensionField } from './PairedDimensionField';
 import { TwoDocPageComposer } from './TwoDocPageComposer';
 import { UnifiedToolFrame } from './UnifiedToolFrame';
 import { BayanArabicStudio } from './BayanArabicStudio';
 import type { DesignerOptionsState } from './DesignerToolPanels';
 import { DrawingMeasurePanel } from './DrawingMeasurePanel';
+import { MoreSettings } from './MoreSettings';
 import { MultiPdfSearchPanel } from './MultiPdfSearchPanel';
 import { SignatureCheckPanel } from './SignatureCheckPanel';
 import type { Stage6OptionsState } from './TeacherToolPanels';
@@ -56,6 +58,7 @@ const StudentToolPanels = lazy(() => import('./StudentToolPanels').then((m) => (
 const TeacherToolPanels = lazy(() => import('./TeacherToolPanels').then((m) => ({ default: m.TeacherToolPanels })));
 const DesignerToolPanels = lazy(() => import('./DesignerToolPanels').then((m) => ({ default: m.DesignerToolPanels })));
 import { VirtualizedThumbnailGrid } from './VirtualizedThumbnailGrid';
+import { WatermarkPreview } from './WatermarkPreview';
 
 export interface ToolOptionsState {
   readonly preserveOutline: boolean;
@@ -189,6 +192,9 @@ export interface ToolPanelProps {
   readonly activeDocPageCount: number;
   readonly workspaceResetCount?: number;
   readonly typedTextResetCount?: number;
+  /** First page of the selected file, for previews on the user's own page. */
+  readonly previewPage: PageReference | null;
+  readonly renderPagePreview: (page: PageReference, signal: AbortSignal) => Promise<ImageBitmap>;
   readonly activePageGeometryMm?: { readonly widthMm: number; readonly heightMm: number; readonly rotation: 0 | 90 | 180 | 270; readonly mixedSizes: boolean } | null;
   readonly activeDocEncrypted?: boolean;
   readonly activeDocAttachmentCount?: number;
@@ -329,7 +335,6 @@ export function ToolPanel(props: ToolPanelProps) {
   const [spokenConfirmPending, setSpokenConfirmPending] = useState<string | null>(null);
   const [romanIntroCount, setRomanIntroCount] = useState(0);
   const [printedPageLookup, setPrintedPageLookup] = useState('');
-  const [customDimMm, setCustomDimMm] = useState<{ readonly w: number; readonly h: number }>({ w: 210, h: 297 });
   const [suggestedTitle, setSuggestedTitle] = useState<SuggestedTitleResult | null>(null);
   const guide = TOOL_MICRO_GUIDES[activeTool];
   const isDesktop = isTauriDesktopRuntime();
@@ -761,8 +766,7 @@ export function ToolPanel(props: ToolPanelProps) {
     if (activeTool === 'compress') {
       const fmtEst = (ratio: number): string => {
         if (props.activeDocSizeBytes <= 0) return '';
-        const estMb = (props.activeDocSizeBytes * ratio) / (1024 * 1024);
-        return estMb >= 1 ? `~${estMb.toFixed(1)} MB` : `~${String(Math.max(10, Math.round((props.activeDocSizeBytes * ratio) / 1024)))} KB`;
+        return `~${formatBytes(props.activeDocSizeBytes * ratio)}`;
       };
       const presets: readonly { readonly id: CompressionPreset; readonly label: string; readonly est: string }[] = [
         { id: 'web', label: dict.compression.webPreset, est: fmtEst(0.32) },
@@ -771,14 +775,6 @@ export function ToolPanel(props: ToolPanelProps) {
       ];
       return (
         <div className="tool-panel">
-          <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
-            <GlossaryTerm term="dpi" />
-            {props.hasDocs && (
-              <button type="button" className="btn btn--sm" onClick={() => { setCompProofOpen(true); }}>
-                ⚖ {isAr ? 'قارن إعدادين على الصفحة 1 قبل الضغط' : 'Compare 2 settings on Page 1 first'}
-              </button>
-            )}
-          </div>
           <CompressionProofModal
             open={compProofOpen}
             loadPdfBuffer={props.loadActivePdfBuffer}
@@ -794,14 +790,21 @@ export function ToolPanel(props: ToolPanelProps) {
               </button>
             ))}
           </div>
-          {props.activeDocSizeBytes > 0 && (() => {
-            const meter = estimateCompressedOutputSize(props.activeDocSizeBytes, options.compressionPreset);
-            return (
-              <div className={meter.fits2MbPortal ? 'alert-banner alert-banner--safe' : 'alert-banner alert-banner--info'} role="status">
-                <span className="tabular-num">📊 {isAr ? meter.verdictAr : meter.verdictEn}</span>
-              </div>
-            );
-          })()}
+          {props.activeDocSizeBytes > 0 && !estimateCompressedOutputSize(props.activeDocSizeBytes, options.compressionPreset).fits2MbPortal && (
+            <p className="field-hint" role="status" style={{ margin: 0 }}>
+              {isAr ? 'قد يبقى الملف أكبر من 2 MB. للبوابات التي تضع حداً، اختر «حسب الحجم» أعلاه.' : 'This may still be over 2 MB. For websites with a limit, choose “By Target Size” above.'}
+            </p>
+          )}
+          <MoreSettings>
+          <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
+            <GlossaryTerm term="dpi" />
+            {props.hasDocs && (
+              <button type="button" className="btn btn--sm" onClick={() => { setCompProofOpen(true); }}>
+                ⚖ {isAr ? 'قارن إعدادين على الصفحة 1 قبل الضغط' : 'Compare 2 settings on Page 1 first'}
+              </button>
+            )}
+          </div>
+          </MoreSettings>
         </div>
       );
     }
@@ -927,28 +930,21 @@ export function ToolPanel(props: ToolPanelProps) {
                 <small className="text-warn">{isAr ? 'كلمتا المرور غير متطابقتين' : 'Passwords do not match'}</small>
               )}
             </label>
-            <label className="field">
-              <span>{isAr ? 'كلمة مرور المالك (اختياري)' : 'Owner Password (Optional)'}</span>
-              <input type={showPasswords ? 'text' : 'password'} className="text-input" value={options.ownerPassword} onChange={(e) => { onChange('ownerPassword', e.target.value); }} />
-            </label>
           </div>
           <label className="checkbox-label">
             <input type="checkbox" checked={showPasswords} onChange={(e) => { setShowPasswords(e.target.checked); }} />
             <span>{isAr ? 'إظهار كلمات المرور' : 'Show passwords'}</span>
           </label>
-          <div className="storage-explain-box" role="note">
-            <strong>🔐 {isAr ? 'الفرق بين كلمة مرور الفتح وقيود التعديل:' : 'Open Password vs. Edit Restrictions:'}</strong>
-            <p className="field-hint" style={{ margin: '0.2rem 0 0' }}>
-              {isAr
-                ? '«كلمة مرور الفتح» تشفّر محتوى الملف بـ AES-256 وتمنع فتحه دونها، أما «كلمة مرور المالك / الصلاحيات» فهي قيود استرشادية للقارئات فقط. بعد التشفير يمكنك اختبار فتح النسخة مباشرة من بطاقة النتيجة.'
-                : 'The "User Open Password" encrypts file content with AES-256 so nobody can open it without the password; "Owner / Permissions" are advisory viewer restrictions. Test-open your encrypted copy in the Result Card before leaving.'}
-            </p>
-          </div>
           <p className="field-hint text-warn">
             {isAr
               ? 'تنبيه مهم: التشفير محلي 100% ولا توجد طريقة لاستعادة كلمة المرور إذا نسيتها.'
               : 'Important: Encryption is 100% local — a lost password cannot be recovered.'}
           </p>
+          <MoreSettings>
+            <label className="field" style={{ maxInlineSize: '280px' }}>
+              <span>{isAr ? 'كلمة مرور المالك (اختياري)' : 'Owner Password (Optional)'}</span>
+              <input type={showPasswords ? 'text' : 'password'} className="text-input" value={options.ownerPassword} onChange={(e) => { onChange('ownerPassword', e.target.value); }} />
+            </label>
           <div className="security-presets-grid" role="group" aria-label={isAr ? 'قوالب الحماية المبسّطة' : 'Plain-language security presets'}>
             {SECURITY_INTENT_PRESETS.map((preset) => {
               const active =
@@ -982,6 +978,15 @@ export function ToolPanel(props: ToolPanelProps) {
               <label key={key} className="checkbox-label"><input type="checkbox" checked={options.permissions[key]} onChange={(e) => { onChange('permissions', { ...options.permissions, [key]: e.target.checked }); }} /><span>{label}</span></label>
             ))}
           </fieldset>
+          <div className="storage-explain-box" role="note">
+            <strong>🔐 {isAr ? 'الفرق بين كلمة مرور الفتح وقيود التعديل:' : 'Open Password vs. Edit Restrictions:'}</strong>
+            <p className="field-hint" style={{ margin: '0.2rem 0 0' }}>
+              {isAr
+                ? '«كلمة مرور الفتح» تشفّر محتوى الملف بـ AES-256 وتمنع فتحه دونها، أما «كلمة مرور المالك / الصلاحيات» فهي قيود استرشادية للقارئات فقط. بعد التشفير يمكنك اختبار فتح النسخة مباشرة من بطاقة النتيجة.'
+                : 'The "User Open Password" encrypts file content with AES-256 so nobody can open it without the password; "Owner / Permissions" are advisory viewer restrictions. Test-open your encrypted copy in the Result Card before leaving.'}
+            </p>
+          </div>
+          </MoreSettings>
         </div>
       );
     }
@@ -1007,42 +1012,49 @@ export function ToolPanel(props: ToolPanelProps) {
     }
 
     if (activeTool === 'watermark-and-number') {
-      const samplePageNum = options.enablePageNumbers
-        ? options.pageNumberTemplate
-            .replace('{n}', options.pageNumberFormat === 'arabic-indic' ? '١' : '1')
-            .replace('{total}', options.pageNumberFormat === 'arabic-indic' ? '٥' : '5')
+      const digits = (n: number): string => (options.pageNumberFormat === 'arabic-indic' ? formatDisplayDigits(n, 'arabic-indic') : String(n));
+      const firstPageNumber = options.enablePageNumbers
+        ? options.pageNumberTemplate.replace('{n}', digits(1)).replace('{total}', digits(Math.max(1, props.activeDocPageCount)))
         : '';
       return (
         <div className="tool-panel">
-          <LiveLayoutDiagram
-            kind="watermark"
-            watermarkText={options.watermarkText}
-            watermarkPosition={options.watermarkPosition}
-            watermarkOpacity={options.watermarkOpacity}
-            watermarkFontSize={options.watermarkFontSize}
-            pageNumberPreview={samplePageNum}
+          <WatermarkPreview
+            page={props.previewPage}
+            renderPage={props.renderPagePreview}
+            pageWidthMm={props.activePageGeometryMm?.widthMm ?? 210}
+            pageHeightMm={props.activePageGeometryMm?.heightMm ?? 297}
+            text={options.watermarkText}
+            position={options.watermarkPosition}
+            opacity={options.watermarkOpacity}
+            fontSize={options.watermarkFontSize}
+            pageNumber={firstPageNumber}
           />
           <div className="form-grid">
             <label className="field"><span>{isAr ? 'نص العلامة المائية' : 'Watermark Text'}</span><input type="text" className="text-input" value={options.watermarkText} onChange={(e) => { onChange('watermarkText', e.target.value); }} /></label>
-            <label className="field"><span>{isAr ? 'الموضع' : 'Position'}</span><select className="select-input" value={options.watermarkPosition} onChange={(e) => { onChange('watermarkPosition', e.target.value as WatermarkPosition); }}><option value="diagonal">{isAr ? 'مائل قطرياً (45°)' : 'Diagonal (45°)'}</option><option value="center">{isAr ? 'منتصف الصفحة' : 'Center'}</option><option value="top-start">{isAr ? 'أعلى البداية' : 'Top Start'}</option><option value="bottom-end">{isAr ? 'أسفل النهاية' : 'Bottom End'}</option></select></label>
-            <label className="field"><span>{isAr ? 'الشفافية' : 'Opacity'} ({Math.round(options.watermarkOpacity * 100)}%)</span><input type="range" min={0.05} max={0.8} step={0.05} value={options.watermarkOpacity} onChange={(e) => { onChange('watermarkOpacity', Number(e.target.value)); }} /></label>
-            <label className="field"><span>{isAr ? 'حجم الخط' : 'Font Size'} ({options.watermarkFontSize} pt)</span><input type="range" min={14} max={72} step={2} value={options.watermarkFontSize} onChange={(e) => { onChange('watermarkFontSize', Number(e.target.value)); }} /></label>
-            <label className="field">
-              <span>{isAr ? 'خط عربي مخصص (اختياري — يتوفر خط عربي مدمج)' : 'Custom Arabic Font (Optional — built-in font active)'}</span>
-              <input type="file" accept=".ttf,.otf" onChange={handleFontFile} />
-              {options.arabicFontName !== null && <small className="text-safe">✓ {options.arabicFontName}</small>}
-              <small className="field-hint" style={{ margin: 0 }}>
-                {isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط.' : 'Your PDF’s own fonts are never altered — used only for text you add.'}
-              </small>
-            </label>
+            <label className="field"><span>{isAr ? 'الموضع' : 'Position'}</span><select className="select-input" value={options.watermarkPosition} onChange={(e) => { onChange('watermarkPosition', e.target.value as WatermarkPosition); }}><option value="diagonal">{isAr ? 'مائل قطرياً (45°)' : 'Diagonal (45°)'}</option><option value="center">{isAr ? 'منتصف الصفحة' : 'Center'}</option><option value="top-start">{isAr ? 'أعلى اليسار' : 'Top left'}</option><option value="bottom-end">{isAr ? 'أسفل اليمين' : 'Bottom right'}</option></select></label>
           </div>
           <label className="checkbox-label"><input type="checkbox" checked={options.enablePageNumbers} onChange={(e) => { onChange('enablePageNumbers', e.target.checked); }} /><span>{isAr ? 'ترقيم الصفحات' : 'Page Numbers'}</span></label>
           {options.enablePageNumbers && (
             <div className="form-grid">
               <label className="field"><span>{isAr ? 'الأرقام' : 'Digits'}</span><select className="select-input" value={options.pageNumberFormat} onChange={(e) => { onChange('pageNumberFormat', e.target.value as PageNumberFormat); }}><option value="arabic-indic">١، ٢، ٣</option><option value="western">1, 2, 3</option></select></label>
-              <label className="field"><span>{isAr ? 'القالب' : 'Template'}</span><input type="text" className="text-input" value={options.pageNumberTemplate} onChange={(e) => { onChange('pageNumberTemplate', e.target.value); }} /></label>
             </div>
           )}
+          <MoreSettings>
+            <div className="form-grid">
+            <label className="field"><span>{isAr ? 'الشفافية' : 'Opacity'} ({Math.round(options.watermarkOpacity * 100)}%)</span><input type="range" min={0.05} max={0.8} step={0.05} value={options.watermarkOpacity} onChange={(e) => { onChange('watermarkOpacity', Number(e.target.value)); }} /></label>
+            <label className="field"><span>{isAr ? 'حجم الخط' : 'Font Size'} ({options.watermarkFontSize} pt)</span><input type="range" min={14} max={72} step={2} value={options.watermarkFontSize} onChange={(e) => { onChange('watermarkFontSize', Number(e.target.value)); }} /></label>
+            <label className="field">
+              <span>{isAr ? 'خط عربي مخصص (اختياري — يتوفر خط عربي مدمج)' : 'Custom Arabic Font (Optional — built-in font active)'}</span>
+              <FilePick accept=".ttf,.otf" onChange={handleFontFile} fileName={options.arabicFontName} />
+              <small className="field-hint" style={{ margin: 0 }}>
+                {isAr ? 'لا نغير خطوط ملفك — يُستخدم هذا الخط للنص الذي تضيفه فقط.' : 'Your PDF’s own fonts are never altered — used only for text you add.'}
+              </small>
+            </label>
+              {options.enablePageNumbers && (
+              <label className="field"><span>{isAr ? 'نص الترقيم' : 'Page number text'}</span><input type="text" className="text-input" value={options.pageNumberTemplate} onChange={(e) => { onChange('pageNumberTemplate', e.target.value); }} /></label>
+              )}
+            </div>
+          </MoreSettings>
         </div>
       );
     }
@@ -1066,11 +1078,8 @@ export function ToolPanel(props: ToolPanelProps) {
     <UnifiedToolFrame
       activeTool={activeTool}
       onSwitchToolMode={props.onSwitchToolMode}
-      activeDocName={props.activeDocName}
-      totalDocsCount={props.totalDocsCount}
       isDesktopRuntime={props.isDesktopRuntime}
       plainLanguageMode={props.plainLanguageMode === true}
-      {...(props.defaultDigits !== undefined ? { digitStyle: props.defaultDigits } : {})}
     >
       <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
         <div className="micro-guide-bar" style={{ flex: 1 }}>
@@ -1105,14 +1114,6 @@ export function ToolPanel(props: ToolPanelProps) {
           🔗 {isAr ? 'فُتحت الأداة بإعدادات من رابط مُشارك. راجعها قبل التنفيذ.' : 'Opened with settings from a shared link. Check them before you run.'}
         </p>
       )}
-      {props.showDocSelector && props.availableDocs.length > 1 && (
-        <label className="field" style={{ marginBlockStart: '0.75rem', maxInlineSize: '360px' }}>
-          <span>{isAr ? 'الملف المستهدف للمعالجة' : 'Target Document to Process'}</span>
-          <select className="select-input" value={props.selectedDocId ?? ''} onChange={(e) => { props.onSelectDocId(e.target.value); }}>
-            {props.availableDocs.map((d) => (<option key={d.id} value={d.id}>{d.name}</option>))}
-          </select>
-        </label>
-      )}
       {(activeTool === 'grayscale-pdf' || activeTool === 'invert-dark-slides' || activeTool === 'true-redaction') && (
         <p className="field-hint" style={{ marginBlockStart: '0.5rem' }}>
           ℹ {isAr
@@ -1121,15 +1122,6 @@ export function ToolPanel(props: ToolPanelProps) {
         </p>
       )}
       <GuidedHelpClip activeTool={activeTool} />
-      {activeTool === 'images-to-pdf' && (
-        <PairedDimensionField
-          label={isAr ? 'معاينة الأبعاد المترابطة للصفحة (مع قفل النسبة)' : 'Paired Page Dimensions (with Ratio Lock)'}
-          width={customDimMm.w}
-          height={customDimMm.h}
-          unit="mm"
-          onApply={(w, h) => { setCustomDimMm({ w, h }); }}
-        />
-      )}
       <Suspense fallback={<div className="thumb-skeleton" style={{ blockSize: '120px', inlineSize: '100%' }} aria-busy="true" />}>
         {renderBody()}
       </Suspense>

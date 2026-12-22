@@ -27,6 +27,15 @@ export function formatPageCount(count: number, locale: 'ar' | 'en'): string {
   return `${String(count)} صفحة`;
 }
 
+/** "ملفان", "3 ملفات", "11 ملفاً" / "2 files". */
+export function formatFileCount(count: number, locale: 'ar' | 'en'): string {
+  if (locale === 'en') return count === 1 ? '1 file' : `${String(count)} files`;
+  if (count === 1) return 'ملف واحد';
+  if (count === 2) return 'ملفان';
+  const mod100 = count % 100;
+  return `${String(count)} ${mod100 >= 3 && mod100 <= 10 ? 'ملفات' : 'ملفاً'}`;
+}
+
 /**
  * UI 7: Platform-aware Command Palette shortcut label (⌘K on Mac, Ctrl+K on Win/Linux, empty on touch-only devices).
  */

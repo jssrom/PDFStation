@@ -4,7 +4,7 @@ import {
   inspectSelectiveStorageUsage,
   type SelectiveStorageSnapshot,
 } from '@core/utils/uxPolishBatch3Utils';
-import { formatBytes } from '@core/state/workspaceDefaults';
+import { formatBytes } from '@core/utils/formatBytes';
 import { useI18n } from '@i18n/I18nProvider';
 
 /**
