@@ -271,3 +271,12 @@ body{min-block-size:100vh;background:var(--bg-app)}
 @media(max-width:700px){.unified-tool-frame .actions-row>.micro-guide-bar{flex:1 0 100%!important}}
 /* Only the page counter follows the scroll. The mode tabs did too, and the two covered each other. */
 .unified-tool-frame .unified-frame-header{position:static}
+
+.menu-tabs{display:flex;gap:4px;margin-block-end:12px;border-block-end:1px solid var(--border-subtle);padding-block-end:8px}
+.menu-tabs .unified-mode-tab{flex:1;min-block-size:40px}
+.result-anchor{scroll-margin-block-start:12px;block-size:0}
+.thumb-tile .thumb-actions[hidden]{display:none}
+.virtual-grid-viewport[data-compact=true] .thumb-tile{padding:6px}
+.virtual-grid-viewport[data-compact=true] .thumb-footer{margin-block-start:4px}
+.virtual-grid-viewport[data-compact=true] .thumb-actions{position:absolute;inset-inline:6px;inset-block-end:36px;padding:6px;border-radius:10px;background:color-mix(in srgb,var(--surface-card) 94%,transparent);inline-size:auto}
+.virtual-grid-viewport[data-compact=true] .thumb-size-badge{display:none}
