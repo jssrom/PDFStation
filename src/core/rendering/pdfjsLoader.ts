@@ -17,6 +17,8 @@ export interface PdfJsTextItem {
 }
 
 export interface PdfJsPage {
+  /** The rotation stored in the page itself (/Rotate). */
+  readonly rotate: number;
   getViewport(params: { readonly scale: number; readonly rotation?: number }): PdfJsViewport;
   render(params: {
     readonly canvasContext: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;

@@ -47,6 +47,14 @@ test('every button on a page card can be pressed', async ({ page }) => {
   expect(covered).toEqual([]);
 });
 
+test('a page that carries its own rotation is shown upright, as every reader shows it', async ({ page }) => {
+  await open(page, 'organize');
+  // Portrait paper with /Rotate 90, 180, 270 and 360: page 1 is shown landscape, page 2 portrait.
+  await page.locator('input[type="file"][accept*="pdf"]').first().setInputFiles(path.resolve('tests/fixtures/arabic/weasyprint-habibi-rotated.pdf'));
+  await expect(page.locator('.thumb-tile canvas').first()).toBeVisible();
+  await expect.poll(() => page.locator('.thumb-tile canvas').evaluateAll((all) => all.slice(0, 2).map((c) => (c as HTMLCanvasElement).width > (c as HTMLCanvasElement).height))).toEqual([true, false]);
+});
+
 test('Undo after Continue brings back deleted and turned pages as they were', async ({ page }) => {
   await open(page, 'organize');
   await addReport(page);

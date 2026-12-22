@@ -243,6 +243,28 @@ describe('PDF to Word', () => {
   });
 });
 
+describe('Latin words written with the built-in Arabic font', () => {
+  it('leave no gap after "fi", "fl" and "ff"', async () => {
+    const fontkit = (await import('@pdf-lib/fontkit')).default;
+    const { drawBiDiText, measureBiDiTextWidth } = await import('@core/utils/bidiPdfDraw');
+    const doc = await PDFDocument.create();
+    doc.registerFontkit(fontkit);
+    const font = await doc.embedFont(fs.readFileSync(path.join(root, 'public/fonts/DejaVuSans-ArabicLatin.ttf')), { subset: false, features: { liga: true } });
+    const page = doc.addPage([600, 200]);
+    drawBiDiText(page, 'certificate offline', { x: 20, y: 100, size: 40, font });
+    const lib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const pdf = await lib.getDocument({ data: await doc.save(), useWorkerFetch: false, isEvalSupported: false }).promise;
+    const items = (await (await pdf.getPage(1)).getTextContent()).items as readonly { readonly str: string; readonly width: number; readonly transform: readonly number[] }[];
+    expect(items.map((i) => i.str).join('')).toBe('certificate offline');
+    const end = Math.max(...items.map((i) => (i.transform[4] ?? 0) + i.width));
+    // Each letter as wide as the font says: before the fix the joined glyphs were 1000 units wide.
+    const letters = Array.from('certificate offline').reduce((n, ch) => n + font.widthOfTextAtSize(ch, 40), 0);
+    expect(end - 20).toBeCloseTo(letters, 0);
+    expect(measureBiDiTextWidth('certificate offline', font, 40)).toBeCloseTo(letters, 0);
+    await pdf.destroy();
+  });
+});
+
 describe('page and browser wiring', () => {
   const app = read('src/App.tsx');
 
