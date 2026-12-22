@@ -1,5 +1,7 @@
 # Contributing to PDF Station (`PDFStation`)
 
+Thank you for helping. New here? Start with the [starter tasks](./docs/STARTER_TASKS.md) or the guide to [adding a tool](./docs/ADDING_A_TOOL.md). Please also read the [code of conduct](./CODE_OF_CONDUCT.md).
+
 ## Engineering Standards
 1. **Strict TypeScript Only:** Zero `any` types (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`).
 2. **Zero-Network Rule:** Never add external CDNs, analytics, telemetry, or remote font/WASM URLs.

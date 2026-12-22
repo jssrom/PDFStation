@@ -111,3 +111,19 @@ jobs:
           name: lighthouse-report
           path: lighthouse-report/
           if-no-files-found: ignore
+
+  self-hosting:
+    name: Docker Image Builds and Answers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the image
+        run: docker build -t pdfstation .
+      - name: Start it the way compose.yaml does, and look at the answer
+        run: |
+          docker run -d --name site --read-only --cap-drop ALL --security-opt no-new-privileges:true -p 8080:8080 pdfstation
+          for i in $(seq 1 20); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          curl -sfI http://127.0.0.1:8080/ | tee headers.txt
+          grep -qi "content-security-policy: .*frame-ancestors 'none'" headers.txt
+          curl -sf http://127.0.0.1:8080/tools/merge/ | grep -q "?tool=merge"
