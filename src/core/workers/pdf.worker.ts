@@ -307,6 +307,11 @@ async function dispatchOperation(
     const { executeTrueRedaction } = await import('../engines/campus/reviewPrivacyEngine');
     return { jobId, tool: op.tool, artifacts: await executeTrueRedaction(op, sourceBuffers, onProgress), durationMs: duration() };
   }
+  if (op.tool === 'check-redaction') {
+    const { executeRedactionCheck } = await import('../inspection/redactionCleanup');
+    const res = await executeRedactionCheck(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, redactionCheck: res.check, durationMs: duration() };
+  }
   if (op.tool === 'print-preflight') {
     const { executePrintPreflight } = await import('../engines/campus/reviewPrivacyEngine');
     const preflight = await executePrintPreflight(op, sourceBuffers, onProgress);

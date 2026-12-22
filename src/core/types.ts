@@ -1,3 +1,5 @@
+import type { RedactionCheckResult } from './types.redaction';
+
 export type DocumentId = string & { readonly __brand: 'DocumentId' };
 export type JobId = string & { readonly __brand: 'JobId' };
 
@@ -225,6 +227,7 @@ export interface OperationResult {
     readonly damagedTextLayerDetected: boolean;
     readonly warningNote?: string;
   };
+  readonly redactionCheck?: RedactionCheckResult;
   readonly preflightSummary?: {
     readonly pageCount: number;
     readonly uniquePageSizes: readonly string[];

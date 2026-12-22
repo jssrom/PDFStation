@@ -40,6 +40,7 @@ import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/type
 import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
 import type { DesktopBatchProgress } from '@core/types.securityAndBatch';
+import type { RedactionCheckOperation } from '@core/types.redaction';
 import { isPanelOnlyTool, type ActiveWorkspaceTool, type UnifiedToolOperation } from '@core/types.unified';
 import { buildSettingsLink, decodeSettingsFromLink, encodeSettingsForLink, readSettingsParam, type SettingsGroups } from '@core/utils/settingsLink';
 import { getSourceDocBadge, mapWorkerStageToPhase, truncateFilenamePreserveExt, type SourceDocBadge } from '@core/utils/docIdentity';
@@ -1316,51 +1317,9 @@ export function App() {
   const totalLoadedBytes = useMemo(() => docs.reduce((sum, d) => sum + d.report.fileSizeBytes, 0), [docs]);
   const isHeavyForDevice = capabilities.isMobile && totalLoadedBytes >= 35 * 1024 * 1024;
 
-  const executeTool = useCallback(
-    async (wipeMetadata = false) => {
-      if (isPanelOnlyTool(activeTool)) return;
-      if ((activeTool === 'merge' && workspacePages.length === 0 && docs.length > 0) || (activeTool === 'organize' && activeGridPages.length === 0 && docs.length > 0)) {
-        setErrorMsg(isAr ? 'لم تتبقَّ صفحات في الشبكة — اضغط "تراجع" لاستعادتها.' : 'No pages left — click Undo to restore deleted pages.');
-        return;
-      }
-      if (activeTool === 'encrypt' && docs.length > 0 && (options.userPassword.trim().length === 0 || options.userPassword !== options.confirmUserPassword)) {
-        setErrorMsg(isAr ? 'أدخل كلمة مرور الفتح وطابقها في خانة التأكيد.' : 'Enter and confirm a matching open password to continue.');
-        return;
-      }
-      const unreadable = GENERATOR_TOOLS.has(activeTool) || activeTool === 'repair-pdf' ? undefined : docs.find((d) => d.report.pageCount === 0 && !d.report.isEncrypted);
-      if (unreadable !== undefined) {
-        const damaged = new PdfToolboxDomainError('CORRUPTED_PDF_STRUCTURE', 'No readable pages.');
-        setErrorMsg(`${unreadable.report.fileName}: ${localizeToolboxError(damaged, locale)}`);
-        setErrorCode('CORRUPTED_PDF_STRUCTURE');
-        return;
-      }
-    if (unacknowledgedSignedDocs.length > 0) {
-        setErrorMsg(isAr ? 'يرجى تأكيد تنبيه التوقيع الرقمي أولاً.' : 'Please acknowledge the digital signature notice first.');
-        return;
-      }
-
-      setErrorMsg(null);
-      setFailedRecovery(null);
-      setResult(null);
-      setUndoContinue(null);
-      setLastComparedDocId(null);
-      jobStartedAtRef.current = Date.now();
-
-      const primaryDoc = targetDoc;
-      const firstDoc = docs[0];
-      const secondDoc = docs[1];
-      const sourceBuffers = {} as Record<DocumentId, ArrayBuffer>;
-
-      const loadNeeded = async (ids: readonly DocumentId[]): Promise<void> => {
-        for (const id of new Set(ids)) sourceBuffers[id] = await loadDocumentBuffer(id);
-      };
-
-      const baseName = primaryDoc?.report.fileName.replace(/\.pdf$/i, '') ?? 'document';
-
-      const built = await buildToolOperation({ activeTool, wipeMetadata, isAr, docs, primaryDoc, firstDoc, secondDoc, baseName, workspacePages, loadNeeded, setErrorMsg, options, campus, everyday, stage5, stage6, designer, arabicFontBuffer, signaturePng, coverLogo, images, scannerFrames, receipts, idFront, idBack, officeFile, passportPhoto, photoForOcr, attachmentUploads, portfolioImages, rescuedPhoto });
-      if (built === undefined) return;
-      const { operation, compareCandidateId } = built;
-
+  /** Runs one job in the worker and shows its result. */
+  const runOperation = useCallback(
+    async (operation: UnifiedToolOperation, sourceBuffers: Record<DocumentId, ArrayBuffer>, compareCandidateId: DocumentId | null) => {
       const jobId = makeJobId();
       setActiveJobId(jobId);
       setProgress(0);
@@ -1420,7 +1379,71 @@ export function App() {
         setEtaSeconds(null);
       }
     },
-    [activeGridPages.length, activeTool, arabicFontBuffer, attachmentUploads, campus, clearSensitivePasswords, coverLogo, designer, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, locale, officeFile, options, passportPhoto, photoForOcr, portfolioImages, receipts, rescuedPhoto, scannerFrames, signaturePng, stage5, stage6, targetDoc, unacknowledgedSignedDocs, workspacePages],
+    [activeTool, clearSensitivePasswords, locale],
+  );
+
+  /** For panels that prepare their own job: the redaction check's "Remove for good". */
+  const runPanelOperation = useCallback(
+    async (operation: RedactionCheckOperation) => {
+      setErrorMsg(null);
+      setFailedRecovery(null);
+      setResult(null);
+      setUndoContinue(null);
+      jobStartedAtRef.current = Date.now();
+      const { documentId } = operation;
+      await runOperation(operation, { [documentId]: await loadDocumentBuffer(documentId) }, documentId);
+    },
+    [loadDocumentBuffer, runOperation],
+  );
+
+  const executeTool = useCallback(
+    async (wipeMetadata = false) => {
+      if (isPanelOnlyTool(activeTool)) return;
+      if ((activeTool === 'merge' && workspacePages.length === 0 && docs.length > 0) || (activeTool === 'organize' && activeGridPages.length === 0 && docs.length > 0)) {
+        setErrorMsg(isAr ? 'لم تتبقَّ صفحات في الشبكة — اضغط "تراجع" لاستعادتها.' : 'No pages left — click Undo to restore deleted pages.');
+        return;
+      }
+      if (activeTool === 'encrypt' && docs.length > 0 && (options.userPassword.trim().length === 0 || options.userPassword !== options.confirmUserPassword)) {
+        setErrorMsg(isAr ? 'أدخل كلمة مرور الفتح وطابقها في خانة التأكيد.' : 'Enter and confirm a matching open password to continue.');
+        return;
+      }
+      const unreadable = GENERATOR_TOOLS.has(activeTool) || activeTool === 'repair-pdf' ? undefined : docs.find((d) => d.report.pageCount === 0 && !d.report.isEncrypted);
+      if (unreadable !== undefined) {
+        const damaged = new PdfToolboxDomainError('CORRUPTED_PDF_STRUCTURE', 'No readable pages.');
+        setErrorMsg(`${unreadable.report.fileName}: ${localizeToolboxError(damaged, locale)}`);
+        setErrorCode('CORRUPTED_PDF_STRUCTURE');
+        return;
+      }
+    if (unacknowledgedSignedDocs.length > 0) {
+        setErrorMsg(isAr ? 'يرجى تأكيد تنبيه التوقيع الرقمي أولاً.' : 'Please acknowledge the digital signature notice first.');
+        return;
+      }
+
+      setErrorMsg(null);
+      setFailedRecovery(null);
+      setResult(null);
+      setUndoContinue(null);
+      setLastComparedDocId(null);
+      jobStartedAtRef.current = Date.now();
+
+      const primaryDoc = targetDoc;
+      const firstDoc = docs[0];
+      const secondDoc = docs[1];
+      const sourceBuffers = {} as Record<DocumentId, ArrayBuffer>;
+
+      const loadNeeded = async (ids: readonly DocumentId[]): Promise<void> => {
+        for (const id of new Set(ids)) sourceBuffers[id] = await loadDocumentBuffer(id);
+      };
+
+      const baseName = primaryDoc?.report.fileName.replace(/\.pdf$/i, '') ?? 'document';
+
+      const built = await buildToolOperation({ activeTool, wipeMetadata, isAr, docs, primaryDoc, firstDoc, secondDoc, baseName, workspacePages, loadNeeded, setErrorMsg, options, campus, everyday, stage5, stage6, designer, arabicFontBuffer, signaturePng, coverLogo, images, scannerFrames, receipts, idFront, idBack, officeFile, passportPhoto, photoForOcr, attachmentUploads, portfolioImages, rescuedPhoto });
+      if (built === undefined) return;
+      const { operation, compareCandidateId } = built;
+
+      await runOperation(operation, sourceBuffers, compareCandidateId);
+    },
+    [activeGridPages.length, activeTool, arabicFontBuffer, attachmentUploads, campus, coverLogo, designer, docs, everyday, idBack, idFront, images, isAr, loadDocumentBuffer, locale, officeFile, options, passportPhoto, photoForOcr, portfolioImages, receipts, rescuedPhoto, runOperation, scannerFrames, signaturePng, stage5, stage6, targetDoc, unacknowledgedSignedDocs, workspacePages],
   );
 
   const handleRunDesktopBatch = useCallback(async () => {
@@ -2800,6 +2823,7 @@ export function App() {
                 })();
               }}
               busy={activeJobId !== null}
+              onRunOperation={(operation) => { void runPanelOperation(operation); }}
               hasDocs={docs.length > 0}
               totalDocsCount={docs.length}
               loadedDocsMeta={docs.map((d) => ({ id: d.id, fileName: d.report.fileName }))}

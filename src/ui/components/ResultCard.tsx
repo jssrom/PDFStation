@@ -3,6 +3,7 @@ import type { OperationResult, OutputArtifact } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { recordLocalFeedback } from '@core/utils/feedbackStore';
 import { formatBytes } from '@core/utils/formatBytes';
+import { describeLeak, describePlace, pageList } from '@core/utils/redactionReportText';
 import { sanitizeFileName } from '@core/utils/securityUtils';
 import { buildQualityIssueMap } from '@core/utils/catalogAndQualityBadgesUtils';
 import { compareReopenedExportCopy, type ExportVerificationResult } from '@core/utils/workspacePowerUserUtils';
@@ -275,6 +276,35 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             {needsAck && (
               <small className="text-warn" style={{ fontWeight: 600 }}>
                 {isAr ? 'زر التنزيل مقفل مؤقتاً حتى تؤكّد المراجعة أعلاه.' : 'Download is paused until you confirm the missed-term warning above.'}
+              </small>
+            )}
+          </div>
+        );
+      })()}
+
+      {result.redactionCheck?.mode === 'remove' && (() => {
+        const { report: after, removedCount, picturePages, stillVisibleOnPages } = result.redactionCheck;
+        const pages = pageList(picturePages, isAr);
+        return (
+          <div className={`alert-banner ${after.leaks.length === 0 && stillVisibleOnPages.length === 0 ? 'alert-banner--safe' : 'alert-banner--notice'} redaction-after`} role="status" data-testid="redaction-after">
+            <strong>
+              {after.leaks.length === 0
+                ? (isAr ? `✓ حُذف ${String(removedCount)}، وأُعيد فحص الملف الجديد: لا شيء مخفي فيه` : `✓ ${String(removedCount)} removed. The new file was checked again: nothing hidden in it`)
+                : (isAr ? `✓ حُذف ${String(removedCount)}، وبقي في الملف الجديد ما لم تحدده:` : `✓ ${String(removedCount)} removed. Still in the new file, because you left it unticked:`)}
+            </strong>
+            {after.leaks.map((l) => <span key={l.id}>{describePlace(l, isAr)}: {describeLeak(l, isAr)}</span>)}
+            {stillVisibleOnPages.length > 0 && (
+              <span>
+                {isAr
+                  ? `⚠ لكن بعض ما حُذف مكتوب أيضاً دون غطاء في الصفحة ${pageList(stillVisibleOnPages, isAr)}. اطمسه بأداة البحث.`
+                  : `⚠ But some of the removed text is also written without a cover on page ${pageList(stillVisibleOnPages, isAr)}. Black it out with “Redact by Search”.`}
+              </span>
+            )}
+            {picturePages.length > 0 && (
+              <small>
+                {isAr
+                  ? `أصبحت صورة: الصفحة ${pages}. إن أردت البحث في نصها فاستعمل أداة استخراج النص (OCR).`
+                  : `${picturePages.length === 1 ? `Now a picture: page ${pages}. To search its text` : `Now pictures: pages ${pages}. To search their text`} again, use the OCR tool.`}
               </small>
             )}
           </div>

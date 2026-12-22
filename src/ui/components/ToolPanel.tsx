@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, type ChangeEvent } from 'react';
+import type { RedactionCheckOperation } from '@core/types.redaction';
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import type { CompressionPreset, DocumentId, PageOrientation, PageReference, PaperSize, SplitMode } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
@@ -49,6 +50,7 @@ import type { DesignerOptionsState } from './DesignerToolPanels';
 import { DrawingMeasurePanel } from './DrawingMeasurePanel';
 import { MoreSettings } from './MoreSettings';
 import { MultiPdfSearchPanel } from './MultiPdfSearchPanel';
+import { RedactionCheckPanel } from './RedactionCheckPanel';
 import { SignatureCheckPanel } from './SignatureCheckPanel';
 import type { Stage6OptionsState } from './TeacherToolPanels';
 
@@ -183,6 +185,8 @@ export interface ToolPanelProps {
   readonly onUpdatePortfolioCaption?: (id: string, caption: string) => void;
   readonly onRemovePortfolioImage?: (id: string) => void;
   readonly busy: boolean;
+  /** For panels that prepare their own job (the redaction check). */
+  readonly onRunOperation: (operation: RedactionCheckOperation) => void;
   readonly hasDocs: boolean;
   readonly totalDocsCount: number;
   readonly loadedDocsMeta: readonly { readonly id: string; readonly fileName: string }[];
@@ -352,6 +356,20 @@ export function ToolPanel(props: ToolPanelProps) {
 
     if (activeTool === 'verify-signature') {
       return <SignatureCheckPanel docKey={props.selectedDocId} loadPdfBuffer={props.loadActivePdfBuffer} />;
+    }
+
+    if (activeTool === 'check-redaction') {
+      return (
+        <RedactionCheckPanel
+          docKey={props.selectedDocId}
+          fileName={props.activeDocName}
+          busy={props.busy}
+          loadPdfBuffer={props.loadActivePdfBuffer}
+          renderPage={props.renderPagePreview}
+          onRunOperation={props.onRunOperation}
+          onSwitchTool={props.onSwitchToolMode}
+        />
+      );
     }
 
     if (activeTool === 'drawing-measure') {

@@ -31,13 +31,14 @@ const EVERYDAY_WORDS: readonly (readonly [words: string, tools: readonly ActiveW
   // Writing on the page
   ['كتابه|اكتب|كتابه علي|اكتب علي|اضافه نص|اضافه كلام|write|write on|type|add text|fill|عبي|تعبئه|استماره|نموذج|form', ['type-and-fill', 'fill-acroform']],
   ['تعديل|عدل|تعديل النص|عدل النص|تغيير كلمه|غير كلمه|تصحيح|edit|edit text|change text|correct', ['fix-typo', 'type-and-fill', 'pdf-to-word']],
+  ['فحص الطمس|فحص الحجب|تحت المربع|نص مخفي|مخفي|تسريب|check redaction|redaction check|under the box|hidden text|leak|unredact', ['check-redaction']],
   ['توقيع|امضاء|امضي|وقع|اوقع|signature|sign|autograph', ['sign-handwritten', 'smart-signature-lines', 'verify-signature']],
   ['فحص التوقيع|فحص توقيع|التحقق من التوقيع|تاكد من التوقيع|هل التوقيع صحيح|signature check|check signature|verify signature|is it signed', ['verify-signature']],
   ['ختم|طابع|مدفوع|stamp|seal|paid', ['quick-stamp']],
   ['علامه|شعار|لوقو|لوجو|watermark|logo|copyright', ['watermark-and-number', 'share-safe-preset']],
   ['ترقيم|رقم الصفحات|ارقام الصفحات|رقم صفحه|page number|page numbers|numbering', ['watermark-and-number', 'mixed-numbering']],
   // Hiding and privacy
-  ['اخفاء|اخفي|غطي|تغطيه|شطب|اسود|معلومات سريه|hide|cover|censor|black out|blackout|private', ['true-redaction', 'redact-by-search']],
+  ['اخفاء|اخفي|غطي|تغطيه|شطب|اسود|معلومات سريه|hide|cover|censor|black out|blackout|private', ['true-redaction', 'redact-by-search', 'check-redaction']],
   ['مشاركه|ارسال|بيانات مخفيه|اسم الكاتب|hidden data|author name|share|clean', ['share-safe-preset', 'metadata', 'flatten']],
   // Pictures
   ['صوره|صور|jpg|jpeg|png|photo|photos|picture|pictures|image|images', ['images-to-pdf', 'pdf-to-images', 'photo-to-text', 'extract-images']],
