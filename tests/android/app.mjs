@@ -46,7 +46,7 @@ async function onScreen() {
   const xml = await shell('cat /data/local/tmp/screen.xml');
   return [...xml.matchAll(/<node [^>]*>/g)].map((m) => m[0]).concat(xml.includes('<node') ? [] : [note]);
 }
-async function tap(text) {
+async function tap(text, seconds = 45) {
   let before = '';
   const spot = await until(`"${text}" on the screen`, async () => {
     const node = (await onScreen()).find((n) => n.includes(`text="${text}`) || n.includes(`content-desc="${text}`));
@@ -54,7 +54,7 @@ async function tap(text) {
     const still = found !== null && found[0] === before; // not while the list is still moving
     before = found?.[0] ?? '';
     return still ? found : null;
-  });
+  }, seconds);
   const [x1, y1, x2, y2] = spot.slice(1).map(Number);
   await device.shell(`input tap ${String(Math.round((x1 + x2) / 2))} ${String(Math.round((y1 + y2) / 2))}`);
 }
@@ -144,16 +144,14 @@ await check('a result goes to another app through the share menu', async () => {
   await page.getByTestId('result-card').getByRole('button', { name: /share/i }).first().click();
   await until('the share menu', async () => (await onScreen()).some((n) => n.includes('text="Sharing 1 file"')));
   await picture('share-menu');
-  await until('the test app, at the end of the list', async () => {
-    if ((await onScreen()).some((n) => n.includes('text="Neighbour'))) return true;
-    await device.shell('input swipe 540 1900 540 500 300');
-    return false;
-  });
-  await tap('Neighbour');
+  // The test app is at the end of a list that Android sorts again while it is open: scroll and tap until it worked.
   const received = await until('the file in the other app', async () => {
     const bytes = await read('files/received.pdf', `run-as ${NEIGHBOUR}`);
-    return bytes.subarray(0, 5).toString() === '%PDF-' ? bytes : null;
-  });
+    if (bytes.subarray(0, 5).toString() === '%PDF-') return bytes;
+    if ((await onScreen()).some((n) => n.includes('text="Neighbour'))) await tap('Neighbour', 6);
+    else await device.shell('input swipe 540 1900 540 500 300');
+    return null;
+  }, 120);
   assert.equal(pagesOf(received), 2);
 });
 
