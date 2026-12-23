@@ -34,7 +34,6 @@ for (const [rel, mutator] of jsonUpdates) {
 
 const regexUpdates = [
   ['src/core/utils/preferencesStore.ts', /export const CURRENT_WHATS_NEW_VERSION = '[^']+';/, `export const CURRENT_WHATS_NEW_VERSION = '${target}';`],
-  ['README.md', /(^# .*?— v)\d+\.\d+\.\d+/, `$1${target}`],
   ['tests/unit/releases/v58Phase6StoreReadiness.test.ts', /(pkg|storeMeta)\.version\)\.toBe\('[^']+'\)/g, `$1.version).toBe('${target}')`],
   ['src-tauri/Cargo.toml', /version = "[^"]+"/, `version = "${target}"`],
   ['tests/unit/releases/v55Batch5ReleaseHardening.test.ts', /pkg\.version\)\.toBe\('[^']+'\)/, `pkg.version).toBe('${target}')`],

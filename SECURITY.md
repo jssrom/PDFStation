@@ -1,7 +1,7 @@
 # Security Policy (v1.4 Hardened)
 
 ## Privacy & Zero-Third-Party Guarantee
-- Production CSP enforces `connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'` + `<meta name="referrer" content="no-referrer">` — allowing same-origin WASM loading while provably blocking all external/third-party requests (`fetch`, `XHR`, `sendBeacon`).
+- The production CSP blocks every connection to other servers, with one exception: four exact, version-pinned `cdn.jsdelivr.net` paths for the language files of text recognition, which are fetched only after a person allows it. `object-src 'none'; base-uri 'self'; form-action 'none'` and `no-referrer` close the other ways out.
 - **Wipe All for Privacy** and **True Redaction** strip both legacy `/Info` and XML **XMP `/Metadata`** streams.
 - **Share-Safe** and **Encrypt AES-256** generate 192-bit cryptographically random owner passwords (`crypto.getRandomValues`) when omitted, reject delimiter injection characters, and clear passwords from React state immediately after completion.
 - **Campus PC Panic Clear** terminates all Web Workers, revokes Blob URLs, wipes OPFS, `localStorage`, `sessionStorage`, Cache Storage, and IndexedDB before reloading.
