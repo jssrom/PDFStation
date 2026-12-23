@@ -106,3 +106,11 @@ export function ensurePageContents(page: PDFPage): void {
   const empty = page.doc.context.register(page.doc.context.stream(''));
   page.node.set(PDFName.of('Contents'), empty);
 }
+
+/** The opposite of visualToPdfCoords: where a point of the file stands on the page as people see it. */
+export function pdfToVisualCoords(geom: VisualPageGeometry, x: number, y: number): { readonly vx: number; readonly vy: number } {
+  if (geom.rotation === 90) return { vx: y - geom.boxY, vy: geom.boxX + geom.boxW - x };
+  if (geom.rotation === 180) return { vx: geom.boxX + geom.boxW - x, vy: geom.boxY + geom.boxH - y };
+  if (geom.rotation === 270) return { vx: geom.boxY + geom.boxH - y, vy: x - geom.boxX };
+  return { vx: x - geom.boxX, vy: y - geom.boxY };
+}
