@@ -375,15 +375,15 @@ function PageVerdictNotice({ verdicts, isAr }: { readonly verdicts: readonly Pag
       {noText !== '' && (
         <span>
           {isAr
-            ? `صفحات بلا نص (فارغة أو صورة): ${noText}. إن كانت صورة فاستخدم أداة «استخراج النص من PDF أو صورة».`
-            : `Pages with no text (blank or a picture): ${noText}. For a picture, use “OCR Scanned PDF or Photo”.`}
+            ? `صفحات بلا نص (فارغة أو صورة): ${noText}. إن كانت صورة فاستخدم أداة «قراءة النص من الصور والمسح».`
+            : `Pages with no text (blank or a picture): ${noText}. For a picture, use “Read Text in Scans & Photos”.`}
         </span>
       )}
       {unreadable !== '' && (
         <span>
           {isAr
-            ? `صفحات لا يعرّف الملف كثيرًا من حروفها: ${unreadable}. استخدم أداة «استخراج النص من PDF أو صورة» لقراءتها.`
-            : `Pages where the file does not name many of the letters: ${unreadable}. Use “OCR Scanned PDF or Photo” to read them.`}
+            ? `صفحات لا يعرّف الملف كثيرًا من حروفها: ${unreadable}. استخدم أداة «قراءة النص من الصور والمسح» لقراءتها.`
+            : `Pages where the file does not name many of the letters: ${unreadable}. Use “Read Text in Scans & Photos” to read them.`}
         </span>
       )}
       {partial !== '' && (

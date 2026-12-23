@@ -36,6 +36,6 @@ export function pageNotice({ page, state, reason }: PageTextVerdict): string | n
   if (state !== 'needs-ocr') return null;
   const n = String(page);
   return reason === 'no-text'
-    ? `[الصفحة ${n}: لا يوجد فيها نص، فهي فارغة أو صورة. إن كانت صورة فشغّل «استخراج النص من PDF أو صورة».]\n[Page ${n}: no text here; it is blank or a picture. If it is a picture, run “OCR Scanned PDF or Photo”.]`
-    : `[الصفحة ${n}: الملف لا يعرّف كثيرًا من حروفها، والنص أدناه ناقص. شغّل «استخراج النص من PDF أو صورة».]\n[Page ${n}: the file does not name many of its letters, so the text below is incomplete. Run “OCR Scanned PDF or Photo”.]`;
+    ? `[الصفحة ${n}: لا يوجد فيها نص، فهي فارغة أو صورة. إن كانت صورة فشغّل «قراءة النص من الصور والمسح».]\n[Page ${n}: no text here; it is blank or a picture. If it is a picture, run “Read Text in Scans & Photos”.]`
+    : `[الصفحة ${n}: الملف لا يعرّف كثيرًا من حروفها، والنص أدناه ناقص. شغّل «قراءة النص من الصور والمسح».]\n[Page ${n}: the file does not name many of its letters, so the text below is incomplete. Run “Read Text in Scans & Photos”.]`;
 }

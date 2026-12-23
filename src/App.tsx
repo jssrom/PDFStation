@@ -117,7 +117,8 @@ import {
 } from '@core/utils/toolHintsUtils';
 import { StorageCacheManager } from '@ui/components/StorageCacheManager';
 import { useA11yDisplay } from '@ui/hooks/useA11yDisplay';
-import { useClipboardIngest } from '@ui/hooks/useClipboardIngest';
+import { canPasteFiles, readClipboardFiles, useClipboardIngest } from '@ui/hooks/useClipboardIngest';
+import type { SearchSetup } from '@core/utils/searchSetup';
 import { usePowerShortcuts } from '@ui/hooks/usePowerShortcuts';
 import {
   createFailureRecoveryContext,
@@ -296,6 +297,7 @@ export function App() {
   const [lastSelectedIdx, setLastSelectedIdx] = useState<number | null>(null);
   const [zoomIndex, setZoomIndex] = useState<number | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [reportRequests, setReportRequests] = useState(0);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const resultRef = useRef<HTMLDivElement | null>(null);
   // Set only by Run: opening an earlier result again (Undo) must not move the page.
@@ -858,6 +860,16 @@ export function App() {
     void ingestFiles(pastedFiles);
   }, [activeTool, ingestFiles, isAr]);
   useClipboardIngest(handleClipboardPasteFiles);
+  // Phones have no Ctrl+V, so a button asks for what was copied.
+  const pasteFromClipboard = async (): Promise<void> => {
+    try {
+      const files = await readClipboardFiles();
+      if (files.length > 0) handleClipboardPasteFiles(files);
+      else setClipboardNotice(isAr ? 'لا توجد صورة منسوخة. انسخ صورة أولاً ثم اضغط «لصق صورة».' : 'No picture has been copied. Copy one first, then tap “Paste a picture”.');
+    } catch {
+      setClipboardNotice(isAr ? 'لم يسمح المتصفح بقراءة ما نسخته. اختر الملف بدلاً من ذلك.' : 'The browser did not allow reading what you copied. Choose the file instead.');
+    }
+  };
 
   // The drop areas only show the highlight: the window listener below loads the files, once,
   // wherever they are dropped. Loading them here too would add every file twice.
@@ -1487,6 +1499,13 @@ export function App() {
 
   const visibleToolsCount = useMemo(() => getVisibleSidebarToolCount(isDesktop), [isDesktop]);
 
+  const openWithSetup = useCallback((setup: SearchSetup) => {
+    selectTool(setup.tool);
+    if (setup.settings.kind === 'size') updateCampus('targetSizeMb', setup.settings.megabytes);
+    else if (setup.settings.kind === 'per-sheet') updateCampus('nupSlidesPerPage', setup.settings.count);
+    else { updateOption('splitKind', 'ranges'); updateOption('splitRangeExpr', setup.settings.range); }
+  }, [selectTool, updateCampus, updateOption]);
+
   const commandItems = useMemo((): readonly CommandPaletteItem[] => {
     const groupTitleById = new Map(TOOL_JOB_GROUPS.map((g) => [g.id, isAr ? g.titleAr : g.titleEn]));
     const items: CommandPaletteItem[] = TOOL_REGISTRY.filter((t) => t.desktopOnly !== true || isDesktop).map((t) => {
@@ -1858,7 +1877,7 @@ export function App() {
                       setPrefs((p) => ({ ...p, easyMode: nextEasy, uiMode: nextEasy ? 'simple' : p.uiMode }));
                     }}
                   />
-                  <span>{isAr ? 'الوضع السهل (خط 125% وأزرار كبيرة)' : 'Easy mode (125% text & large buttons)'}</span>
+                  <span>{isAr ? 'الوضع السهل: خط وأزرار أكبر، والخيارات الأساسية فقط' : 'Easy mode: larger text and buttons, only the main choices'}</span>
                 </label>
                 <label className="checkbox-label" style={{ marginBlockEnd: '0.65rem' }}>
                   <input
@@ -2136,8 +2155,18 @@ export function App() {
                 <Icon name="layout-grid" size={20} />{isAr ? 'تصفّح الأدوات' : 'Browse tools'}
               </button>
             </div>
+            <p className="studio-promise">{isAr ? 'بلا رفع ولا تسجيل ولا حدود ولا علامة مائية' : 'No upload, no sign-up, no limits, no watermark'}</p>
           </div>
         </section>
+      )}
+      {studioHome && (
+        <button type="button" className="studio-lead" onClick={() => { selectTool('check-redaction'); }}>
+          <Icon name="shield" size={24} />
+          <span>
+            <strong>{isAr ? 'غطّيت أسماء بمربعات سوداء؟ افحص الملف قبل إرساله' : 'Covered names with black boxes? Check the file before you send it'}</strong>
+            <small>{isAr ? 'كثيراً ما يبقى النص تحت المربع ويمكن نسخه. نكشفه ونحذفه نهائياً.' : 'The text is often still there and can be copied. We find it and remove it for good.'}</small>
+          </span>
+        </button>
       )}
 
       {recoverableSession.length > 0 && docs.length === 0 && (
@@ -2390,6 +2419,12 @@ export function App() {
                         {activeTool === 'images-to-pdf' && <small className="field-hint" style={{ margin: 0 }}>JPG · PNG · WebP</small>}
                       </div>
                       <div className="dropzone-sample-row">
+                        {IS_TOUCH_DEVICE && canPasteFiles() && (
+                          <button type="button" className="btn btn--sm" onClick={() => { void pasteFromClipboard(); }}>
+                            <Icon name="photo" size={15} />
+                            <span>{isAr ? 'لصق صورة' : 'Paste a picture'}</span>
+                          </button>
+                        )}
                         <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
                           <Icon name="file" size={15} />
                           <span>{loadingSample ? (isAr ? 'جارٍ تجهيز الملف…' : 'Making the sample…') : (isAr ? 'جرّب بملف تجريبي' : 'Try it with a sample file')}</span>
@@ -3115,6 +3150,7 @@ export function App() {
           {result !== null && <div ref={resultRef} className="result-anchor">{tour}</div>}
           {result !== null && (
             <ResultCard
+              onReportProblem={() => { setReportRequests((n) => n + 1); }}
               result={result}
               canCompareBeforeAfter={lastComparedDocId !== null}
               onOpenBeforeAfter={(afterBuf) => {
@@ -3331,6 +3367,7 @@ export function App() {
         </div>
       )}
       <AppFooter
+        reportRequests={reportRequests}
         appVersion={APP_VERSION}
         activeTool={activeTool}
         lastError={errorMsg}
@@ -3367,7 +3404,7 @@ export function App() {
 
       <ShortcutsModal open={shortcutsOpen} onClose={() => { setShortcutsOpen(false); }} />
 
-      <CommandPalette open={paletteOpen} items={commandItems} onSelectToolById={selectTool} onClose={() => { setPaletteOpen(false); }} />
+      <CommandPalette open={paletteOpen} items={commandItems} onSelectToolById={selectTool} onSetup={openWithSetup} onClose={() => { setPaletteOpen(false); }} />
       <LightboxModal page={zoomPageObj} pageNumber={(zoomIndex ?? 0) + 1} renderHighRes={renderHighRes} onClose={() => { setZoomIndex(null); }} />
       <QuickViewerModal fileName={viewerTarget?.fileName ?? ''} buffer={viewerTarget?.buffer ?? null} {...(viewerTarget?.initialPage !== undefined ? { initialPage: viewerTarget.initialPage } : {})} onClose={() => { setViewerTarget(null); }} />
       {beforeAfterBuffers !== null && (

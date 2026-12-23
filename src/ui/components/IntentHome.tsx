@@ -19,6 +19,8 @@ const INTENT_CARDS: readonly IntentCardSpec[] = [
   { tool: 'compress', icon: 'compress', titleAr: 'ضغط الملف', descAr: 'قلّل حجم المستند', titleEn: 'Compress', descEn: 'Reduce PDF size' },
   { tool: 'split', icon: 'split', titleAr: 'تقسيم الملف', descAr: 'استخرج صفحات أو قسّم المستند', titleEn: 'Split PDF', descEn: 'Split by range or interval' },
   { tool: 'sign-handwritten', icon: 'pen', titleAr: 'توقيع مستند', descAr: 'ارسم توقيعك أو أضفه كصورة', titleEn: 'Sign a PDF', descEn: 'Draw or import your signature' },
+  { tool: 'pdf-to-word', icon: 'form', titleAr: 'تحويل إلى Word', descAr: 'عدّل النص في برنامج Word', titleEn: 'PDF to Word', descEn: 'Edit the text in Word' },
+  { tool: 'check-redaction', icon: 'shield', titleAr: 'فحص الطمس', descAr: 'هل ما زال النص تحت المربعات السوداء؟', titleEn: 'Check Redaction', descEn: 'Is the text still there under the black boxes?' },
   { tool: 'organize', icon: 'layout-grid', titleAr: 'ترتيب الصفحات', descAr: 'أعد ترتيب الصفحات أو تدويرها', titleEn: 'Organize pages', descEn: 'Reorder or rotate pages' },
   { tool: 'pdf-to-images', icon: 'photo', titleAr: 'تحويل إلى صور', descAr: 'احفظ كل صفحة كصورة', titleEn: 'PDF to images', descEn: 'Export pages as images' },
 ];
@@ -31,6 +33,8 @@ const COLLECTIONS = [
     {"tool": "bayan-arabic-studio", "icon": "form", "titleAr": "بيان للنص العربي", "descAr": "راجع ترتيب النص المنسوخ", "titleEn": "Arabic text studio", "descEn": "Review copied Arabic text"},
     {"tool": "past-paper-selftest", "icon": "eye", "titleAr": "اختبار ذاتي", "descAr": "أخفِ الإجابات قبل المراجعة", "titleEn": "Practice test", "descEn": "Hide the answers on a copy"},
     {"tool": "cheat-sheet-builder", "icon": "file", "titleAr": "ورقة القوانين", "descAr": "جمّع مقتطفات للمراجعة", "titleEn": "Formula sheet", "descEn": "Collect equations on one page"},
+    {"tool": "thesis-wizard", "icon": "stamp", "titleAr": "تجهيز الرسالة", "descAr": "غلاف وترقيم وفهرس", "titleEn": "Prepare a thesis", "descEn": "Cover, numbering and contents"},
+    {"tool": "bibtex-references", "icon": "sliders", "titleAr": "ترتيب المراجع", "descAr": "نسّق قائمة المراجع وراجعها", "titleEn": "Format references", "descEn": "Tidy and check your sources"},
     {"tool": "lms-submission-check", "icon": "check", "titleAr": "فحص التسليم", "descAr": "راجع الملف قبل رفعه", "titleEn": "Check submission", "descEn": "Verify the file before upload"},
   ],
   [
@@ -39,6 +43,8 @@ const COLLECTIONS = [
     {"tool": "tap-to-grade", "icon": "pen", "titleAr": "تصحيح باللمس", "descAr": "أضف الدرجات على الورقة", "titleEn": "Mark papers", "descEn": "Tap to assign points"},
     {"tool": "anonymous-marking", "icon": "shield", "titleAr": "تصحيح مجهول", "descAr": "استخدم رموزًا بدل الأسماء", "titleEn": "Blind marking", "descEn": "Use codes for student names"},
     {"tool": "signin-sheet-generator", "icon": "receipt", "titleAr": "كشف الحضور", "descAr": "صمّم جدولًا للتوقيعات", "titleEn": "Attendance", "descEn": "Prepare a sign-in sheet"},
+    {"tool": "class-list-personalize", "icon": "add-page", "titleAr": "نسخة لكل طالب", "descAr": "اسم كل طالب على ورقته", "titleEn": "A copy for each student", "descEn": "Each name on its own paper"},
+    {"tool": "split-submissions", "icon": "split", "titleAr": "فصل أوراق الطلاب", "descAr": "ملف واحد ممسوح إلى ملف لكل طالب", "titleEn": "Split scanned papers", "descEn": "One scan into a file per student"},
     {"tool": "exam-room-labels", "icon": "id-card", "titleAr": "مقاعد الاختبار", "descAr": "خطّط القاعة وبطاقات الطلاب", "titleEn": "Seat plans", "descEn": "Arrange desks and labels"},
   ],
 ] as const satisfies readonly (readonly IntentCardSpec[])[];
@@ -61,7 +67,7 @@ export function IntentHome({ activeTool, totalToolsCount, pinnedTools = [], rece
   const labels = isAr ? ['يومية', 'الدراسة', 'التدريس', 'أدواتي'] : ['Everyday', 'Study', 'Teach', 'My Tools'];
 
   const myToolsCards: readonly IntentCardSpec[] = (() => {
-    const mergedIds = Array.from(new Set<ActiveWorkspaceTool>([...pinnedTools, ...recentTools.slice(0, 3)])).slice(0, 6);
+    const mergedIds = Array.from(new Set<ActiveWorkspaceTool>([...pinnedTools, ...recentTools.slice(0, 3)])).slice(0, 8);
     return mergedIds.map((id) => {
       const entry = getToolEntry(id);
       return {
@@ -93,7 +99,7 @@ export function IntentHome({ activeTool, totalToolsCount, pinnedTools = [], rece
         ))}
       </div>
       <div className="intent-grid">
-        {(collection === 3 ? (myToolsCards.length > 0 ? myToolsCards : INTENT_CARDS.slice(0, 3)) : (COLLECTIONS[collection] ?? INTENT_CARDS)).map((card) => {
+        {(collection === 3 ? (myToolsCards.length > 0 ? myToolsCards : INTENT_CARDS.slice(0, 4)) : (COLLECTIONS[collection] ?? INTENT_CARDS)).map((card) => {
           const st = resolveToolCardStatus(activeTool === card.tool, activeIsRunning, activeNeedsInput);
           return (
           <button

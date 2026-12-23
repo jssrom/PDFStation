@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
+import { readSetup, type SearchSetup } from '@core/utils/searchSetup';
 import { searchTools, suggestOtherKeyboard } from '@core/utils/toolSearch';
 import { matchEverydayQuestions } from '@core/utils/uxIntelligence';
 import { useI18n } from '@i18n/I18nProvider';
@@ -18,10 +19,11 @@ export interface CommandPaletteProps {
   readonly open: boolean;
   readonly items: readonly CommandPaletteItem[];
   readonly onSelectToolById?: (toolId: ActiveWorkspaceTool) => void;
+  readonly onSetup: (setup: SearchSetup) => void;
   readonly onClose: () => void;
 }
 
-export function CommandPalette({ open, items, onSelectToolById, onClose }: CommandPaletteProps) {
+export function CommandPalette({ open, items, onSelectToolById, onSetup, onClose }: CommandPaletteProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [query, setQuery] = useState('');
@@ -39,7 +41,16 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
     }
   }, [open]);
 
-  const filtered = useMemo(() => (query.trim().length === 0 ? items : searchTools(items, query)).slice(0, 14), [items, query]);
+  const filtered = useMemo(() => {
+    const found = (query.trim().length === 0 ? items : searchTools(items, query)).slice(0, 14);
+    // "under 2 MB" opens the tool with that size filled in.
+    const setup = readSetup(query);
+    if (setup === null) return found;
+    const ready: CommandPaletteItem = {
+      id: 'setup', label: isAr ? setup.labelAr : setup.labelEn, category: isAr ? 'جاهز' : 'Ready to go', keywords: '', onSelect: () => { onSetup(setup); },
+    };
+    return [ready, ...found];
+  }, [isAr, items, onSetup, query]);
   /** Only for a tool the list below does not already show near the top. */
   const questionSuggestions = useMemo(() => {
     const top = new Set(filtered.slice(0, 5).map((item) => item.id));
@@ -83,7 +94,7 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
           value={query}
           aria-label={isAr ? 'ابحث عن أداة أو اسأل بلغتك اليومية' : 'Search tools or ask a plain question'}
           onChange={(e) => { setQuery(e.target.value); }}
-          placeholder={isAr ? 'اسأل مثلاً: الملف كبير ما ينرفع، أدمج الهوية، أوقع ورقة...' : 'Ask or search... e.g. "My file is too big", ID card, sign, Word'}
+          placeholder={isAr ? 'مثال: أقل من 2 ميجا، الصفحات 3-5، أوقّع ورقة' : 'For example: under 2 MB, pages 3-5, sign, Word'}
         />
 
         {questionSuggestions.length > 0 && onSelectToolById !== undefined && (

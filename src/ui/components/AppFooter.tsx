@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { buildPrivateProblemReportDraft } from '@core/utils/issueReportUrl';
 import { getLocalIsoDate } from '@core/utils/securityUtils';
 import { loadUsabilityTrials, saveUsabilityTrials, summarizeUsabilityTrials, type FirstUseTrialRecord } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { useModalA11y } from '@ui/hooks/useModalA11y';
 import { BrandLogo } from './BrandLogo';
+import { InstallButton } from './InstallButton';
+import { ShareAppButton } from './ShareAppButton';
 
 export interface AppFooterProps {
   readonly appVersion: string;
@@ -12,6 +14,8 @@ export interface AppFooterProps {
   readonly lastError: string | null;
   readonly lastStage?: string | null;
   readonly approxFileBytes?: number;
+  /** Goes up when another part of the page asks for the report window. */
+  readonly reportRequests?: number;
 }
 
 export function AppFooter({
@@ -20,11 +24,13 @@ export function AppFooter({
   lastError,
   lastStage = null,
   approxFileBytes = 0,
+  reportRequests = 0,
 }: AppFooterProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [aboutOpen, setAboutOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  useEffect(() => { if (reportRequests > 0) setReportOpen(true); }, [reportRequests]);
   const [includeDiagnostics, setIncludeDiagnostics] = useState(false);
   const [includeLocalFeedback, setIncludeLocalFeedback] = useState(false);
   const [diagCopied, setDiagCopied] = useState(false);
@@ -55,7 +61,7 @@ export function AppFooter({
         <div className="brand-lockup">
           <BrandLogo size={22} />
           <span>
-            <strong>{isAr ? 'محطة PDF' : 'PDF Station'}</strong> · v{appVersion} · MIT (App) + AGPL-3.0 (MuPDF WASM)
+            <strong>{isAr ? 'محطة PDF' : 'PDF Station'}</strong> · v{appVersion}
           </span>
         </div>
 
@@ -63,6 +69,8 @@ export function AppFooter({
           <button type="button" className="btn btn--sm" onClick={() => { setAboutOpen(true); }}>
             {isAr ? 'عن التطبيق والخصوصية' : 'About & Privacy'}
           </button>
+          <InstallButton />
+          <ShareAppButton />
           <button type="button" className="btn btn--sm" onClick={() => { setReportOpen(true); }}>
             {isAr ? 'الإبلاغ عن مشكلة (بخصوصية)' : 'Report a Problem'}
           </button>
@@ -101,7 +109,7 @@ export function AppFooter({
               <ul style={{ margin: 0, paddingInlineStart: '1.25rem' }}>
                 <li>{isAr ? 'يعمل في وضع الطيران بعد الزيارة الأولى عبر ذاكرة التطبيق (PWA).' : 'Works in airplane mode after your first visit via the local PWA cache.'}</li>
                 <li>{isAr ? 'تخزين المسودات معطّل افتراضياً لحماية الأجهزة المشتركة، وتُمسح الملفات المؤقتة تلقائياً.' : 'Draft backup is off by default for shared computers, and temporary files purge automatically.'}</li>
-                <li>{isAr ? 'مفتوح المصدر بالكامل بترخيص MIT وقابل للمراجعة على GitHub.' : '100% open source under the MIT License and auditable on GitHub.'}</li>
+                <li>{isAr ? <>مفتوح المصدر: شفرتنا بترخيص MIT، ومكتبة MuPDF بداخله بترخيص AGPL-3.0. <a href="https://github.com/jssrom/PDFStation" target="_blank" rel="noopener noreferrer">الشفرة كاملة على GitHub</a>.</> : <>Open source: our code is under the MIT licence, and MuPDF inside it is under the AGPL-3.0. <a href="https://github.com/jssrom/PDFStation" target="_blank" rel="noopener noreferrer">All of the code is on GitHub</a>.</>}</li>
               </ul>
               <details className="result-more-menu">
                 <summary>{isAr ? `🧪 سجل اختبار أول استخدام المحلي (${String(usabilityTrials.length)}/5 مستخدمين — دون أي محتوى ملفات)` : `🧪 Local First-Use Usability Log (${String(usabilityTrials.length)}/5 trials — zero file data)`}</summary>

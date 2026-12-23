@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
-import { buildLandingPageFiles } from './src/core/registry/toolLandingPages';
+import { buildSiteFiles } from './src/site';
 
 const OCR_CDN_PATHS = [
   'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/',
@@ -106,21 +106,23 @@ function preloadWebFontsPlugin(): Plugin {
 }
 
 /**
- * Suggestion 9 (v5.9): writes dist/tools/<id>/index.html for every tool, sitemap.xml and robots.txt
- * so search engines can find each tool. See src/core/registry/toolLandingPages.ts.
+ * Writes the pages for search engines and links: /ar/ and /en/ with a page for every tool, the pages
+ * for teachers, students, Arabic text and the comparison, sitemap.xml and robots.txt. See src/site/.
  */
-function toolLandingPagesPlugin(): Plugin {
+function sitePagesPlugin(): Plugin {
+  const origin = process.env.SITE_ORIGIN ?? 'https://jssrom.github.io';
   let base = '/';
   return {
-    name: 'pdfstation-tool-landing-pages',
+    name: 'pdfstation-site-pages',
     apply: 'build',
     configResolved(config): void {
       base = config.base;
     },
+    // The addresses in index.html follow the place the app is built for.
+    transformIndexHtml: (html) => html.replaceAll('https://jssrom.github.io/PDFStation/', `${origin}${base}`),
     generateBundle(): void {
-      const origin = process.env.SITE_ORIGIN ?? 'https://jssrom.github.io';
       const lastModified = new Date().toISOString().slice(0, 10);
-      for (const file of buildLandingPageFiles({ origin, base }, lastModified)) {
+      for (const file of buildSiteFiles({ origin, base }, lastModified)) {
         this.emitFile({ type: 'asset', fileName: file.fileName, source: file.source });
       }
     },
@@ -158,7 +160,7 @@ export default defineConfig({
     react(),
     strictProductionCspPlugin(),
     preloadWebFontsPlugin(),
-    toolLandingPagesPlugin(),
+    sitePagesPlugin(),
     selfHostOcrRuntimePlugin(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -166,13 +168,13 @@ export default defineConfig({
       workbox: {
         importScripts: ['./sw-worker-csp.js'],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf,wasm,mjs}'],
-        // Tool landing pages are for search engines and first visits; the app does not need them offline.
-        globIgnores: ['**/engine-ocr*', '**/ocr/**', '**/tools/**', 'sitemap.xml', 'robots.txt'],
+        // The pages for search engines and links are not needed offline.
+        globIgnores: ['**/engine-ocr*', '**/ocr/**', '**/tools/**', 'ar/**', 'en/**', 'link/**', 'sitemap.xml', 'robots.txt'],
         maximumFileSizeToCacheInBytes: 35 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
-        // Let /tools/<id>/ load its own page even when the service worker controls the site.
-        navigateFallbackDenylist: [/\/tools\//],
+        // These pages load themselves, also when the service worker controls the site.
+        navigateFallbackDenylist: [/\/tools\//, /\/(?:ar|en)\//],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/(?:npm\/(?:@?tesseract\.js[^/]*)|gh\/naptha\/tessdata)/i,

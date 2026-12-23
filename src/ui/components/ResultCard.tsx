@@ -28,7 +28,8 @@ import { ReadabilityLoupeModal } from './ReadabilityLoupeModal';
 import { ResultThumbnail } from './ResultThumbnail';
 import { getPostSaveLocationHint } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
-import { triggerArtifactDownload } from '@ui/utils/safeDownload';
+import { canChoosePlace, saveArtifactAs, triggerArtifactDownload } from '@ui/utils/safeDownload';
+import { ShareAppButton } from './ShareAppButton';
 import { SizeLimitBar } from './SizeLimitBar';
 
 function getSendReadyBadges(bytes: number, isAr: boolean): readonly { readonly label: string; readonly ok: boolean }[] {
@@ -86,11 +87,12 @@ export interface ResultCardProps {
   readonly onArtifactDownloaded?: (fileName: string) => void;
   readonly onRepeatOnAnotherFile?: () => void;
   readonly onStartOver: () => void;
+  readonly onReportProblem: () => void;
   /** Size of the input file, to show "before → after" on PDF results. */
   readonly sourceBytes?: number;
 }
 
-export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onJumpToFixTool, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver, sourceBytes }: ResultCardProps) {
+export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, onOpenQuickViewer, onJumpToFixTool, onContinueWithArtifact, onArtifactDownloaded, onRepeatOnAnotherFile, onStartOver, onReportProblem, sourceBytes }: ResultCardProps) {
   const [downloadedItem, setDownloadedItem] = useState<{ readonly index: number; readonly fileName: string } | null>(null);
   const [feedbackGiven, setFeedbackGiven] = useState<'yes' | 'no' | null>(null);
   const { locale, dict } = useI18n();
@@ -652,6 +654,20 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
               <summary>{isAr ? 'خيارات أخرى' : 'More options'}</summary>
               <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
                 <div className="actions-row" style={{ marginBlockStart: 0 }}>
+                  {canChoosePlace() && (
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      disabled={(result.redactionReport?.missedTerms.length ?? 0) > 0 && !partialRedactionConfirmed}
+                      onClick={() => {
+                        void saveArtifactAs({ ...artifact, fileName: safeFinalName })
+                          .then((name) => { if (name !== null) { setDownloadedItem({ index: idx, fileName: name }); onArtifactDownloaded?.(name); } })
+                          .catch(() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); });
+                      }}
+                    >
+                      <Icon name="download" size={15} /> {isAr ? 'حفظ باسم…' : 'Save as…'}
+                    </button>
+                  )}
                   {isPdf && (
                     <button type="button" className="btn btn--sm" onClick={() => { onOpenQuickViewer(safeFinalName, artifact.buffer); }}>
                       <Icon name="eye" size={15} /> {isAr ? 'معاينة' : 'Preview'}
@@ -819,21 +835,26 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
       )}
 
       {downloadedItem !== null && (
-        <div className="feedback-row" aria-label={isAr ? 'تقييم النتيجة محلياً' : 'Local result feedback'}>
-          <span>{isAr ? 'هل عملت النتيجة كما توقعت؟' : 'Did this work as expected?'}</span>
-          {feedbackGiven === null ? (
+        <div className="feedback-row" role="group" aria-label={isAr ? 'هل نجحت النتيجة؟' : 'Did it work?'}>
+          {feedbackGiven === null && (
             <>
-              <button type="button" className="btn btn--sm" onClick={() => { recordLocalFeedback(result.tool, true); setFeedbackGiven('yes'); }}>
-                👍 {isAr ? 'نعم' : 'Yes'}
-              </button>
-              <button type="button" className="btn btn--sm" onClick={() => { recordLocalFeedback(result.tool, false); setFeedbackGiven('no'); }}>
-                👎 {isAr ? 'لا' : 'No'}
-              </button>
+              <span>{isAr ? 'هل خرج الملف كما تريد؟' : 'Did the file come out right?'}</span>
+              <button type="button" className="btn btn--sm" onClick={() => { recordLocalFeedback(result.tool, true); setFeedbackGiven('yes'); }}>{isAr ? 'نعم' : 'Yes'}</button>
+              <button type="button" className="btn btn--sm" onClick={() => { recordLocalFeedback(result.tool, false); setFeedbackGiven('no'); }}>{isAr ? 'لا' : 'No'}</button>
+              <small className="field-hint">{isAr ? 'لا تُرسل إجابتك إلى أي مكان.' : 'Your answer is not sent anywhere.'}</small>
             </>
-          ) : (
-            <span className="text-safe">
-              ✓ {isAr ? 'تم حفظ ملاحظتك محلياً على جهازك فقط.' : 'Saved locally on your device only.'}
-            </span>
+          )}
+          {feedbackGiven === 'yes' && (
+            <>
+              <span>{isAr ? 'سعيدون بذلك. نحن لا نتتبع أحداً، فلا يعرف الناس عنا إلا منك.' : 'Good to hear. We track nobody, so people only find us through you.'}</span>
+              <ShareAppButton />
+            </>
+          )}
+          {feedbackGiven === 'no' && (
+            <>
+              <span>{isAr ? 'نأسف لذلك. أخبرنا بما حدث، وسترى كل كلمة قبل إرسالها.' : 'Sorry about that. Tell us what went wrong: you see every word before it is sent.'}</span>
+              <button type="button" className="btn btn--sm" onClick={onReportProblem}>{isAr ? 'اكتب لنا' : 'Tell us'}</button>
+            </>
           )}
         </div>
       )}
