@@ -841,8 +841,13 @@ export function App() {
   }, [ingestFiles]);
 
   const fileKeeping = useFileKeeping({ enabled: prefs.enableSessionBackup, docs, pages: workspacePages, tool: activeTool, loadBuffer: loadDocumentBuffer });
-  // Not needed for the first screen, but fetched right after it: the internet may be gone by the time there is a result.
-  useEffect(() => { void loadResultCard().catch(() => { /* asked for again with the first result */ }); }, []);
+  // Not needed for the first screen, but fetched as soon as that is done: the internet may be gone by the time there is a result.
+  useEffect(() => {
+    const fetchIt = (): void => { void loadResultCard().catch(() => { /* asked for again with the first result */ }); };
+    // Safari has no requestIdleCallback.
+    if ('requestIdleCallback' in window) window.requestIdleCallback(fetchIt, { timeout: 2000 });
+    else setTimeout(fetchIt, 600);
+  }, []);
 
   const handleLoadSamplePdf = useCallback(async () => {
     if (loadingSample) return;

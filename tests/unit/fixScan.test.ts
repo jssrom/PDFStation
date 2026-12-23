@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import * as mupdf from 'mupdf';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -49,7 +50,8 @@ describe('the picture of a scan', () => {
 
   it('knows a page that lies on its side', () => {
     for (const quarters of [1, 3]) expect(tiltOf(inShadow(turnQuarters(arabic, quarters)))).toMatchObject({ sideways: true });
-    expect(turnQuarters(turnQuarters(arabic, 1), 3).rgb).toEqual(arabic.rgb);
+    // Compared as a whole: millions of single numbers take a test runner a long time.
+    expect(Buffer.compare(turnQuarters(turnQuarters(arabic, 1), 3).rgb, arabic.rgb)).toBe(0);
   });
 
   it('makes the paper white and keeps the letters dark', () => {
