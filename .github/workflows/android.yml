@@ -46,13 +46,8 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Build the app
-        env:
-          # A key for this run only, to see that signing works. The project's own key is not here.
-          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/throwaway.jks
-          ANDROID_KEYSTORE_PASSWORD: throwaway
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$ANDROID_KEYSTORE_FILE" -storepass throwaway -alias pdfstation -keyalg RSA -keysize 4096 -validity 2 -dname CN=test
           for wait in 60 120 0; do
             android/gradlew -p android --no-daemon --console=plain lintDebug assembleDebug :app:assembleRelease && break
             [ "$wait" = 0 ] && exit 1
@@ -66,7 +61,14 @@ jobs:
             "$tools/aapt2" dump permissions "$apk" | tee permissions.txt
             test "$(grep '^uses-permission' permissions.txt)" = "uses-permission: name='android.permission.CAMERA'"
           done
-          "$tools/apksigner" verify android/app/build/outputs/apk/release/app-release.apk
+      # With a key for this run only. The project's own key is used by release.yml and is not here.
+      - name: Signing works, and the wrong key is refused
+        run: |
+          keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/throwaway.p12" -storepass throwaway -alias pdfstation -keyalg RSA -keysize 4096 -validity 2 -dname CN=test
+          export ANDROID_KEYSTORE_BASE64="$(base64 "$RUNNER_TEMP/throwaway.p12")" ANDROID_KEYSTORE_PASSWORD=$'throwaway\n'
+          unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          scripts/sign-android.sh "$unsigned" "$RUNNER_TEMP/signed.apk"
+          if scripts/sign-android.sh "$unsigned" "$RUNNER_TEMP/wrong.apk" android/signing-certificate.sha256; then exit 1; fi
       - name: Start an Android phone
         timeout-minutes: 10
         run: |

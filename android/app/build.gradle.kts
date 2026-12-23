@@ -8,8 +8,6 @@ plugins {
 val appVersion = (JsonSlurper().parse(rootProject.file("../package.json")) as Map<*, *>)["version"] as String
 val versionNumbers = appVersion.split(".", "-").take(3).map { it.toInt() }
 
-val keyFile: String? = System.getenv("ANDROID_KEYSTORE_FILE")
-
 android {
     namespace = "io.github.jssrom.pdfstation"
     compileSdk = 36
@@ -22,25 +20,13 @@ android {
         versionCode = versionNumbers[0] * 10000 + versionNumbers[1] * 100 + versionNumbers[2]
     }
 
-    signingConfigs {
-        if (keyFile != null) {
-            create("release") {
-                storeFile = file(keyFile)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = "pdfstation"
-                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
         debug {
             applicationIdSuffix = ".test"
             versionNameSuffix = "-test"
         }
         release {
-            isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("release")
+            isMinifyEnabled = false // signed afterwards by scripts/sign-android.sh, so that the build never sees the key
         }
     }
 
