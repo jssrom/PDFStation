@@ -206,9 +206,6 @@ function ThumbnailTile({
           {sourceBadge.letter}
         </span>
       )}
-      {paperSizeBadge !== undefined && paperSizeBadge.length > 0 && (
-        <span className="thumb-size-badge" aria-label={paperSizeBadge}>{paperSizeBadge}</span>
-      )}
       {showRevisionBar && <span className="thumb-revision-bar" aria-label={isAr ? 'صفحة معدّلة' : 'Edited page'} />}
       {isSelected && <span className="thumb-selected-check" aria-hidden="true">✓</span>}
       <div className="thumb-canvas-wrap" style={{ aspectRatio: '210 / 297' }}>
@@ -225,7 +222,10 @@ function ThumbnailTile({
         )}
       </div>
       <footer className="thumb-footer">
-        <span className="thumb-page-badge">{displayIndex + 1}</span>
+        <span className="thumb-caption">
+          <span className="thumb-page-badge">{displayIndex + 1}</span>
+          {paperSizeBadge !== undefined && paperSizeBadge.length > 0 && <span className="thumb-size-badge">{paperSizeBadge}</span>}
+        </span>
         <div className="thumb-actions" hidden={!showActions}>
           {onMoveByOffset !== undefined && displayIndex > 0 && (
             <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); onMoveByOffset(-1); }} aria-label={isAr ? `نقل صفحة ${String(displayIndex + 1)} للخلف` : `Move page ${String(displayIndex + 1)} earlier`}>{isAr ? '→' : '←'}</button>
@@ -396,7 +396,7 @@ export function VirtualizedThumbnailGrid({
           </div>
         </div>
       )}
-      <div ref={containerRef} data-compact={isPhone} role="grid" aria-rowcount={totalRows} aria-colcount={columns} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} className="virtual-grid-viewport">
+      <div ref={containerRef} data-compact={isPhone} role="grid" aria-rowcount={totalRows} aria-colcount={columns} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} className="virtual-grid-viewport" style={{ blockSize: `min(60vh, ${String(totalHeight + 8)}px)` }}>
       <div role="rowgroup" style={{ position: 'relative', height: `${String(totalHeight)}px`, width: '100%' }}>
         {visibleSlots.map(({ pos, pageIndex: index }) => {
           const page = pages[index];
@@ -489,7 +489,7 @@ export function VirtualizedThumbnailGrid({
           })()}
           {onReorderPages !== undefined && pages.length > 1 && (
             <div className="thumb-context-move-row" style={{ display: 'flex', gap: '0.25rem', alignItems: 'center', padding: '0.3rem 0.45rem' }}>
-              <label style={{ fontSize: '0.78rem' }}>{isAr ? 'انقل للموضع:' : 'Move to #:'}</label>
+              <label style={{ fontSize: 'var(--text-xs)' }}>{isAr ? 'انقل للموضع:' : 'Move to #:'}</label>
               <input
                 type="number"
                 min={1}

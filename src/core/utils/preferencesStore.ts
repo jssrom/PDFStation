@@ -125,7 +125,7 @@ export function togglePinnedTool(
 }
 
 export type ThemePreference = 'dark' | 'light' | 'system';
-export type AccentPresetId = 'ocean' | 'emerald' | 'indigo' | 'terracotta';
+export type AccentPresetId = 'ocean' | 'teal' | 'emerald' | 'indigo' | 'terracotta';
 
 export interface AccentPresetSpec {
   readonly id: AccentPresetId;
@@ -140,7 +140,9 @@ export interface AccentPresetSpec {
 }
 
 export const ACCENT_PRESETS: readonly AccentPresetSpec[] = [
-  { id: 'ocean', labelEn: 'Mint Teal (Default)', labelAr: 'فيروزي هادئ (افتراضي)', darkPrimary: '#69decf', darkStrong: '#69decf', darkOnPrimary: '#09201e', lightPrimary: '#00695f', lightStrong: '#00695f', lightOnPrimary: '#ffffff' },
+  // 'ocean' was stored on every device as the default, so it stays the name of the default: the logo's violet.
+  { id: 'ocean', labelEn: 'Violet (default)', labelAr: 'بنفسجي (افتراضي)', darkPrimary: '#b69bff', darkStrong: '#a78bfa', darkOnPrimary: '#10132b', lightPrimary: '#6835df', lightStrong: '#5828c9', lightOnPrimary: '#ffffff' },
+  { id: 'teal', labelEn: 'Teal', labelAr: 'فيروزي', darkPrimary: '#69decf', darkStrong: '#69decf', darkOnPrimary: '#09201e', lightPrimary: '#00695f', lightStrong: '#00695f', lightOnPrimary: '#ffffff' },
   { id: 'emerald', labelEn: 'Emerald Green', labelAr: 'زمردي هادئ', darkPrimary: '#72dfab', darkStrong: '#72dfab', darkOnPrimary: '#06281c', lightPrimary: '#047857', lightStrong: '#047857', lightOnPrimary: '#ffffff' },
   { id: 'indigo', labelEn: 'Royal Indigo', labelAr: 'نيلي ملكي', darkPrimary: '#a5b4fc', darkStrong: '#4338ca', darkOnPrimary: '#ffffff', lightPrimary: '#4338ca', lightStrong: '#4338ca', lightOnPrimary: '#ffffff' },
   { id: 'terracotta', labelEn: 'Warm Terracotta', labelAr: 'عقيقي دافئ', darkPrimary: '#ffd17a', darkStrong: '#b45309', darkOnPrimary: '#ffffff', lightPrimary: '#9a3412', lightStrong: '#9a3412', lightOnPrimary: '#ffffff' },
@@ -154,7 +156,8 @@ export function loadThemePreference(): ThemePreference {
     const raw = window.localStorage.getItem(THEME_MODE_KEY);
     if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
   } catch { /* ignore */ }
-  return 'dark';
+  // Nothing chosen yet: follow the phone or computer.
+  return 'system';
 }
 
 export function saveThemePreference(mode: ThemePreference): void {
@@ -165,7 +168,7 @@ export function saveThemePreference(mode: ThemePreference): void {
 export function loadAccentPreset(): AccentPresetId {
   try {
     const raw = window.localStorage.getItem(ACCENT_PRESET_KEY);
-    if (raw === 'ocean' || raw === 'emerald' || raw === 'indigo' || raw === 'terracotta') return raw;
+    if (raw === 'ocean' || raw === 'teal' || raw === 'emerald' || raw === 'indigo' || raw === 'terracotta') return raw;
   } catch { /* ignore */ }
   return 'ocean';
 }

@@ -73,11 +73,12 @@ describe('v5.1.0 Stage D Visual System, Mobile Hierarchy & UX Suite (R01, R37, R
     expect(matchEverydayQuestions('اخفاء الهوية')[0]?.toolId).toBe('true-redaction');
   });
 
-  it('R57–R60: satisfies WCAG AA/AAA contrast for the v5.1 dark (#090F1D/#69DECF/#09201E) and light (#F3F6FA/#00695F) palettes', () => {
+  it('R57–R60: satisfies WCAG AA/AAA contrast for the v5.1 dark and light palettes, with the violet of the logo as the default', () => {
     const defaultAccent = ACCENT_PRESETS[0];
-    expect(defaultAccent?.darkPrimary).toBe('#69decf');
-    expect(defaultAccent?.darkOnPrimary).toBe('#09201e');
-    expect(defaultAccent?.lightPrimary).toBe('#00695f');
+    expect(defaultAccent?.darkPrimary).toBe('#b69bff');
+    expect(defaultAccent?.lightPrimary).toBe('#6835df');
+    expect(contrastRatio('#b69bff', '#10132b')).toBeGreaterThanOrEqual(7.0);
+    expect(contrastRatio('#6835df', '#ffffff')).toBeGreaterThanOrEqual(5.5);
     expect(contrastRatio('#69decf', '#09201e')).toBeGreaterThanOrEqual(10.0);
     expect(contrastRatio('#69decf', '#090f1d')).toBeGreaterThanOrEqual(11.0);
     expect(contrastRatio('#72dfab', '#090f1d')).toBeGreaterThanOrEqual(10.5);

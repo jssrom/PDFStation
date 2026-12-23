@@ -299,7 +299,7 @@ export function CampusToolPanels({
                   </ul>
                   {activeRow !== undefined && (
                     <div className="storage-explain-box" style={{ marginBlockStart: '0.45rem' }}>
-                      <div style={{ fontSize: '0.78rem', marginBlockEnd: '0.25rem' }}>
+                      <div style={{ fontSize: 'var(--text-xs)', marginBlockEnd: '0.25rem' }}>
                         {isAr ? `معاينة مقروئية أصغر خط متوقع لوضع ${String(activeRow.slidesPerPage)} شرائح (~${String(activeRow.smallestFontPt)} pt):` : `Estimated smallest body text preview for ${String(activeRow.slidesPerPage)}-up (~${String(activeRow.smallestFontPt)} pt):`}
                       </div>
                       <p style={{ margin: 0, fontSize: `${String(activeRow.smallestFontPt)}pt`, lineHeight: 1.4, color: 'var(--text-primary)' }}>
@@ -808,7 +808,7 @@ export function CampusToolPanels({
     <div className="tool-panel">
       <div className="cost-preview-banner" role="region" aria-label={isAr ? 'معاينة خطوات المسار قبل التشغيل' : 'Pipeline dry-run preview'}>
         <strong>{isAr ? `معاينة جافة للمسار (${String(dryRun.items.length)} خطوات):` : `Pipeline Dry-Run (${String(dryRun.items.length)} step(s)):`}</strong>
-        <ol style={{ margin: '0.35rem 0 0', paddingInlineStart: '1.2rem', fontSize: '0.84rem' }}>
+        <ol style={{ margin: '0.35rem 0 0', paddingInlineStart: '1.2rem', fontSize: 'var(--text-xs)' }}>
           {dryRun.items.map((it, idx) => (
             <li key={`dr-${String(idx)}`} style={{ marginBlockEnd: '0.3rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -825,7 +825,7 @@ export function CampusToolPanels({
                 </button>
               </div>
               {it.warningEn !== undefined && (
-                <div className="text-warn" style={{ fontSize: '0.8rem' }}>⚠ {isAr ? (it.warningAr ?? it.warningEn) : it.warningEn}</div>
+                <div className="text-warn" style={{ fontSize: 'var(--text-xs)' }}>⚠ {isAr ? (it.warningAr ?? it.warningEn) : it.warningEn}</div>
               )}
             </li>
           ))}

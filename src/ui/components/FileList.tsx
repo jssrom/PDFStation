@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import type { DocumentId, PdfInspectionReport } from '@core/types';
+import type { DocumentId, PageReference, PdfInspectionReport } from '@core/types';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { findFileIssue } from '@core/utils/fileIssues';
 import { formatBytes } from '@core/utils/formatBytes';
 import { formatFileCount, formatPageCount } from '@core/utils/i18nHelpers';
 import { useI18n } from '@i18n/I18nProvider';
+import { FileThumb } from './FileThumb';
 import { Icon } from './Icon';
 
 export interface FileListProps {
@@ -14,6 +15,7 @@ export interface FileListProps {
   readonly selectable: boolean;
   readonly selectedId: DocumentId | null;
   readonly hideNames: boolean;
+  readonly renderPage: (page: PageReference, signal: AbortSignal) => Promise<ImageBitmap>;
   readonly onSelect: (id: DocumentId) => void;
   readonly onRead: (id: DocumentId) => void;
   readonly onRemove: (id: DocumentId) => void;
@@ -27,7 +29,7 @@ export interface FileListProps {
  * Every open file on one short row: name, pages, size, read, remove. Anything wrong with a file
  * (locked, damaged, scanned) is written right under its name, with the button that fixes it.
  */
-export function FileList({ files, activeTool, selectable, selectedId, hideNames, onSelect, onRead, onRemove, onAdd, onFix, onUnlock, onSort }: FileListProps) {
+export function FileList({ files, activeTool, selectable, selectedId, hideNames, renderPage, onSelect, onRead, onRemove, onAdd, onFix, onUnlock, onSort }: FileListProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
   const [passwords, setPasswords] = useState<Readonly<Record<string, string>>>({});
@@ -67,6 +69,7 @@ export function FileList({ files, activeTool, selectable, selectedId, hideNames,
               {several && badge !== undefined && (
                 <span className="source-doc-tab" style={{ background: badge.colorHex }} aria-label={isAr ? `الملف ${badge.letter}` : `File ${badge.letter}`}>{badge.letter}</span>
               )}
+              {!hideNames && report.pageCount > 0 && <FileThumb documentId={id} renderPage={renderPage} />}
               <span className="file-row-text">
                 <strong title={name} dir="auto">{displayName}</strong>
                 <span className="file-row-meta">

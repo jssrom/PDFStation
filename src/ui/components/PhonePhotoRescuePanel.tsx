@@ -175,7 +175,7 @@ export function PhonePhotoRescuePanel({
             <button type="button" className="btn btn--sm" onClick={() => { setCorners(DEFAULT_CORNERS); }}>
               {isAr ? 'إعادة ضبط الزوايا' : 'Reset corners'}
             </button>
-            {hasRectifiedReady && <span className="text-safe" style={{ fontSize: '0.84rem' }}>✓ {isAr ? 'جاهز للتصدير إلى A4' : 'Ready for A4 export'}</span>}
+            {hasRectifiedReady && <span className="text-safe" style={{ fontSize: 'var(--text-xs)' }}>✓ {isAr ? 'جاهز للتصدير إلى A4' : 'Ready for A4 export'}</span>}
           </div>
 
           <div className="bayan-split-grid">

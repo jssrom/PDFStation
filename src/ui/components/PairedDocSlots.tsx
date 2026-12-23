@@ -33,7 +33,7 @@ export function PairedDocSlots({ activeTool, docA, docB, onSwap, onAddFiles }: P
       <div className="paired-slot-card">
         <span className="source-doc-tab" style={{ background: '#0369a1' }}>A</span>
         <div style={{ flex: 1, minInlineSize: 0 }}>
-          <div className="field-hint" style={{ margin: 0, fontSize: '0.78rem' }}>{isAr ? labels.aAr : labels.aEn}</div>
+          <div className="field-hint" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>{isAr ? labels.aAr : labels.aEn}</div>
           {docA !== null ? (
             <strong><bdi>{docA.fileName}</bdi> <small>({formatPageCount(docA.pageCount, locale)} · {docA.fileSizeLabel})</small></strong>
           ) : (
@@ -57,7 +57,7 @@ export function PairedDocSlots({ activeTool, docA, docB, onSwap, onAddFiles }: P
       <div className="paired-slot-card">
         <span className="source-doc-tab" style={{ background: '#047857' }}>B</span>
         <div style={{ flex: 1, minInlineSize: 0 }}>
-          <div className="field-hint" style={{ margin: 0, fontSize: '0.78rem' }}>{isAr ? labels.bAr : labels.bEn}</div>
+          <div className="field-hint" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>{isAr ? labels.bAr : labels.bEn}</div>
           {docB !== null ? (
             <strong><bdi>{docB.fileName}</bdi> <small>({formatPageCount(docB.pageCount, locale)} · {docB.fileSizeLabel})</small></strong>
           ) : (

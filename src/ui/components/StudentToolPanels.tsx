@@ -1003,7 +1003,7 @@ export function StudentToolPanels({
                         ? (isAr ? `✓ جميع أذونات إعادة الاستخدام سارية للفصل (${readerTermStartIso})` : `✓ All ${String(permAudit.validCount)} excerpt permissions valid for term (${readerTermStartIso})`)
                         : (isAr ? `⚠ تتبع أذونات القراءة قبل التجميع: ${String(permAudit.expiredCount)} منتهي · ${String(permAudit.missingCount)} مفقود · ${String(permAudit.expiringSoonCount)} ينتهي قريباً` : `⚠ Reader Permission Trace: ${String(permAudit.expiredCount)} expired · ${String(permAudit.missingCount)} missing · ${String(permAudit.expiringSoonCount)} expiring soon`)}
                     </span>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem' }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: 'var(--text-xs)' }}>
                       <span>{isAr ? 'بداية الفصل:' : 'Term start:'}</span>
                       <input type="date" dir="ltr" className="text-input" style={{ maxInlineSize: '140px', padding: '0.2rem 0.4rem' }} value={readerTermStartIso} onChange={(e) => { setReaderTermStartIso(e.target.value); }} />
                     </label>

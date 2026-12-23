@@ -88,7 +88,7 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
 
         {questionSuggestions.length > 0 && onSelectToolById !== undefined && (
           <div className="question-match-box" role="region" aria-label={isAr ? 'إجراءات مقترحة لسؤالك' : 'Proposed actions for your question'}>
-            <div className="field-hint" style={{ margin: '0 0 0.35rem', fontSize: '0.78rem' }}>
+            <div className="field-hint" style={{ margin: '0 0 0.35rem', fontSize: 'var(--text-xs)' }}>
               💡 {isAr ? 'هل تقصد:' : 'Suggested workflow:'}
             </div>
             {questionSuggestions.map((qm) => (
@@ -113,7 +113,7 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
           const subModesCount = items.filter((i) => i.pathHint !== undefined).length;
           const primaryCount = items.length - subModesCount;
           return (
-            <div className="field-hint" style={{ margin: '0 0 0.35rem', fontSize: '0.76rem' }}>
+            <div className="field-hint" style={{ margin: '0 0 0.35rem', fontSize: 'var(--text-xs)' }}>
               {isAr
                 ? `يشمل البحث ${String(primaryCount)} أداة رئيسية + ${String(subModesCount)} وضعاً فرعياً (موسومة باسم الأداة الأم).`
                 : `Searching ${String(primaryCount)} primary tools + ${String(subModesCount)} sub-modes (tagged with parent tool).`}
@@ -140,7 +140,7 @@ export function CommandPalette({ open, items, onSelectToolById, onClose }: Comma
                 <span>
                   {item.label}
                   {item.pathHint !== undefined && (
-                    <small className="field-hint" style={{ display: 'block', margin: 0, fontSize: '0.76rem' }}>
+                    <small className="field-hint" style={{ display: 'block', margin: 0, fontSize: 'var(--text-xs)' }}>
                       {item.pathHint}
                     </small>
                   )}

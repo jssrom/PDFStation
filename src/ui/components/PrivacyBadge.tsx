@@ -138,7 +138,7 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
               ) : (
                 <ul className="doc-list" style={{ maxBlockSize: '110px', overflowY: 'auto', marginBlockStart: '0.25rem' }}>
                   {liveResourceLog.externalEntries.slice(0, 8).map((item, idx) => (
-                    <li key={`net-${String(idx)}`} style={{ fontSize: '0.72rem', wordBreak: 'break-all' }}>
+                    <li key={`net-${String(idx)}`} style={{ fontSize: 'var(--text-xs)', wordBreak: 'break-all' }}>
                       [{item.initiatorType}] {item.url}
                     </li>
                   ))}
@@ -146,7 +146,7 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
               )}
             </div>
           )}
-          <p className="field-hint" style={{ marginBlockStart: '0.6rem', fontSize: '0.76rem' }}>
+          <p className="field-hint" style={{ marginBlockStart: '0.6rem', fontSize: 'var(--text-xs)' }}>
             {isAr
               ? 'ملاحظة: عدّاد الأداء يقيس طلبات الصفحة الرئيسية فقط (لا يرصد Web Workers)، بينما تعمل جميع المحركات محلياً دون خادم خارجي.'
               : 'Note: PerformanceObserver counts requests on this page only (workers are not observable from the main thread); all engines run locally with no backend.'}

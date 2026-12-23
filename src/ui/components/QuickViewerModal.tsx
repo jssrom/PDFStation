@@ -273,7 +273,7 @@ export function QuickViewerModal({ fileName, buffer, initialPage, onClose }: Qui
           >
             {readingTheme === 'sepia' ? (isAr ? '☀ ورق أبيض حقيقي' : '☀ True White Paper') : (isAr ? '📖 ورق سيبيا' : '📖 Sepia Paper')}
           </button>
-          <label className="checkbox-label" style={{ margin: 0, fontSize: '0.82rem' }}>
+          <label className="checkbox-label" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>
             <input type="checkbox" checked={invertDocColors} onChange={(e) => { setInvertDocColors(e.target.checked); }} />
             <span>{isAr ? 'عكس ألوان المستند' : 'Invert document colors'}</span>
           </label>

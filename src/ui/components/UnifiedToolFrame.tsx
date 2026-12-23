@@ -1,5 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { getPrimaryToolFor, getToolEntry, TOOL_JOB_GROUPS } from '@core/registry/toolRegistry';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { getPrimaryToolFor, getToolEntry } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { HONEST_TOOL_LIMITS } from '@core/utils/toolLimitsAndRecovery';
 import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
@@ -29,22 +29,28 @@ export function UnifiedToolFrame({
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
   const primaryEntry = getPrimaryToolFor(activeTool);
-  const groupSpec = TOOL_JOB_GROUPS.find((g) => g.id === primaryEntry.group);
   const honestLimit = HONEST_TOOL_LIMITS[activeTool];
   // Only warnings need a line here (e.g. the one-time OCR download); "works offline" is the default.
   const warnFacts = getToolCapabilityFacts(activeTool).filter((fact) => fact.tone === 'warn');
 
-  const headerTintStyle = (groupSpec !== undefined
-    ? { '--active-group-tint': `var(${groupSpec.tintToken})` }
-    : {}) as CSSProperties;
   const modeTabs = (primaryEntry.modeTabs ?? []).filter(
     (tab) => tab.toolId !== 'desktop-batch' || isDesktopRuntime,
   );
 
+  // On phones the modes are one row that slides, so the chosen one is brought into view.
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const row = tabsRef.current;
+    const chosen = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (row === null || chosen === null || chosen === undefined || row.scrollWidth <= row.clientWidth) return;
+    const middle = chosen.offsetLeft + chosen.offsetWidth / 2 - row.clientWidth / 2;
+    row.scrollTo({ left: middle });
+  }, [activeTool, locale]);
+
   return (
     <div className="unified-tool-frame">
       {/* The tool name and description are shown once, in the card above the drop area. */}
-      <header className="unified-frame-header" style={headerTintStyle}>
+      <header className="unified-frame-header">
         {warnFacts.map((fact) => (
           <p key={fact.id} className="field-hint" style={{ margin: 0, color: 'var(--status-warn)', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
             <Icon name="alert" size={14} />
@@ -65,7 +71,7 @@ export function UnifiedToolFrame({
         )}
 
         {modeTabs.length > 1 && (
-          <div className="unified-mode-tabs" role="tablist" aria-label={dict.workspace.modeSwitchLabel}>
+          <div className="unified-mode-tabs" role="tablist" ref={tabsRef} aria-label={dict.workspace.modeSwitchLabel}>
             {modeTabs.map((tab) => {
               const selected = activeTool === tab.toolId;
               return (
@@ -90,7 +96,24 @@ export function UnifiedToolFrame({
   );
 }
 
-/** Reads the tool name, purpose and short guide aloud (shown next to the tool name). */
+export const canReadAloud = (): boolean => typeof window !== 'undefined' && 'speechSynthesis' in window;
+
+/** Reads the tool name, purpose and short guide aloud. */
+export function readToolAloud(activeTool: ActiveWorkspaceTool, isAr: boolean, onEnd?: () => void): void {
+  const primaryEntry = getPrimaryToolFor(activeTool);
+  const currentEntry = getToolEntry(activeTool);
+  const guide = TOOL_MICRO_GUIDES[activeTool];
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(isAr
+    ? `${primaryEntry.nameAr}. ${currentEntry.purposeAr} ${guide.ar}`
+    : `${primaryEntry.nameEn}. ${currentEntry.purposeEn} ${guide.en}`);
+  utter.lang = isAr ? 'ar-SA' : 'en-US';
+  utter.onend = () => { onEnd?.(); };
+  utter.onerror = () => { onEnd?.(); };
+  window.speechSynthesis.speak(utter);
+}
+
+/** The same as a button next to the tool name; pressing it again stops the voice. */
 export function ReadToolAloudButton({ activeTool }: { readonly activeTool: ActiveWorkspaceTool }) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -98,32 +121,15 @@ export function ReadToolAloudButton({ activeTool }: { readonly activeTool: Activ
 
   useEffect(() => {
     setReadingHelp(false);
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    if (canReadAloud()) window.speechSynthesis.cancel();
   }, [activeTool, locale]);
 
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  if (!canReadAloud()) return null;
 
   const handleToggle = (): void => {
-    if (readingHelp) {
-      window.speechSynthesis.cancel();
-      setReadingHelp(false);
-      return;
-    }
-    const primaryEntry = getPrimaryToolFor(activeTool);
-    const currentEntry = getToolEntry(activeTool);
-    const guide = TOOL_MICRO_GUIDES[activeTool];
-    const spoken = isAr
-      ? `${primaryEntry.nameAr}. ${currentEntry.purposeAr} ${guide.ar}`
-      : `${primaryEntry.nameEn}. ${currentEntry.purposeEn} ${guide.en}`;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(spoken);
-    utter.lang = isAr ? 'ar-SA' : 'en-US';
-    utter.onend = () => { setReadingHelp(false); };
-    utter.onerror = () => { setReadingHelp(false); };
+    if (readingHelp) { window.speechSynthesis.cancel(); setReadingHelp(false); return; }
     setReadingHelp(true);
-    window.speechSynthesis.speak(utter);
+    readToolAloud(activeTool, isAr, () => { setReadingHelp(false); });
   };
 
   return (

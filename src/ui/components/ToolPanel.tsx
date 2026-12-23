@@ -591,7 +591,7 @@ export function ToolPanel(props: ToolPanelProps) {
                         {info.valid ? '✓ ' : '⚠ '}{isAr ? info.sentenceAr : info.sentenceEn}
                       </small>
                       {info.valid && info.previewFileNames.length > 0 && (
-                        <div className="field-hint" style={{ margin: '0.15rem 0 0', fontSize: '0.78rem' }}>
+                        <div className="field-hint" style={{ margin: '0.15rem 0 0', fontSize: 'var(--text-xs)' }}>
                           <bdi>{info.previewFileNames.join(' · ')}</bdi>
                         </div>
                       )}
@@ -670,7 +670,7 @@ export function ToolPanel(props: ToolPanelProps) {
                 </div>
               )}
               <div className="actions-row" style={{ marginBlockStart: 0 }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.82rem' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: 'var(--text-xs)' }}>
                   <span>{isAr ? 'صفحات المقدمة الرومانية (i, ii...):' : 'Roman intro pages (i, ii...):'}</span>
                   <input type="number" min={0} max={Math.max(0, props.activeDocPageCount - 1)} className="text-input" style={{ maxInlineSize: '70px', padding: '0.2rem 0.4rem' }} value={romanIntroCount} onChange={(e) => { setRomanIntroCount(Math.max(0, Number(e.target.value) || 0)); }} />
                 </label>
@@ -837,7 +837,7 @@ export function ToolPanel(props: ToolPanelProps) {
         <div className="tool-panel">
           <details className="result-more-menu" style={{ marginBlockStart: 0 }}>
             <summary>ℹ {isAr ? 'ما معنى التسطيح؟ (قفل الإجابات المعبّأة بشكل دائم)' : 'What does Flatten do? (Make filled answers permanent)'}</summary>
-            <div className="bayan-split-grid" style={{ marginBlockStart: '0.45rem', fontSize: '0.84rem' }}>
+            <div className="bayan-split-grid" style={{ marginBlockStart: '0.45rem', fontSize: 'var(--text-xs)' }}>
               <div>
                 <strong>{isAr ? 'قبل التسطيح' : 'Before Flatten'}</strong>
                 <p className="field-hint" style={{ margin: '0.2rem 0 0' }}>{isAr ? 'يمكن لأي شخص تعديل خانات النموذج والتعليقات.' : 'Recipients can still edit form answers and comments.'}</p>
@@ -1104,8 +1104,8 @@ export function ToolPanel(props: ToolPanelProps) {
       isDesktopRuntime={props.isDesktopRuntime}
       plainLanguageMode={props.plainLanguageMode === true}
     >
-      <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
-        <div className="micro-guide-bar" style={{ flex: 1 }}>
+      <div className="tool-guide-row">
+        <div className="micro-guide-bar">
           <button
             type="button"
             className="icon-btn"
@@ -1137,7 +1137,7 @@ export function ToolPanel(props: ToolPanelProps) {
           🔗 {isAr ? 'فُتحت الأداة بإعدادات من رابط مُشارك. راجعها قبل التنفيذ.' : 'Opened with settings from a shared link. Check them before you run.'}
         </p>
       )}
-      {(activeTool === 'grayscale-pdf' || activeTool === 'invert-dark-slides' || activeTool === 'true-redaction') && (
+      {(activeTool === 'grayscale-pdf' || activeTool === 'invert-dark-slides') && (
         <p className="field-hint" style={{ marginBlockStart: '0.5rem' }}>
           ℹ {isAr
             ? 'ملاحظة: الصفحات المعالجة بهذه الأداة تتحول إلى صور عالية الدقة، لذا لن يكون النص قابلاً للتحديد أو النسخ في الصفحات المعالجة.'

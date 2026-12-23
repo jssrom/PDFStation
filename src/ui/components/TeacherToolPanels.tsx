@@ -1712,7 +1712,7 @@ export function TeacherToolPanels({
                 </button>
               </div>
               {!audit.balanced && audit.discrepancies.length > 0 && (
-                <ul style={{ margin: '0.3rem 0 0', paddingInlineStart: '1.1rem', fontSize: '0.82rem' }}>
+                <ul style={{ margin: '0.3rem 0 0', paddingInlineStart: '1.1rem', fontSize: 'var(--text-xs)' }}>
                   {audit.discrepancies.slice(0, 6).map((disc, di) => (
                     <li key={`fdisc-${String(di)}`}>{disc}</li>
                   ))}
@@ -1851,7 +1851,7 @@ export function TeacherToolPanels({
             </div>
             <ul className="doc-list" style={{ margin: 0, maxBlockSize: '150px', overflowY: 'auto' }}>
               {preview.rows.slice(0, 12).map((row) => (
-                <li key={`gr-${String(row.rowNumber)}`} className="doc-item" style={{ fontSize: '0.82rem', paddingBlock: '0.25rem' }}>
+                <li key={`gr-${String(row.rowNumber)}`} className="doc-item" style={{ fontSize: 'var(--text-xs)', paddingBlock: '0.25rem' }}>
                   <span><strong>{row.name}</strong>{row.studentId.length > 0 ? ` (${row.studentId})` : ''}</span>
                   <span className={row.status === 'scored' ? 'text-safe' : 'text-warn'}>
                     {row.status === 'scored'
