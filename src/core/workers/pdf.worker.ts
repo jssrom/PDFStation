@@ -8,6 +8,8 @@ import type {
   UnifiedWorkerResponse,
 } from '../types.unified';
 
+import { withArabicFont } from './withArabicFont';
+
 declare const self: DedicatedWorkerGlobalScope;
 
 const cancelledJobs = new Set<JobId>();
@@ -706,13 +708,7 @@ self.onmessage = async (event: MessageEvent<UnifiedWorkerRequest>): Promise<void
       }
     };
 
-    const result = await dispatchOperation(
-      request.jobId,
-      request.operation,
-      request.sourceBuffers,
-      startedAt,
-      onProgress,
-    );
+    const result = await withArabicFont(request.operation, (operation) => dispatchOperation(request.jobId, operation, request.sourceBuffers, startedAt, onProgress));
 
     if (cancelledJobs.delete(request.jobId)) {
       postResponse({ type: 'ERROR', jobId: request.jobId, error: { code: 'JOB_CANCELLED', message: 'Job was cancelled by user.' } });

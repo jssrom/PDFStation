@@ -119,6 +119,7 @@ import { StorageCacheManager } from '@ui/components/StorageCacheManager';
 import { useA11yDisplay } from '@ui/hooks/useA11yDisplay';
 import { canPasteFiles, readClipboardFiles, useClipboardIngest } from '@ui/hooks/useClipboardIngest';
 import type { SearchSetup } from '@core/utils/searchSetup';
+import { TOOLS_WITHOUT_SAMPLE } from '@core/utils/sampleTools';
 import { usePowerShortcuts } from '@ui/hooks/usePowerShortcuts';
 import {
   createFailureRecoveryContext,
@@ -2425,10 +2426,12 @@ export function App() {
                             <span>{isAr ? 'لصق صورة' : 'Paste a picture'}</span>
                           </button>
                         )}
-                        <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
-                          <Icon name="file" size={15} />
-                          <span>{loadingSample ? (isAr ? 'جارٍ تجهيز الملف…' : 'Making the sample…') : (isAr ? 'جرّب بملف تجريبي' : 'Try it with a sample file')}</span>
-                        </button>
+                        {!TOOLS_WITHOUT_SAMPLE.has(activeTool) && (
+                          <button type="button" className="btn btn--sm" disabled={loadingSample} onClick={() => { void handleLoadSamplePdf(); }}>
+                            <Icon name="file" size={15} />
+                            <span>{loadingSample ? (isAr ? 'جارٍ تجهيز الملف…' : 'Making the sample…') : (isAr ? 'جرّب بملف تجريبي' : 'Try it with a sample file')}</span>
+                          </button>
+                        )}
                       </div>
                     </>
                   )}

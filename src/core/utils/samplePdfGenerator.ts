@@ -1,3 +1,4 @@
+import { zlibSync } from 'fflate';
 import { PDFDocument, PDFName, PDFString, PageSizes, StandardFonts, rgb } from 'pdf-lib';
 
 export async function generateBuiltInSamplePdf(): Promise<File> {
@@ -153,7 +154,74 @@ export interface ToolMatchedSampleBundle {
  * Ease of Use 46: Generates a sample matched to the active tool (a filled AcroForm for Flatten,
  * two drafts with an inserted page for Compare/Replace/Collate, a scan-like page for OCR, or the 4-page demo).
  */
+/** A small landscape, drawn dot by dot: sun, sky and hills. */
+function samplePicture(width: number, height: number, evening: boolean): Uint8Array<ArrayBuffer> {
+  const rows = new Uint8Array((width * 3 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = y * (width * 3 + 1) + 1 + x * 3;
+      const [u, v] = [x / width, y / height];
+      const hill = v > 0.72 - 0.16 * Math.sin(u * 5 + (evening ? 1 : 0)) ? 2 : v > 0.6 - 0.12 * Math.sin(u * 7 + 2) ? 1 : 0;
+      const sun = Math.hypot((u - (evening ? 0.75 : 0.25)) * (width / height), v - 0.28) < 0.12;
+      const sky = evening ? [255 - 70 * v, 150 + 60 * v, 110 + 90 * v] : [150 + 90 * v, 200 + 40 * v, 250];
+      rows.set(hill === 2 ? [74, 48, 160] : hill === 1 ? [139, 108, 245] : sun ? [255, 122, 61] : sky, at);
+    }
+  }
+  const crcOf = (bytes: Uint8Array): number => {
+    let crc = 0xffffffff;
+    for (const b of bytes) { crc ^= b; for (let k = 0; k < 8; k += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1)); }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (name: string, body: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(12 + body.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, body.length);
+    out.set(new TextEncoder().encode(name), 4);
+    out.set(body, 8);
+    view.setUint32(8 + body.length, crcOf(out.subarray(4, 8 + body.length)));
+    return out;
+  };
+  const head = new Uint8Array(13);
+  new DataView(head.buffer).setUint32(0, width);
+  new DataView(head.buffer).setUint32(4, height);
+  head.set([8, 2, 0, 0, 0], 8);
+  const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlibSync(rows)), chunk('IEND', new Uint8Array(0))];
+  const png = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { png.set(p, at); at += p.length; }
+  return png;
+}
+
+/** The usual sample with what these tools look for: a picture, an attached table, or bookmarks. */
+async function sampleWithExtras(tool: 'extract-images' | 'pdf-attachments' | 'split-by-bookmarks'): Promise<ToolMatchedSampleBundle> {
+  const doc = await PDFDocument.load(await (await generateBuiltInSamplePdf()).arrayBuffer(), { updateMetadata: false });
+  if (tool === 'extract-images') {
+    const page = doc.addPage(PageSizes.A4);
+    page.drawImage(await doc.embedPng(samplePicture(480, 320, false)), { x: 58, y: 420, width: 480, height: 320 });
+  } else if (tool === 'pdf-attachments') {
+    await doc.attach(new TextEncoder().encode('Month,Amount\nJanuary,120\nFebruary,95\n'), 'expenses.csv', { mimeType: 'text/csv', description: 'A small table' });
+  } else {
+    const { attachRootOutlines } = await import('../engines/structural/outlineBuilder');
+    attachRootOutlines(doc, [{ title: 'Cover', targetPageIndex: 0 }, { title: 'Slides', targetPageIndex: 1 }, { title: 'Results', targetPageIndex: 2 }]);
+  }
+  const bytes = await doc.save();
+  const text = {
+    'extract-images': ['The sample has a picture on its last page.', 'في الملف التجريبي صورة في صفحته الأخيرة.'],
+    'pdf-attachments': ['A small table is attached to the sample.', 'أُرفق جدول صغير بالملف التجريبي.'],
+    'split-by-bookmarks': ['The sample has three bookmarks: Cover, Slides and Results.', 'في الملف التجريبي ثلاث إشارات مرجعية.'],
+  }[tool];
+  return { files: [new File([new Uint8Array(bytes)], 'sample.pdf', { type: 'application/pdf' })], expectedOutcomeEn: text[0] ?? '', expectedOutcomeAr: text[1] ?? '' };
+}
+
 export async function generateSampleForTool(tool: string): Promise<ToolMatchedSampleBundle> {
+  if (tool === 'extract-images' || tool === 'pdf-attachments' || tool === 'split-by-bookmarks') return sampleWithExtras(tool);
+  if (tool === 'images-to-pdf') {
+    return {
+      files: [false, true].map((evening) => new File([samplePicture(600, 400, evening)], evening ? 'evening.png' : 'morning.png', { type: 'image/png' })),
+      expectedOutcomeEn: 'Two sample pictures: each becomes a page.',
+      expectedOutcomeAr: 'صورتان تجريبيتان، تصبح كل واحدة صفحة.',
+    };
+  }
   if (tool === 'flatten') {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.HelveticaBold);
