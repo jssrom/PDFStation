@@ -760,7 +760,9 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem', flexDirection: 'column', alignItems: 'stretch' }} role="status">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span>
-              ✓ {isAr
+              ✓ {inAndroidApp()
+                ? (isAr ? `يُحفظ «${downloadedItem.fileName}» في مجلد التنزيلات على هاتفك.` : `“${downloadedItem.fileName}” goes to the Downloads folder on your phone.`)
+                : isAr
                 ? `طُلب تنزيل "${downloadedItem.fileName}" من المتصفح. إذا ألغيت الحفظ أو لم تجده، تبقى النتيجة جاهزة أعلاه.`
                 : `Download requested for "${downloadedItem.fileName}". If you cancelled saving, your output remains ready above.`}
             </span>
@@ -778,9 +780,11 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             const expectedArt = result.artifacts[downloadedItem.index];
             return (
               <div style={{ marginBlockStart: '0.35rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                <small className="field-hint" style={{ margin: 0 }}>
-                  📁 {isAr ? locHint.hintAr : locHint.hintEn} — {isAr ? 'ملاحظة: إغلاق هذه الصفحة سيحذف النسخة المؤقتة من الذاكرة.' : 'Note: closing this tab discards the in-memory copy until saved.'}
-                </small>
+                {!inAndroidApp() && (
+                  <small className="field-hint" style={{ margin: 0 }}>
+                    📁 {isAr ? locHint.hintAr : locHint.hintEn} — {isAr ? 'ملاحظة: إغلاق هذه الصفحة سيحذف النسخة المؤقتة من الذاكرة.' : 'Note: closing this tab discards the in-memory copy until saved.'}
+                  </small>
+                )}
                 {expectedArt !== undefined && expectedArt.mimeType === 'application/pdf' && (
                   <div className="actions-row" style={{ marginBlockStart: 0 }}>
                     <label className="btn btn--sm">

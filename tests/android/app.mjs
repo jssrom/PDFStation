@@ -153,7 +153,13 @@ await check('Arabic text in a scan is read without any download', async () => {
   await page.locator('.sticky-action-bar .btn--primary').click();
   await page.getByTestId('result-card').waitFor({ timeout: 240_000 });
   await picture('scan');
-  assert.ok(!(await page.locator('body').innerText()).includes('Missing language pack'));
+  await page.getByTestId('result-card').getByRole('button', { name: /^Download/ }).first().click();
+  const name = await until('the scan in Downloads', async () => (await shell('ls /sdcard/Download')).split('\n').find((n) => n.startsWith('scanned') && n.endsWith('.pdf')));
+  await sleep(1500);
+  const doc = mupdf.Document.openDocument(await device.shell(`cat "/sdcard/Download/${name}"`), 'application/pdf');
+  const words = doc.loadPage(0).toStructuredText('').asText().match(/[\u0621-\u064A]{3,}/g) ?? [];
+  console.log(`      ${String(words.length)} Arabic words, such as ${words.slice(0, 5).join(' ')}`);
+  assert.ok(words.length > 20, 'the scan has no Arabic text');
 });
 
 await check('the camera scanner shows the camera', async () => {
