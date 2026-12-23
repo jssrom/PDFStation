@@ -16,6 +16,8 @@ export interface RecoverableDocMeta {
   readonly fileName: string;
   readonly fileSizeBytes: number;
   readonly savedAt: number;
+  /** Missing for a PDF. */
+  readonly mimeType?: string;
 }
 
 function isValidMeta(raw: unknown): raw is RecoverableDocMeta {
@@ -50,6 +52,7 @@ export function loadRecoverableSession(): readonly RecoverableDocMeta[] {
         fileName: item.fileName,
         fileSizeBytes: item.fileSizeBytes,
         savedAt: item.savedAt,
+        ...(typeof item.mimeType === 'string' && /^image\/(?:jpeg|png|webp)$/.test(item.mimeType) ? { mimeType: item.mimeType } : {}),
       }));
   } catch {
     return [];
@@ -89,6 +92,7 @@ export async function persistSessionBackup(
           fileName: entry.fileName,
           fileSizeBytes: entry.blob.size,
           savedAt: Date.now(),
+          ...(entry.blob.type.startsWith('image/') ? { mimeType: entry.blob.type } : {}),
         });
       }
     } catch {
@@ -112,21 +116,55 @@ export function clearRecoverableSessionMeta(): void {
   }
 }
 
-export async function restoreFilesFromSession(
-  metas: readonly RecoverableDocMeta[],
-): Promise<readonly File[]> {
-  const files: File[] = [];
+export interface RestoredFile { readonly id: DocumentId; readonly file: File }
+
+/** Reads the kept files. They are deleted only afterwards, once they are open again (forgetRestoredFiles). */
+export async function restoreFilesFromSession(metas: readonly RecoverableDocMeta[]): Promise<readonly RestoredFile[]> {
+  const files: RestoredFile[] = [];
   for (const meta of metas) {
     try {
       const buffer = await documentStore.readAsArrayBuffer(meta.id, 'backup');
-      files.push(new File([buffer], meta.fileName, { type: 'application/pdf' }));
-      await documentStore.remove(meta.id);
+      files.push({ id: meta.id, file: new File([buffer], meta.fileName, { type: meta.mimeType ?? 'application/pdf' }) });
     } catch {
       // Skip missing OPFS entry
     }
   }
-  clearRecoverableSessionMeta();
   return files;
+}
+
+export async function forgetRestoredFiles(metas: readonly RecoverableDocMeta[]): Promise<void> {
+  for (const meta of metas) {
+    removeRecoverableDocMeta(meta.id);
+    await documentStore.remove(meta.id).catch(() => { /* gone already */ });
+  }
+}
+
+const LAYOUT_KEY = 'pdfstation.recovery.layout.v1';
+
+/** What was done with the files: the tool, and the pages in their order with their turns. Kept as long as the files. */
+export interface SessionLayout {
+  readonly tool: string;
+  readonly pages: readonly { readonly file: string; readonly page: number; readonly turn: number }[];
+}
+
+export function saveSessionLayout(layout: SessionLayout | null): void {
+  try {
+    if (layout === null || isUniversityLabModeActive()) window.localStorage.removeItem(LAYOUT_KEY);
+    else window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+  } catch {
+    // Without room for it, the files still come back in their own order.
+  }
+}
+
+export function loadSessionLayout(): SessionLayout | null {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? 'null') as { readonly tool?: unknown; readonly pages?: unknown } | null;
+    if (raw === null || typeof raw.tool !== 'string' || !Array.isArray(raw.pages)) return null;
+    const pages = (raw.pages as readonly Record<string, unknown>[]).flatMap((p) => (typeof p['file'] === 'string' && Number.isInteger(p['page']) && Number.isInteger(p['turn']) ? [{ file: p['file'], page: p['page'] as number, turn: p['turn'] as number }] : []));
+    return { tool: raw.tool, pages };
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteRecoverableSessionFiles(

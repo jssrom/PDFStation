@@ -12,6 +12,7 @@
   - **Personal Profile (optional, off by default):** Name, ID number, university, department, and instructor used to prefill cover sheets. Supports configurable auto-expiry (**session-only**, **7 days**, or **30 days**).
   - **Reading Positions:** Keyed by a short **content hash** (first 4 KB + file size) rather than your file name, keeping only the 40 most recent entries.
   - **Custom Arabic Font & Preferences:** Optional uploaded `.ttf`/`.otf` font and UI preferences (theme, language, pinned tools).
+  - Files kept for 24 hours, only if you turn on "Keep my files on this device temporarily": the files, the order and turns of their pages, and the tool you used. While it is off, only the fact that files were open is noted (no names), so that you can be asked once whether you want this.
 - **University Lab Mode** disables persistent storage writes completely on shared lab computers.
 - **Panic Clear** wipes all PDF Station local preferences, profile fields, reading hashes, cached fonts, and session caches in one click.
 
