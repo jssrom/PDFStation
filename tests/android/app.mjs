@@ -38,11 +38,15 @@ async function until(what, look, seconds = 45) {
 }
 
 /** Taps something that Android itself shows, such as an app in the share menu. */
+async function onScreen() {
+  await device.shell('rm -f /data/local/tmp/screen.xml');
+  const note = await shell('uiautomator dump /data/local/tmp/screen.xml 2>&1');
+  const xml = await shell('cat /data/local/tmp/screen.xml');
+  return [...xml.matchAll(/<node [^>]*>/g)].map((m) => m[0]).concat(xml.includes('<node') ? [] : [note]);
+}
 async function tap(text) {
   const spot = await until(`"${text}" on the screen`, async () => {
-    await device.shell('uiautomator dump /data/local/tmp/screen.xml');
-    const xml = await shell('cat /data/local/tmp/screen.xml');
-    const node = [...xml.matchAll(/<node [^>]*>/g)].map((m) => m[0]).find((n) => n.includes(`text="${text}`) || n.includes(`content-desc="${text}`));
+    const node = (await onScreen()).find((n) => n.includes(`text="${text}`) || n.includes(`content-desc="${text}`));
     return /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node ?? '');
   });
   const [x1, y1, x2, y2] = spot.slice(1).map(Number);
@@ -69,6 +73,10 @@ async function check(name, test) {
     failed += 1;
     console.log(`FAIL  ${name}\n${error.stack}`);
     await picture(`failed-${String(failed)}`);
+    const texts = (await onScreen()).map((n) => /package="([^"]*)"/.exec(n)?.[1] + ': ' + (/ text="([^"]+)"/.exec(n)?.[1] ?? /content-desc="([^"]+)"/.exec(n)?.[1] ?? '')).filter((t) => !t.endsWith(': '));
+    console.log(`      on the screen: ${[...new Set(texts)].slice(0, 60).join(' | ')}`);
+    console.log(await shell('dumpsys activity activities | grep -m3 -i resumed'));
+    if ((await shell('dumpsys window | grep mCurrentFocus')).includes(APP) === false) await device.shell('input keyevent BACK'); // so that the next check starts clean
   }
 }
 
@@ -85,7 +93,7 @@ await check('a file shared from another app opens in PDF Station', async () => {
 });
 
 await check('several files shared while the app is open are added', async () => {
-  await shareFrom('SEND_MULTIPLE', 'leak-black-box.pdf,leak-black-box.pdf');
+  await shareFrom('SEND_MULTIPLE', 'clean-highlighter.pdf,leak-arabic-boxes.pdf');
   await until('three files', async () => await page.locator('.file-start__file').count() === 3);
 });
 
@@ -136,7 +144,7 @@ await check('a result goes to another app through the share menu', async () => {
 await check('Arabic text in a scan is read without any download', async () => {
   await page.goto('https://localhost/?tool=offline-ocr');
   await shareFrom('SEND', 'scanned-report-page-1.pdf');
-  await page.getByText('scanned-report-page-1.pdf').first().waitFor();
+  await page.getByLabel(/^Yes, I checked page 1/).check();
   await page.locator('.sticky-action-bar .btn--primary').click();
   await page.getByTestId('result-card').waitFor({ timeout: 240_000 });
   await picture('scan');
@@ -146,7 +154,7 @@ await check('Arabic text in a scan is read without any download', async () => {
 await check('the camera scanner shows the camera', async () => {
   await device.shell(`pm grant ${APP} android.permission.CAMERA`);
   await page.goto('https://localhost/?tool=camera-scanner');
-  await page.getByRole('button', { name: /camera/i }).first().click();
+  await page.getByRole('button', { name: /open camera/i }).click();
   await until('a moving picture', () => page.evaluate(() => (document.querySelector('video')?.videoWidth ?? 0) > 0));
   await picture('camera');
 });
@@ -175,12 +183,13 @@ await check('the app starts the page again when Android ends its process', async
   const session = await page.context().newCDPSession(page);
   await session.send('Page.crash').catch(() => null);
   await sleep(3000);
-  page = await openPage();
-  await page.locator('.app-shell').waitFor();
+  const [again] = await android.devices(); // a new page process needs a new connection
+  page = await (await again.webView({ pkg: APP })).page();
+  await page.locator('.app-shell').waitFor({ timeout: 60_000 });
   assert.ok((await shell(`pidof ${APP}`)).trim() !== '');
 });
 
-console.log(await shell(`logcat -d | grep -E "AndroidRuntime|${APP}" | tail -40`));
+console.log(await shell(`logcat -d | grep -E "AndroidRuntime|chromium|PdfStation" | tail -30`));
 await device.close();
 console.log(failed === 0 ? 'All checks passed.' : `${String(failed)} checks failed.`);
 process.exit(failed === 0 ? 0 : 1);

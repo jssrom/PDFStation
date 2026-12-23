@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { inAndroidApp } from '@pwa/androidApp';
 import { getPrimaryToolFor, getToolEntry } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { HONEST_TOOL_LIMITS } from '@core/utils/toolLimitsAndRecovery';
@@ -31,7 +32,7 @@ export function UnifiedToolFrame({
   const primaryEntry = getPrimaryToolFor(activeTool);
   const honestLimit = HONEST_TOOL_LIMITS[activeTool];
   // Only warnings need a line here (e.g. the one-time OCR download); "works offline" is the default.
-  const warnFacts = getToolCapabilityFacts(activeTool).filter((fact) => fact.tone === 'warn');
+  const warnFacts = getToolCapabilityFacts(activeTool, inAndroidApp()).filter((fact) => fact.tone === 'warn');
 
   const modeTabs = (primaryEntry.modeTabs ?? []).filter(
     (tab) => tab.toolId !== 'desktop-batch' || isDesktopRuntime,

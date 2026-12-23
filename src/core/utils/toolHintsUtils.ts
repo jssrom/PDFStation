@@ -45,9 +45,9 @@ const ARABIC_TEXT_DRAW_TOOLS = new Set<ActiveWorkspaceTool>([
 /**
  * UI #3: Capability facts shown next to the tool name before the user adds a file.
  */
-export function getToolCapabilityFacts(toolId: ActiveWorkspaceTool): readonly ToolCapabilityChip[] {
+export function getToolCapabilityFacts(toolId: ActiveWorkspaceTool, languagesIncluded = false): readonly ToolCapabilityChip[] {
   const chips: ToolCapabilityChip[] = [];
-  if (OCR_TOOLS.has(toolId)) {
+  if (OCR_TOOLS.has(toolId) && !languagesIncluded) {
     chips.push({
       id: 'ocr-download',
       tone: 'warn',
