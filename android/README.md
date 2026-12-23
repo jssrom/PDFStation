@@ -33,7 +33,20 @@ node tests/android/app.mjs                     # on an emulator or a connected p
 
 The test version is a separate app (`….pdfstation.test`), so it can stay next to a released one.
 
-A release needs a signing key: set `ANDROID_KEYSTORE_FILE` and `ANDROID_KEYSTORE_PASSWORD` (key name `pdfstation`) and run `assembleRelease`. Keep that key safe. Android only accepts updates signed with the same one.
+## Releases
+
+`release.yml` builds the app, signs it and adds `PDF-Station-Android.apk` to the GitHub release. The key is not in this repository. It is in two repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Contents |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | The key file as text (`base64 -w0 key.p12`), key name `pdfstation` |
+| `ANDROID_KEYSTORE_PASSWORD` | Its password |
+
+Without them a release is published as before, only without the app. Signing runs on a machine of its own, where nothing from npm or Gradle runs.
+
+Keep a copy of the key somewhere safe. Android accepts an update only when it is signed with the same key, so a lost key means that people have to remove the app and install it again. For the same reason the release stops when the key is not the one named in `signing-certificate.sha256`.
+
+To check a downloaded app: `apksigner verify --print-certs PDF-Station-Android.apk` shows that fingerprint, and `gh attestation verify PDF-Station-Android.apk --repo jssrom/PDFStation` shows that GitHub built it from this repository.
 
 ## Differences from the website
 
