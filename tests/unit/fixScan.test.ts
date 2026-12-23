@@ -51,7 +51,7 @@ describe('the picture of a scan', () => {
   it('knows a page that lies on its side', () => {
     for (const quarters of [1, 3]) expect(tiltOf(inShadow(turnQuarters(arabic, quarters)))).toMatchObject({ sideways: true });
     // Compared as a whole: millions of single numbers take a test runner a long time.
-    expect(Buffer.compare(turnQuarters(turnQuarters(arabic, 1), 3).rgb, arabic.rgb)).toBe(0);
+    expect(Buffer.from(turnQuarters(turnQuarters(arabic, 1), 3).rgb).equals(Buffer.from(arabic.rgb))).toBe(true);
   });
 
   it('makes the paper white and keeps the letters dark', () => {
