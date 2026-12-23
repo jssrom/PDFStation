@@ -45,9 +45,13 @@ async function onScreen() {
   return [...xml.matchAll(/<node [^>]*>/g)].map((m) => m[0]).concat(xml.includes('<node') ? [] : [note]);
 }
 async function tap(text) {
+  let before = '';
   const spot = await until(`"${text}" on the screen`, async () => {
     const node = (await onScreen()).find((n) => n.includes(`text="${text}`) || n.includes(`content-desc="${text}`));
-    return /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node ?? '');
+    const found = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node ?? '');
+    const still = found !== null && found[0] === before; // not while the list is still moving
+    before = found?.[0] ?? '';
+    return still ? found : null;
   });
   const [x1, y1, x2, y2] = spot.slice(1).map(Number);
   await device.shell(`input tap ${String(Math.round((x1 + x2) / 2))} ${String(Math.round((y1 + y2) / 2))}`);
@@ -154,7 +158,7 @@ await check('Arabic text in a scan is read without any download', async () => {
   await page.getByTestId('result-card').waitFor({ timeout: 240_000 });
   await picture('scan');
   await page.getByTestId('result-card').getByRole('button', { name: /^Download/ }).first().click();
-  const name = await until('the scan in Downloads', async () => (await shell('ls /sdcard/Download')).split('\n').find((n) => n.startsWith('scanned') && n.endsWith('.pdf')));
+  const name = await until('the scan in Downloads', async () => (await shell('ls /sdcard/Download')).split('\n').find((n) => n.startsWith('searchable-scanned') && n.endsWith('.pdf')));
   await sleep(1500);
   const doc = mupdf.Document.openDocument(await device.shell(`cat "/sdcard/Download/${name}"`), 'application/pdf');
   const words = doc.loadPage(0).toStructuredText('').asText().match(/[\u0621-\u064A]{3,}/g) ?? [];
@@ -185,7 +189,7 @@ await check('a file is chosen with the file window of Android', async () => {
   await device.shell(`input tap ${String(Math.round(box.x))} ${String(Math.round(box.y + bars / 2))}`);
   await sleep(3000);
   await picture('choosing');
-  const name = (await shell('ls /sdcard/Download')).trim().split('\n').find((n) => n.endsWith('.pdf'));
+  const name = 'leak-black-box-compressed.pdf'; // saved by an earlier check
   await tap(name.slice(0, 12));
   await until('the chosen file', async () => (await page.locator('body').innerText()).includes(name));
 });
