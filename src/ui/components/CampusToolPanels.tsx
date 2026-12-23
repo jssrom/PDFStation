@@ -1,4 +1,5 @@
 import { KeepTextSetting } from './KeepTextSetting';
+import { inAndroidApp } from '@pwa/androidApp';
 import { useEffect, useState, type ChangeEvent } from 'react';
 import type { PaperSize } from '@core/types';
 import type {
@@ -557,22 +558,26 @@ export function CampusToolPanels({
             </span>
           </div>
         )}
-        <label className="checkbox-label">
-          <input type="checkbox" checked={campus.ocrHighAccuracy} onChange={(e) => { onChange('ocrHighAccuracy', e.target.checked); }} />
-          <span>
-            {isAr
-              ? `دقة أعلى للمسح الضعيف أو القديم (تنزيل لمرة واحدة ≈ ${String(Math.round(bestModelDownloadMb(campus.ocrLanguage)))} ميجابايت، أبطأ قليلاً)`
-              : `Higher accuracy for poor or old scans (one-time download ≈ ${String(Math.round(bestModelDownloadMb(campus.ocrLanguage)))} MB, a little slower)`}
-          </span>
-        </label>
-        <label className="checkbox-label">
-          <input type="checkbox" checked={campus.ocrAllowDownload} onChange={(e) => { onChange('ocrAllowDownload', e.target.checked); }} />
-          <span>
-            {isAr
-              ? 'تنزيل وحفظ حزمة اللغة لـ OCR لمرة واحدة (حتى 20.9 MB من jsDelivr — يُنصح بـ Wi-Fi) للعمل لاحقاً دون إنترنت'
-              : 'Allow one-time download & local cache of OCR language pack (up to 20.9 MB from jsDelivr — Wi-Fi recommended) for offline use'}
-          </span>
-        </label>
+        {!inAndroidApp() && (
+          <>
+            <label className="checkbox-label">
+              <input type="checkbox" checked={campus.ocrHighAccuracy} onChange={(e) => { onChange('ocrHighAccuracy', e.target.checked); }} />
+              <span>
+                {isAr
+                  ? `دقة أعلى للمسح الضعيف أو القديم (تنزيل لمرة واحدة ≈ ${String(Math.round(bestModelDownloadMb(campus.ocrLanguage)))} ميجابايت، أبطأ قليلاً)`
+                  : `Higher accuracy for poor or old scans (one-time download ≈ ${String(Math.round(bestModelDownloadMb(campus.ocrLanguage)))} MB, a little slower)`}
+              </span>
+            </label>
+            <label className="checkbox-label">
+              <input type="checkbox" checked={campus.ocrAllowDownload} onChange={(e) => { onChange('ocrAllowDownload', e.target.checked); }} />
+              <span>
+                {isAr
+                  ? 'تنزيل وحفظ حزمة اللغة لـ OCR لمرة واحدة (حتى 20.9 MB من jsDelivr — يُنصح بـ Wi-Fi) للعمل لاحقاً دون إنترنت'
+                  : 'Allow one-time download & local cache of OCR language pack (up to 20.9 MB from jsDelivr — Wi-Fi recommended) for offline use'}
+              </span>
+            </label>
+          </>
+        )}
         <MoreSettings>
           <SegmentedControl
             label="DPI"

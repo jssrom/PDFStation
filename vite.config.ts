@@ -13,6 +13,9 @@ const OCR_CDN_PATHS = [
   'https://cdn.jsdelivr.net/gh/naptha/tessdata@f3b43dc/4.0.0-best/',
 ].join(' ');
 
+/** Set by `npm run build:android`: the site inside the Android app needs no service worker and no pages for search engines. */
+const FOR_ANDROID = process.env.PDFSTATION_TARGET === 'android';
+
 const PROD_CSP = [
   "default-src 'self'",
   `script-src 'self' 'wasm-unsafe-eval' ${OCR_CDN_PATHS}`,
@@ -121,6 +124,7 @@ function sitePagesPlugin(): Plugin {
     // The addresses in index.html follow the place the app is built for.
     transformIndexHtml: (html) => html.replaceAll('https://jssrom.github.io/PDFStation/', `${origin}${base}`),
     generateBundle(): void {
+      if (FOR_ANDROID) return;
       const lastModified = new Date().toISOString().slice(0, 10);
       for (const file of buildSiteFiles({ origin, base }, lastModified)) {
         this.emitFile({ type: 'asset', fileName: file.fileName, source: file.source });
@@ -163,6 +167,7 @@ export default defineConfig({
     sitePagesPlugin(),
     selfHostOcrRuntimePlugin(),
     VitePWA({
+      disable: FOR_ANDROID,
       registerType: 'autoUpdate',
       injectRegister: 'auto',
       workbox: {

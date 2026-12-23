@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { openPrintPage } from '@ui/utils/printWindow';
 import { openLocalPdfJsDocument, type PdfJsDocument } from '@core/rendering/pdfjsLoader';
 import { computeDocumentPositionHash, loadSavedReadingPage, saveReadingPage } from '@core/utils/readingPositionStore';
 import {
@@ -252,19 +253,15 @@ export function QuickViewerModal({ fileName, buffer, initialPage, onClose }: Qui
           <button type="button" className="btn btn--sm" onClick={() => {
             const canvas = canvasRef.current;
             if (canvas === null || canvas.width === 0) return;
-            const imgDataUrl = canvas.toDataURL('image/png');
-            const win = window.open('', '_blank', 'width=850,height=1000');
-            if (win !== null) {
-              win.opener = null;
-              win.document.title = `${fileName} — Page ${String(pageNum)}`;
-              const img = win.document.createElement('img');
-              img.src = imgDataUrl;
-              img.style.width = '100%';
-              img.style.height = 'auto';
-              img.onload = () => { win.focus(); win.print(); };
-              win.document.body.style.margin = '0';
-              win.document.body.appendChild(img);
-            }
+            const page = openPrintPage(`${fileName} — Page ${String(pageNum)}`);
+            if (page === null) return;
+            const img = page.doc.createElement('img');
+            img.src = canvas.toDataURL('image/png');
+            img.style.width = '100%';
+            img.style.height = 'auto';
+            page.doc.body.style.margin = '0';
+            page.doc.body.appendChild(img);
+            page.print();
           }}>🖨 {isAr ? 'طباعة الصفحة' : 'Print Page'}</button>
           <button
             type="button"

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
+import { inAndroidApp } from '@pwa/androidApp';
 import type {
   CornerPlacement,
   FillItemKind,
@@ -1236,14 +1237,16 @@ export function EverydayToolPanels({
             { value: 'eng' as const, label: 'English' },
           ]}
         />
-        <label className="checkbox-label">
-          <input type="checkbox" checked={everyday.photoOcrAllowDownload} onChange={(e) => { onChange('photoOcrAllowDownload', e.target.checked); }} />
-          <span>
-            {isAr
-              ? 'السماح بتحميل حزمة اللغة محلياً لمرة واحدة لقراءة الصورة (تُحفظ للعمل دون اتصال بعدها)'
-              : 'Allow one-time language pack download for local photo OCR (cached offline afterward)'}
-          </span>
-        </label>
+        {!inAndroidApp() && (
+          <label className="checkbox-label">
+            <input type="checkbox" checked={everyday.photoOcrAllowDownload} onChange={(e) => { onChange('photoOcrAllowDownload', e.target.checked); }} />
+            <span>
+              {isAr
+                ? 'السماح بتحميل حزمة اللغة محلياً لمرة واحدة لقراءة الصورة (تُحفظ للعمل دون اتصال بعدها)'
+                : 'Allow one-time language pack download for local photo OCR (cached offline afterward)'}
+            </span>
+          </label>
+        )}
       </div>
     );
   }

@@ -1,0 +1,103 @@
+name: Android — the App That Cannot Reach the Internet
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'android/**'
+      - 'src/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'tests/android/**'
+      - 'package*.json'
+      - 'vite.config.ts'
+      - '.github/workflows/android.yml'
+  pull_request:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android App (built and tested on an emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Build the site that goes inside
+        run: npm run build:android
+      # Asks the servers for the build tools only when their versions change; they turn away too many questions.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Build the app
+        env:
+          # A key for this run only, to see that signing works. The project's own key is not here.
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/throwaway.jks
+          ANDROID_KEYSTORE_PASSWORD: throwaway
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$ANDROID_KEYSTORE_FILE" -storepass throwaway -alias pdfstation -keyalg RSA -keysize 4096 -validity 2 -dname CN=test
+          for wait in 60 120 0; do
+            android/gradlew -p android --no-daemon --console=plain lintDebug assembleDebug :app:assembleRelease && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
+      - name: The app asks for the camera and for nothing else
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in $(find android/app/build/outputs/apk -name '*.apk'); do
+            echo "$apk ($(du -h "$apk" | cut -f1))"
+            "$tools/aapt2" dump permissions "$apk" | tee permissions.txt
+            test "$(grep '^uses-permission' permissions.txt)" = "uses-permission: name='android.permission.CAMERA'"
+          done
+          "$tools/apksigner" verify android/app/build/outputs/apk/release/app-release.apk
+      - name: Start an Android phone
+        timeout-minutes: 10
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd" && mkdir -p "$ANDROID_AVD_HOME"
+          image="system-images;android-36;google_apis;x86_64"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -camera-back virtualscene > emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for i in $(seq 1 100); do
+            [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && exit 0
+            sleep 4
+          done
+          tail -60 emulator.log
+          exit 1
+      - name: Test the app on it
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" install -r android/app/build/outputs/apk/debug/app-debug.apk
+          "$adb" install -r android/neighbour/build/outputs/apk/debug/neighbour-debug.apk
+          "$adb" shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+          node tests/android/app.mjs
+      - name: Keep the pictures and the app for testing
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-app
+          path: |
+            test-results/android
+            android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14

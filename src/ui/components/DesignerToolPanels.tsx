@@ -69,6 +69,7 @@ import { SecondaryToolsGroup } from './SecondaryToolsGroup';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
 import { DesignerCheckDrawers } from './DesignerCheckDrawers';
+import { downloadBlob } from '@ui/utils/safeDownload';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface DesignerOptionsState {
@@ -1593,12 +1594,7 @@ export function DesignerToolPanels({
                   onClick={() => {
                     const csv = `\uFEFF${exportClientReviewLogCsv(revLog)}`;
                     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'client-review-log.csv';
-                    a.click();
-                    window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                    downloadBlob(blob, 'client-review-log.csv');
                   }}
                 >
                   ⬇ CSV

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { inAndroidApp } from '@pwa/androidApp';
 import { classifyResourceLogEntries } from '@core/utils/uxPolishBatch3Utils';
 import type { DeviceCapabilities } from '@core/types';
 import { useI18n } from '@i18n/I18nProvider';
@@ -82,7 +83,7 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
             <div className="privacy-dl-row">
               <dt>{isAr ? 'سياسة CSP للعمال (SW)' : 'Worker Script CSP (SW)'}</dt>
               <dd className={guardState.isServiceWorkerReady ? 'text-safe' : 'text-warn'}>
-                {guardState.isServiceWorkerReady ? 'Active via SW ✓' : 'Standby'}
+                {guardState.isServiceWorkerReady ? 'Active ✓' : 'Standby'}
               </dd>
             </div>
             <div className="privacy-dl-row">
@@ -104,7 +105,9 @@ export function PrivacyBadge({ guardState, capabilities }: PrivacyBadgeProps) {
             <div className="privacy-dl-row">
               <dt>{isAr ? 'جاهزية العمل دون إنترنت' : 'Offline Readiness'}</dt>
               <dd className={guardState.isServiceWorkerReady ? 'text-safe' : ''}>
-                {guardState.isServiceWorkerReady
+                {inAndroidApp()
+                  ? (isAr ? 'كل شيء داخل التطبيق، ولا يستطيع التطبيق الوصول إلى الإنترنت ✓' : 'Everything is inside the app, and the app cannot reach the internet ✓')
+                  : guardState.isServiceWorkerReady
                   ? (isAr ? 'جاهز للعمل بدون إنترنت ✓ (ما عدا حزمة لغة OCR عند أول استخدام)' : 'Ready to work offline ✓ (only OCR language pack downloads once)')
                   : (isAr ? 'جارٍ التجهيز...' : 'Caching...')}
               </dd>

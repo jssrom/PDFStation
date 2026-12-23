@@ -12,6 +12,7 @@ import type { PageTextVerdict } from '@core/engines/arabic/pageTextVerdict';
 import { extractArabicTextFromPdfBuffer } from '@core/engines/campus/arabicTextFixer';
 import { useI18n } from '@i18n/I18nProvider';
 import { triggerArtifactDownload } from '@ui/utils/safeDownload';
+import { openPrintPage } from '@ui/utils/printWindow';
 
 export interface BayanArabicStudioProps {
   readonly hasActivePdf: boolean;
@@ -215,14 +216,11 @@ function formatMathUnicode(expr: string): string {
 }
 
 function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: string): boolean {
-  const win = window.open('', '_blank', 'width=960,height=1100');
-  if (win === null) return false;
-  win.opener = null;
-
-  const doc = win.document;
+  const page = openPrintPage(docTitle, 'width=960,height=1100');
+  if (page === null) return false;
+  const { doc } = page;
   doc.documentElement.lang = 'ar';
   doc.documentElement.dir = 'rtl';
-  doc.title = docTitle;
 
   const style = doc.createElement('style');
   style.textContent = `
@@ -357,8 +355,7 @@ function openVectorRtlPrintWindow(blocks: readonly StudioBlock[], docTitle: stri
     }
   }
 
-  const triggerPrint = (): void => { win.focus(); win.print(); };
-  void doc.fonts.ready.then(() => { win.setTimeout(triggerPrint, 80); });
+  page.print();
   return true;
 }
 

@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
-  { ignores: ['dist', 'scripts', 'src-tauri', 'playwright-report', 'test-results', 'coverage', 'eslint.config.js'] },
+  { ignores: ['dist', 'dist-android', 'scripts', 'tests/android', 'src-tauri', 'playwright-report', 'test-results', 'coverage', 'eslint.config.js'] },
   js.configs.recommended,
   ...tseslint.configs.strictTypeChecked,
   {

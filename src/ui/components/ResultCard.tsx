@@ -28,7 +28,8 @@ import { ReadabilityLoupeModal } from './ReadabilityLoupeModal';
 import { ResultThumbnail } from './ResultThumbnail';
 import { getPostSaveLocationHint } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
-import { canChoosePlace, saveArtifactAs, triggerArtifactDownload } from '@ui/utils/safeDownload';
+import { inAndroidApp, shareInAndroid } from '@pwa/androidApp';
+import { canChoosePlace, downloadBlob, saveArtifactAs, triggerArtifactDownload } from '@ui/utils/safeDownload';
 import { ShareAppButton } from './ShareAppButton';
 import { SizeLimitBar } from './SizeLimitBar';
 
@@ -68,6 +69,7 @@ function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
 }
 
 function probeNativeFileShare(mimeType: OutputArtifact['mimeType']): boolean {
+  if (inAndroidApp()) return true;
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') return false;
   try {
     const probe = new File([new Uint8Array([0])], `probe${extensionForMime(mimeType)}`, { type: mimeType });
@@ -139,6 +141,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
     try {
       const safeName = sanitizeFileName(renamed, extensionForMime(artifact.mimeType));
       const file = new File([artifact.buffer], safeName, { type: artifact.mimeType });
+      if (inAndroidApp()) { await shareInAndroid(file, safeName); return; }
       await navigator.share({ files: [file], title: safeName });
     } catch {
       // User dismissed share sheet
@@ -199,12 +202,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                 privateFileNames: result.artifacts.map((a) => a.fileName),
               });
               const blob = new Blob([`\uFEFF${receiptMd}`], { type: 'text/markdown;charset=utf-8' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `task-receipt-${result.tool}.md`;
-              a.click();
-              window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+              downloadBlob(blob, `task-receipt-${result.tool}.md`);
             }}
           >
             🧾 {isAr ? 'تنزيل إيصال المهمة للطباعة' : 'Download a printable receipt'}
@@ -762,7 +760,9 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem', flexDirection: 'column', alignItems: 'stretch' }} role="status">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
             <span>
-              ✓ {isAr
+              ✓ {inAndroidApp()
+                ? (isAr ? `يُحفظ «${downloadedItem.fileName}» في مجلد التنزيلات على هاتفك.` : `“${downloadedItem.fileName}” goes to the Downloads folder on your phone.`)
+                : isAr
                 ? `طُلب تنزيل "${downloadedItem.fileName}" من المتصفح. إذا ألغيت الحفظ أو لم تجده، تبقى النتيجة جاهزة أعلاه.`
                 : `Download requested for "${downloadedItem.fileName}". If you cancelled saving, your output remains ready above.`}
             </span>
@@ -780,9 +780,11 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             const expectedArt = result.artifacts[downloadedItem.index];
             return (
               <div style={{ marginBlockStart: '0.35rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                <small className="field-hint" style={{ margin: 0 }}>
-                  📁 {isAr ? locHint.hintAr : locHint.hintEn} — {isAr ? 'ملاحظة: إغلاق هذه الصفحة سيحذف النسخة المؤقتة من الذاكرة.' : 'Note: closing this tab discards the in-memory copy until saved.'}
-                </small>
+                {!inAndroidApp() && (
+                  <small className="field-hint" style={{ margin: 0 }}>
+                    📁 {isAr ? locHint.hintAr : locHint.hintEn} — {isAr ? 'ملاحظة: إغلاق هذه الصفحة سيحذف النسخة المؤقتة من الذاكرة.' : 'Note: closing this tab discards the in-memory copy until saved.'}
+                  </small>
+                )}
                 {expectedArt !== undefined && expectedArt.mimeType === 'application/pdf' && (
                   <div className="actions-row" style={{ marginBlockStart: 0 }}>
                     <label className="btn btn--sm">

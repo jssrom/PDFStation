@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { inAndroidApp } from '@pwa/androidApp';
 
 /**
  * Suggestion #37: Extracted clipboard paste hook so `App.tsx` stays lean.
@@ -27,7 +28,7 @@ export function useClipboardIngest(onPasteFiles: (files: readonly File[]) => voi
   }, [onPasteFiles]);
 }
 
-export const canPasteFiles = (): boolean => typeof navigator !== 'undefined' && typeof (navigator.clipboard as Clipboard | undefined)?.read === 'function';
+export const canPasteFiles = (): boolean => !inAndroidApp() && typeof navigator !== 'undefined' && typeof (navigator.clipboard as Clipboard | undefined)?.read === 'function';
 
 /** Pictures (and PDFs, where the browser allows it) that were copied. The browser may ask the person first. */
 export async function readClipboardFiles(): Promise<readonly File[]> {

@@ -21,6 +21,7 @@ import { FilePick } from './FilePick';
 import { MoreSettings } from './MoreSettings';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
+import { downloadBlob } from '@ui/utils/safeDownload';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage5OptionsState {
@@ -780,12 +781,7 @@ export function StudentToolPanels({
   if (activeTool === 'thesis-format-check') {
     const exportRulesJson = (): void => {
       const blob = new Blob([JSON.stringify(stage5.formatRules, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'university-format-rules.json';
-      a.click();
-      window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+      downloadBlob(blob, 'university-format-rules.json');
     };
     const importRulesJson = (e: ChangeEvent<HTMLInputElement>): void => {
       const f = e.target.files?.[0];
@@ -1281,12 +1277,7 @@ export function StudentToolPanels({
       mainDigitStyle: stage5.thesisMainDigits,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'thesis-template.json';
-    a.click();
-    window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+    downloadBlob(blob, 'thesis-template.json');
   };
 
   const importThesisTemplateJson = (e: ChangeEvent<HTMLInputElement>): void => {
