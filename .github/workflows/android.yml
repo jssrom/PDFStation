@@ -75,6 +75,21 @@ jobs:
           "$adb" install -r android/neighbour/build/outputs/apk/debug/neighbour-debug.apk
           "$adb" shell dumpsys package com.google.android.webview | grep -m1 versionName || true
           node tests/android/app.mjs
+      - name: LOOK
+        if: always()
+        run: |
+          python3 -m pip install -q --break-system-packages pillow || pip3 install -q pillow
+          python3 - <<'PY'
+          import base64, glob, io
+          from PIL import Image
+          for f in ['shared','saved','share-menu','scan','camera','started-again']:
+              try: im = Image.open(f'test-results/android/{f}.png').convert('RGB')
+              except Exception as e: print(f, e); continue
+              im.thumbnail((420, 900)); b = io.BytesIO(); im.save(b, 'JPEG', quality=55)
+              t = base64.b64encode(b.getvalue()).decode()
+              print('PIC', f)
+              for i in range(0, len(t), 4000): print('B64', t[i:i+4000])
+          PY
       - name: Keep the pictures and the app for testing
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -59,6 +59,10 @@ const openPage = async () => {
   const view = await device.webView({ pkg: APP });
   const page = await view.page();
   page.setDefaultTimeout(60_000);
+  // The app asks before it leaves a page with open files. The tests leave on purpose.
+  const leave = () => { window.addEventListener('beforeunload', (event) => { event.stopImmediatePropagation(); }, true); };
+  await page.addInitScript(leave);
+  await page.evaluate(leave);
   return page;
 };
 const pagesOf = (bytes) => mupdf.Document.openDocument(bytes, 'application/pdf').countPages();
@@ -131,8 +135,9 @@ await check('a result is saved into Downloads', async () => {
 
 await check('a result goes to another app through the share menu', async () => {
   await page.getByTestId('result-card').getByRole('button', { name: /share/i }).first().click();
-  await sleep(2500);
+  await until('the share menu', async () => (await onScreen()).some((n) => n.includes('text="Sharing 1 file"')));
   await picture('share-menu');
+  await device.shell('input swipe 540 1900 540 500 300'); // the test app is at the end of the list
   await tap('Neighbour');
   const received = await until('the file in the other app', async () => {
     const bytes = await device.shell(`run-as ${NEIGHBOUR} cat files/received.pdf`);
@@ -180,16 +185,20 @@ await check('a file is chosen with the file window of Android', async () => {
 });
 
 await check('the app starts the page again when Android ends its process', async () => {
+  const pageProcess = async () => (await shell('ps -A -o PID,NAME')).split('\n').find((line) => line.includes('sandboxed_process'))?.trim();
+  const before = await pageProcess();
+  assert.ok(before, 'no page process found');
+  await device.shell('input keyevent HOME');
   const session = await page.context().newCDPSession(page);
-  await session.send('Page.crash').catch(() => null);
-  await sleep(3000);
-  const [again] = await android.devices(); // a new page process needs a new connection
-  page = await (await again.webView({ pkg: APP })).page();
-  await page.locator('.app-shell').waitFor({ timeout: 60_000 });
-  assert.ok((await shell(`pidof ${APP}`)).trim() !== '');
+  void session.send('Page.crash').catch(() => null);
+  await until('the end of the old process', async () => await pageProcess() !== before);
+  await device.shell(`am start -n ${APP}/io.github.jssrom.pdfstation.MainActivity`);
+  await until('the page', async () => (await onScreen()).some((n) => n.includes(`package="${APP}"`) && n.includes('text="Search')));
+  assert.notEqual(await pageProcess(), before);
+  await picture('started-again');
 });
 
-console.log(await shell(`logcat -d | grep -E "AndroidRuntime|chromium|PdfStation" | tail -30`));
+console.log(await shell(`logcat -d | grep -E "AndroidRuntime|INFO:CONSOLE" | tail -30`));
 await device.close();
 console.log(failed === 0 ? 'All checks passed.' : `${String(failed)} checks failed.`);
 process.exit(failed === 0 ? 0 : 1);
