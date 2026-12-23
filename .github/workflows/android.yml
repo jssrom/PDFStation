@@ -38,6 +38,13 @@ jobs:
       - run: npm ci
       - name: Build the site that goes inside
         run: npm run build:android
+      # Asks the servers for the build tools only when their versions change; they turn away too many questions.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Build the app
         env:
           # A key for this run only, to see that signing works. The project's own key is not here.
@@ -46,7 +53,11 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$ANDROID_KEYSTORE_FILE" -storepass throwaway -alias pdfstation -keyalg RSA -keysize 4096 -validity 2 -dname CN=test
-          android/gradlew -p android --no-daemon --console=plain lintDebug assembleDebug :app:assembleRelease
+          for wait in 60 120 0; do
+            android/gradlew -p android --no-daemon --console=plain lintDebug assembleDebug :app:assembleRelease && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
       - name: The app asks for the camera and for nothing else
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
