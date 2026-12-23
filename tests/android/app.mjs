@@ -21,7 +21,9 @@ mkdirSync(OUT, { recursive: true });
 const [device] = await android.devices();
 assert.ok(device, 'no emulator or phone found');
 device.setDefaultTimeout(60_000);
-const shell = async (command) => (await device.shell(command)).toString();
+// adb's shell ends every line with \r\n, also inside files, so files travel as Base64.
+const shell = async (command) => (await device.shell(command)).toString().replaceAll('\r', '');
+const read = async (path, as = '') => Buffer.from(await shell(`${as} base64 "${path}" 2>/dev/null`), 'base64');
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 async function until(what, look, seconds = 45) {
@@ -134,17 +136,21 @@ await check('a result is saved into Downloads', async () => {
   await page.getByTestId('result-card').getByRole('button', { name: /^Download/ }).first().click();
   const name = await until('a file in Downloads', async () => (await shell('ls /sdcard/Download')).trim().split('\n').find((n) => n.endsWith('.pdf')));
   await picture('saved');
-  assert.equal(pagesOf(await device.shell(`cat "/sdcard/Download/${name}"`)), 2);
+  assert.equal(pagesOf(await read(`/sdcard/Download/${name}`)), 2);
 });
 
 await check('a result goes to another app through the share menu', async () => {
   await page.getByTestId('result-card').getByRole('button', { name: /share/i }).first().click();
   await until('the share menu', async () => (await onScreen()).some((n) => n.includes('text="Sharing 1 file"')));
   await picture('share-menu');
-  await device.shell('input swipe 540 1900 540 500 300'); // the test app is at the end of the list
+  await until('the test app, at the end of the list', async () => {
+    if ((await onScreen()).some((n) => n.includes('text="Neighbour'))) return true;
+    await device.shell('input swipe 540 1900 540 500 300');
+    return false;
+  });
   await tap('Neighbour');
   const received = await until('the file in the other app', async () => {
-    const bytes = await device.shell(`run-as ${NEIGHBOUR} cat files/received.pdf`);
+    const bytes = await read('files/received.pdf', `run-as ${NEIGHBOUR}`);
     return bytes.subarray(0, 5).toString() === '%PDF-' ? bytes : null;
   });
   assert.equal(pagesOf(received), 2);
@@ -160,7 +166,7 @@ await check('Arabic text in a scan is read without any download', async () => {
   await page.getByTestId('result-card').getByRole('button', { name: /^Download/ }).first().click();
   const name = await until('the scan in Downloads', async () => (await shell('ls /sdcard/Download')).split('\n').find((n) => n.startsWith('searchable-scanned') && n.endsWith('.pdf')));
   await sleep(1500);
-  const doc = mupdf.Document.openDocument(await device.shell(`cat "/sdcard/Download/${name}"`), 'application/pdf');
+  const doc = mupdf.Document.openDocument(await read(`/sdcard/Download/${name}`), 'application/pdf');
   const words = doc.loadPage(0).toStructuredText('').asText().match(/[\u0621-\u064A]{3,}/g) ?? [];
   console.log(`      ${String(words.length)} Arabic words, such as ${words.slice(0, 5).join(' ')}`);
   assert.ok(words.length > 20, 'the scan has no Arabic text');
