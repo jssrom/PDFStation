@@ -102,10 +102,12 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
     context,
     page,
   }) => {
+    test.setTimeout(90_000);
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    // Allow PWA Service Worker to become ready if available
+    // The service worker is ready when every part of the app is stored; before that, a tool that was
+    // not opened yet cannot be fetched without a network. That takes a while on a busy machine.
     await page.evaluate(async () => {
       if ('serviceWorker' in navigator) {
         await Promise.race([
@@ -113,7 +115,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
           new Promise<void>((resolve) => {
             window.setTimeout(() => {
               resolve();
-            }, 3000);
+            }, 40_000);
           }),
         ]);
       }

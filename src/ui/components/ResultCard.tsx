@@ -374,6 +374,14 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         </p>
       )}
 
+      {result.pageWork?.scan !== undefined && (
+        <ul className="scan-summary">
+          {result.pageWork.scan.straightened.length > 0 && <li>{isAr ? 'عُدّل ميل الصفحات: ' : 'Straightened: page '}{result.pageWork.scan.straightened.join(isAr ? '، ' : ', ')}</li>}
+          {result.pageWork.scan.turned.length > 0 && <li>{isAr ? 'أُديرت إلى وضعها الصحيح: ' : 'Turned the right way up: page '}{result.pageWork.scan.turned.join(isAr ? '، ' : ', ')}</li>}
+          {result.pageWork.scan.untouched.length > 0 && <li>{isAr ? 'بقيت كما هي لأنها ليست صوراً ممسوحة: ' : 'Left as they were, because they are not scans: page '}{result.pageWork.scan.untouched.join(isAr ? '، ' : ', ')}</li>}
+        </ul>
+      )}
+
       {result.strippedLinksCount !== undefined && (
         <p className="alert-body">
           {isAr ? `تمت إزالة ${String(result.strippedLinksCount)} رابط تشعبي من المستند بنجاح.` : `Removed ${String(result.strippedLinksCount)} clickable hyperlink(s) from the document.`}

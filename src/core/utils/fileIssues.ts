@@ -10,7 +10,7 @@ export interface FileIssue {
   readonly fix: { readonly tool: ActiveWorkspaceTool; readonly labelAr: string; readonly labelEn: string };
 }
 
-const OCR_TOOLS: ReadonlySet<ActiveWorkspaceTool> = new Set(['offline-ocr', 'photo-to-text']);
+const OCR_TOOLS: ReadonlySet<ActiveWorkspaceTool> = new Set(['offline-ocr', 'photo-to-text', 'fix-scan']);
 
 /** The most serious problem only: a damaged file is not also called "scanned". */
 export function findFileIssue(report: PdfInspectionReport, activeTool: ActiveWorkspaceTool): FileIssue | null {

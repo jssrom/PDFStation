@@ -26,9 +26,9 @@ function report(over: Partial<PdfInspectionReport>): PdfInspectionReport {
 }
 
 describe('file-first suggestions', () => {
-  it('puts OCR first for a scan and never suggests PDF to Word for it', () => {
+  it('puts fixing and reading a scan first and never suggests PDF to Word for it', () => {
     const tools = suggestToolsForFiles([report({ estimatedHasTextLayer: false })]).map((s) => s.tool);
-    expect(tools[0]).toBe('offline-ocr');
+    expect(tools.slice(0, 2)).toEqual(['fix-scan', 'offline-ocr']);
     expect(tools).not.toContain('pdf-to-word');
     expect(tools).toHaveLength(6);
   });

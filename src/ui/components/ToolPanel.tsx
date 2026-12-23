@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, type ChangeEvent } from 'react';
-import type { RedactionCheckOperation } from '@core/types.redaction';
+
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
 import { asDocumentId, type CompressionPreset, type DocumentId, type PageOrientation, type PageReference, type PaperSize, type SplitMode } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
@@ -7,7 +7,7 @@ import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
 import type { SourceDocBadge } from '@core/utils/docIdentity';
 import type { DesktopBatchProgress, PageNumberFormat, PdfPermissions, WatermarkPosition } from '@core/types.securityAndBatch';
-import type { ActiveWorkspaceTool } from '@core/types.unified';
+import type { ActiveWorkspaceTool, PanelOperation } from '@core/types.unified';
 import { isTauriDesktopRuntime } from '@core/desktop/tauriBatchBridge';
 import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
 import { formatBytes } from '@core/utils/formatBytes';
@@ -45,13 +45,16 @@ import {
 import { Icon } from './Icon';
 import { TwoDocPageComposer } from './TwoDocPageComposer';
 import { UnifiedToolFrame } from './UnifiedToolFrame';
-import { BayanArabicStudio } from './BayanArabicStudio';
 import type { DesignerOptionsState } from './DesignerToolPanels';
 import { MoreSettings } from './MoreSettings';
 import type { Stage6OptionsState } from './TeacherToolPanels';
 
+const BayanArabicStudio = lazy(() => import('./BayanArabicStudio').then((m) => ({ default: m.BayanArabicStudio })));
 const DrawingMeasurePanel = lazy(() => import('./DrawingMeasurePanel').then((m) => ({ default: m.DrawingMeasurePanel })));
 const MultiPdfSearchPanel = lazy(() => import('./MultiPdfSearchPanel').then((m) => ({ default: m.MultiPdfSearchPanel })));
+const PageMarksPanel = lazy(() => import('./PageMarksPanel').then((m) => ({ default: m.PageMarksPanel })));
+const MakeFormPanel = lazy(() => import('./MakeFormPanel').then((m) => ({ default: m.MakeFormPanel })));
+const FixScanPanel = lazy(() => import('./FixScanPanel').then((m) => ({ default: m.FixScanPanel })));
 const RedactionCheckPanel = lazy(() => import('./RedactionCheckPanel').then((m) => ({ default: m.RedactionCheckPanel })));
 const SignatureCheckPanel = lazy(() => import('./SignatureCheckPanel').then((m) => ({ default: m.SignatureCheckPanel })));
 const CampusToolPanels = lazy(() => import('./CampusToolPanels').then((m) => ({ default: m.CampusToolPanels })));
@@ -186,7 +189,7 @@ export interface ToolPanelProps {
   readonly onRemovePortfolioImage?: (id: string) => void;
   readonly busy: boolean;
   /** For panels that prepare their own job (the redaction check). */
-  readonly onRunOperation: (operation: RedactionCheckOperation) => void;
+  readonly onRunOperation: (operation: PanelOperation) => void;
   readonly hasDocs: boolean;
   readonly totalDocsCount: number;
   readonly loadedDocsMeta: readonly { readonly id: string; readonly fileName: string }[];
@@ -375,6 +378,11 @@ export function ToolPanel(props: ToolPanelProps) {
           }}
         />
       );
+    }
+
+    if (activeTool === 'mark-pdf' || activeTool === 'make-form' || activeTool === 'fix-scan') {
+      const shared = { docKey: props.selectedDocId, fileName: props.activeDocName ?? 'document.pdf', busy: props.busy, loadPdfBuffer: props.loadActivePdfBuffer, onRunOperation: props.onRunOperation };
+      return activeTool === 'mark-pdf' ? <PageMarksPanel {...shared} /> : activeTool === 'make-form' ? <MakeFormPanel {...shared} /> : <FixScanPanel {...shared} />;
     }
 
     if (activeTool === 'drawing-measure') {
