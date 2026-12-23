@@ -25,8 +25,9 @@ describe('v4.0 Stage 4 UI, UX & User-Friendliness Suite', () => {
   it('Friendliness 4 & 6: defines confirmation-gated irreversible tools and honest tool limit notes', () => {
     expect(CONFIRM_BEFORE_RUN_TOOLS.has('true-redaction')).toBe(true);
     expect(CONFIRM_BEFORE_RUN_TOOLS.has('anonymous-marking')).toBe(true);
-    expect(HONEST_TOOL_LIMITS['fix-typo']?.en).toContain('True Redaction');
-    expect(HONEST_TOOL_LIMITS['strip-header-footer']?.en).toContain('visually only');
+    // Since 5.10 both tools delete the old text; for secrets they still point to redaction, which checks its work.
+    expect(HONEST_TOOL_LIMITS['fix-typo']?.en).toContain('redaction tool');
+    expect(HONEST_TOOL_LIMITS['strip-header-footer']?.en).toContain('redaction tool');
   });
 
   it('UX 6: builds a privacy-safe report URL that never leaks filenames', () => {

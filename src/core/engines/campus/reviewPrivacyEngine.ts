@@ -14,8 +14,13 @@ import { generateSecureRandomPassword, prepareArabicPdfText, sanitizeForWinAnsi 
 import { purgeAllMetadataObjectsFromDoc, type ProgressCallback } from '../structural/structuralEngine';
 import { removeActiveContent, removeComments } from '../wasm/activeContent';
 import { assertHasPages, loadMuPdfWasm } from '../wasm/wasmLoader';
-import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
-import { removeAnnotations, removeFileAttachmentAnnotations } from '../../utils/pdfAnnotationText';
+import { savePdfClean } from '../../utils/pdfCleanSave';
+import type { RedactionPages } from '../../types.redaction';
+import { boxOfPdfRect } from '../../utils/pdfAnnotationText';
+import { sameWordsTester } from '../../utils/sameWords';
+import { deleteBeforeOverwriting } from './contentRemoval';
+import { removeFromDescriptions } from './invisibleCopies';
+import { redactDocument } from './redactDocument';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -507,89 +512,40 @@ export async function executeVisualDiff(
   };
 }
 
+export async function redactWithReport(
+  op: Extract<CampusToolOperation, { readonly tool: 'true-redaction' }>,
+  sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
+  onProgress: ProgressCallback,
+  annotationsToRemove: ReadonlyMap<number, ReadonlySet<number>> = new Map(),
+): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly pages: RedactionPages }> {
+  if (op.boxes.length === 0 && annotationsToRemove.size === 0) {
+    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No redaction areas specified.');
+  }
+  const outcome = await redactDocument(
+    {
+      source: getBytes(sourceBuffers, op.documentId),
+      outputFileName: op.outputFileName,
+      dpi: op.dpi,
+      boxes: op.boxes,
+      annotationsToRemove,
+      keepText: op.keepText === true,
+      // Blind marking calls this without the setting: a bookmark there could name the student.
+      keepBookmarks: op.keepText !== undefined,
+    },
+    onProgress,
+  );
+  return {
+    artifacts: [outcome.artifact],
+    pages: { picturePages: outcome.picturePages.map((p) => p + 1), textPages: outcome.textPages.map((p) => p + 1), removedBookmarks: outcome.removedBookmarks },
+  };
+}
+
 export async function executeTrueRedaction(
   op: Extract<CampusToolOperation, { readonly tool: 'true-redaction' }>,
   sourceBuffers: Readonly<Record<DocumentId, ArrayBuffer>>,
   onProgress: ProgressCallback,
-  /** Comments and links to take off pages that are not turned into a flat picture (page → positions). */
-  annotationsToRemove: ReadonlyMap<number, ReadonlySet<number>> = new Map(),
-  /** Pages to turn into a picture of what is seen, with or without boxes. An empty set still writes the file afresh. */
-  picturePages: ReadonlySet<number> | null = null,
 ): Promise<readonly OutputArtifact[]> {
-  if (op.boxes.length === 0 && annotationsToRemove.size === 0 && picturePages === null) {
-    throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'No redaction areas specified.');
-  }
-
-  const bytes = getBytes(sourceBuffers, op.documentId);
-  const srcDoc = await PDFDocument.load(bytes, { updateMetadata: false });
-  const total = srcDoc.getPageCount();
-  removeAnnotations(srcDoc, annotationsToRemove);
-  // Files attached to the document are already left out; the ones pinned to a page go too.
-  removeFileAttachmentAnnotations(srcDoc);
-
-  for (const box of op.boxes) {
-    if (box.pageIndex < 0 || box.pageIndex >= total) {
-      throw new PdfToolboxDomainError('INVALID_PAGE_RANGE', `Redaction page ${String(box.pageIndex + 1)} is out of bounds (1-${String(total)}).`);
-    }
-    if (box.widthRatio <= 0 || box.heightRatio <= 0) {
-      throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Every redaction region must have non-zero width and height.');
-    }
-  }
-
-  const session = await openMuPdfRasterSession(bytes);
-  const outDoc = await PDFDocument.create();
-  const baseScale = op.dpi / 72;
-
-  const boxesByPage = new Map<number, typeof op.boxes>();
-  for (const box of op.boxes) boxesByPage.set(box.pageIndex, [...(boxesByPage.get(box.pageIndex) ?? []), box]);
-
-  const unredactedIndices = Array.from({ length: total }, (_, idx) => idx).filter(
-    (idx) => (boxesByPage.get(idx)?.length ?? 0) === 0 && picturePages?.has(idx) !== true,
-  );
-  const copiedPages = new Set(unredactedIndices);
-  const copiedUnredacted =
-    unredactedIndices.length > 0 ? await copyPagesClean(outDoc, srcDoc, unredactedIndices) : [];
-  let unredactedCursor = 0;
-
-  try {
-    for (let i = 0; i < total; i += 1) {
-      const pageBoxes = boxesByPage.get(i) ?? [];
-      if (copiedPages.has(i)) {
-        const copied = copiedUnredacted[unredactedCursor];
-        unredactedCursor += 1;
-        if (copied !== undefined) outDoc.addPage(copied);
-      } else {
-        const rendered = session.renderPageRgba(i, baseScale);
-        const { width, height, rgba } = rendered;
-        for (const box of pageBoxes) {
-          const x0 = Math.max(0, Math.floor(box.xRatio * width));
-          const y0 = Math.max(0, Math.floor(box.yRatio * height));
-          const x1 = Math.min(width, Math.ceil((box.xRatio + box.widthRatio) * width));
-          const y1 = Math.min(height, Math.ceil((box.yRatio + box.heightRatio) * height));
-          for (let y = y0; y < y1; y += 1) {
-            for (let x = x0; x < x1; x += 1) {
-              const p = (y * width + x) * 4;
-              rgba[p] = 0; rgba[p + 1] = 0; rgba[p + 2] = 0; rgba[p + 3] = 255;
-            }
-          }
-        }
-        const pngBytes = await encodeRgbaBuffer(rgba, width, height, 'image/png');
-        const emb = await outDoc.embedPng(pngBytes);
-        const outPage = outDoc.addPage([rendered.pageWidthPt, rendered.pageHeightPt]);
-        outPage.drawImage(emb, { x: 0, y: 0, width: rendered.pageWidthPt, height: rendered.pageHeightPt });
-      }
-      onProgress(10 + Math.round(((i + 1) / Math.max(1, total)) * 85), 'redacting-pages');
-    }
-  } finally {
-    session.destroy();
-  }
-
-  // Pages can carry their own hidden copies of the text (XMP data, a design program's private data).
-  purgeAllMetadataObjectsFromDoc(outDoc);
-
-  const saved = await savePdfClean(outDoc);
-  onProgress(100, 'done');
-  return [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: saved.byteLength, buffer: toIndependentBuffer(saved) }];
+  return (await redactWithReport(op, sourceBuffers, onProgress)).artifacts;
 }
 
 function decodeContentStreamText(stream: PDFRawStream): string {
@@ -758,11 +714,26 @@ export async function executeStripHeaderFooter(
   onProgress: ProgressCallback,
 ): Promise<readonly OutputArtifact[]> {
   onProgress(10, 'loading-source');
-  const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
+  const source = getBytes(sourceBuffers, op.documentId);
+  const original = await PDFDocument.load(source, { updateMetadata: false });
   const topPt = Math.max(0, op.topMm * MM_TO_PT);
   const bottomPt = Math.max(0, op.bottomMm * MM_TO_PT);
   const leftPt = Math.max(0, op.leftMm * MM_TO_PT);
   const rightPt = Math.max(0, op.rightMm * MM_TO_PT);
+
+  // Neither a white bar nor cropping deletes anything, so the words in the margins go first.
+  const strips = original.getPages().flatMap((page, i) => {
+    const m = page.getMediaBox();
+    return [
+      { x: m.x, y: m.y + m.height - topPt, width: m.width, height: topPt },
+      { x: m.x, y: m.y, width: m.width, height: bottomPt },
+      { x: m.x, y: m.y, width: leftPt, height: m.height },
+      { x: m.x + m.width - rightPt, y: m.y, width: rightPt, height: m.height },
+    ].filter((r) => r.width > 0 && r.height > 0).map((r) => boxOfPdfRect(page, r, i));
+  });
+  const { bytes, removedText } = await deleteBeforeOverwriting(source, strips);
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  removeFromDescriptions(doc, sameWordsTester(removedText));
   const pages = doc.getPages();
 
   for (let i = 0; i < pages.length; i += 1) {

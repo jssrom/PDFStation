@@ -49,7 +49,19 @@ export function getDestructiveCostPreview(tool: ActiveWorkspaceTool): Destructiv
       preserveTipAr: 'يمكنك تشغيل OCR لاحقاً لاستعادة البحث، مع إبقاء الملف الأصلي محفوظاً لديك.',
     };
   }
-  if (tool === 'true-redaction' || tool === 'redact-by-search' || tool === 'anonymous-marking') {
+  if (tool === 'true-redaction' || tool === 'redact-by-search') {
+    return {
+      losesSearch: false,
+      losesForms: false,
+      losesLinks: false,
+      losesSignatures: true,
+      summaryEn: 'What is under the boxes is deleted for good and cannot be brought back. The rest of the page stays text, unless you chose pictures or the page is a scan.',
+      summaryAr: 'يُحذف ما تحت المربعات نهائياً ولا يمكن استرجاعه. ويبقى باقي الصفحة نصاً، إلا إذا اخترت الصور أو كانت الصفحة ممسوحة ضوئياً.',
+      preserveTipEn: 'Export saves a new redacted copy; your source file on disk is never modified.',
+      preserveTipAr: 'يُحفظ الناتج كملف جديد مستقل دون تعديل ملفك الأصلي على جهازك.',
+    };
+  }
+  if (tool === 'anonymous-marking') {
     return {
       losesSearch: true,
       losesForms: true,

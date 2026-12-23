@@ -273,16 +273,8 @@ export default defineConfig({
       },
     },
   },
-  server: {
-    headers: {
-      'Cross-Origin-Opener-Policy': 'same-origin',
-      'Cross-Origin-Embedder-Policy': 'require-corp',
-    },
-  },
-  preview: {
-    headers: {
-      'Cross-Origin-Opener-Policy': 'same-origin',
-      'Cross-Origin-Embedder-Policy': 'require-corp',
-    },
-  },
+  // No Cross-Origin-Embedder-Policy: the live site does not send it, nothing here needs it, and with it
+  // desktop Safari refuses a second PDF worker once the service worker answers for its script.
+  server: { headers: { 'Cross-Origin-Opener-Policy': 'same-origin' } },
+  preview: { headers: { 'Cross-Origin-Opener-Policy': 'same-origin' } },
 });

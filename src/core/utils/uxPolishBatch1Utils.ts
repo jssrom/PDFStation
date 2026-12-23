@@ -221,6 +221,7 @@ const IMAGE_ACCEPTING_TOOLS: ReadonlySet<ActiveWorkspaceTool> = new Set([
 ]);
 
 const MULTI_PDF_PRIMARY_TOOLS: ReadonlySet<ActiveWorkspaceTool> = new Set([
+  'check-redaction',
   'merge',
   'browser-batch',
   'course-pack-builder',

@@ -191,6 +191,7 @@ export const NEVER_FROM_LINK: ReadonlySet<string> = new Set<keyof AllOptions>([
   'flattenAnnotations',
   'targetStripMetadata',
   'shareStripAttachments',
+  'shareRemoveHidden',
   'feedbackHandoffConfirmed',
 ]);
 

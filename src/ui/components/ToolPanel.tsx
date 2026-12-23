@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, type ChangeEvent } from 'react';
 import type { RedactionCheckOperation } from '@core/types.redaction';
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
-import type { CompressionPreset, DocumentId, PageOrientation, PageReference, PaperSize, SplitMode } from '@core/types';
+import { asDocumentId, type CompressionPreset, type DocumentId, type PageOrientation, type PageReference, type PaperSize, type SplitMode } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
 import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
@@ -47,13 +47,13 @@ import { TwoDocPageComposer } from './TwoDocPageComposer';
 import { UnifiedToolFrame } from './UnifiedToolFrame';
 import { BayanArabicStudio } from './BayanArabicStudio';
 import type { DesignerOptionsState } from './DesignerToolPanels';
-import { DrawingMeasurePanel } from './DrawingMeasurePanel';
 import { MoreSettings } from './MoreSettings';
-import { MultiPdfSearchPanel } from './MultiPdfSearchPanel';
-import { RedactionCheckPanel } from './RedactionCheckPanel';
-import { SignatureCheckPanel } from './SignatureCheckPanel';
 import type { Stage6OptionsState } from './TeacherToolPanels';
 
+const DrawingMeasurePanel = lazy(() => import('./DrawingMeasurePanel').then((m) => ({ default: m.DrawingMeasurePanel })));
+const MultiPdfSearchPanel = lazy(() => import('./MultiPdfSearchPanel').then((m) => ({ default: m.MultiPdfSearchPanel })));
+const RedactionCheckPanel = lazy(() => import('./RedactionCheckPanel').then((m) => ({ default: m.RedactionCheckPanel })));
+const SignatureCheckPanel = lazy(() => import('./SignatureCheckPanel').then((m) => ({ default: m.SignatureCheckPanel })));
 const CampusToolPanels = lazy(() => import('./CampusToolPanels').then((m) => ({ default: m.CampusToolPanels })));
 const EverydayToolPanels = lazy(() => import('./EverydayToolPanels').then((m) => ({ default: m.EverydayToolPanels })));
 const StudentToolPanels = lazy(() => import('./StudentToolPanels').then((m) => ({ default: m.StudentToolPanels })));
@@ -109,7 +109,7 @@ export interface ToolPanelProps {
   readonly onSelectDocId: (id: string) => void;
   readonly showDocSelector: boolean;
   readonly loadActivePdfBuffer: () => Promise<ArrayBuffer | null>;
-  readonly loadDocBufferById?: (docId: DocumentId) => Promise<ArrayBuffer>;
+  readonly loadDocBufferById: (docId: DocumentId) => Promise<ArrayBuffer>;
   readonly activeDocName: string | null;
   readonly isPinned: boolean;
   readonly onTogglePin: () => void;
@@ -361,13 +361,18 @@ export function ToolPanel(props: ToolPanelProps) {
     if (activeTool === 'check-redaction') {
       return (
         <RedactionCheckPanel
-          docKey={props.selectedDocId}
-          fileName={props.activeDocName}
+          files={props.availableDocs}
+          selectedId={props.selectedDocId}
+          onSelect={props.onSelectDocId}
           busy={props.busy}
-          loadPdfBuffer={props.loadActivePdfBuffer}
+          loadPdfBuffer={(id) => props.loadDocBufferById(asDocumentId(id))}
           renderPage={props.renderPagePreview}
           onRunOperation={props.onRunOperation}
           onSwitchTool={props.onSwitchToolMode}
+          onBlackOutWords={(words) => {
+            props.onStage6Change('redactSearchPatterns', words.join('\n'));
+            props.onSwitchToolMode('redact-by-search');
+          }}
         />
       );
     }
@@ -438,7 +443,7 @@ export function ToolPanel(props: ToolPanelProps) {
           loadedDocsMeta={props.loadedDocsMeta}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
-          {...(props.loadDocBufferById !== undefined ? { loadDocBufferById: props.loadDocBufferById } : {})}
+          loadDocBufferById={props.loadDocBufferById}
         />
       );
     }
@@ -461,7 +466,7 @@ export function ToolPanel(props: ToolPanelProps) {
           totalDocsCount={props.totalDocsCount}
           activeDocKey={props.selectedDocId}
           loadActivePdfBuffer={props.loadActivePdfBuffer}
-          {...(props.loadDocBufferById !== undefined ? { loadDocBufferById: props.loadDocBufferById } : {})}
+          loadDocBufferById={props.loadDocBufferById}
           {...(props.onSelectOfficeFile !== undefined ? { onSelectOfficeFile: props.onSelectOfficeFile } : {})}
           {...(props.onSelectPassportPhoto !== undefined ? { onSelectPassportPhoto: props.onSelectPassportPhoto } : {})}
           {...(props.onSelectPhotoForOcr !== undefined ? { onSelectPhotoForOcr: props.onSelectPhotoForOcr } : {})}

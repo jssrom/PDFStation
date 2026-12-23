@@ -30,12 +30,12 @@ export const TEXT_DEPENDENT_TOOLS = new Set<ActiveWorkspaceTool>([
 
 export const HONEST_TOOL_LIMITS: Partial<Readonly<Record<ActiveWorkspaceTool, HonestToolLimit>>> = {
   'fix-typo': {
-    ar: 'يغطّي الكلمة القديمة بصرياً بمربع أبيض؛ النص القديم يبقى في طبقة البحث (للحذف النهائي استخدم الطمس الحقيقي).',
-    en: 'Covers the old text visually with white paper; underlying text remains searchable (use True Redaction for permanent removal).',
+    ar: 'يحذف الكلمة القديمة من الملف نفسه ثم يكتب الجديدة. للأسرار استخدم أداة الطمس، فهي تفحص الملف بعد الحذف.',
+    en: 'Deletes the old word from the file itself, then writes the new one. For secrets use the redaction tool, which checks the file afterwards.',
   },
   'strip-header-footer': {
-    ar: 'القص والتغطية البيضاء يخفيان الترويسة بصرياً فقط؛ النص المخفي يبقى داخل الملف.',
-    en: 'Both crop and whiteout hide headers visually only; underlying text stays in the file.',
+    ar: 'يحذف نص الترويسة والتذييل من الملف نفسه. للأسرار استخدم أداة الطمس، فهي تفحص الملف بعد الحذف.',
+    en: 'Deletes the header and footer text from the file itself. For secrets use the redaction tool, which checks the file afterwards.',
   },
   'exam-builder': {
     ar: 'نسخة B تخلط ترتيب الصفحات (للاختبارات من صفحتين فأكثر) وتولّد خريطة لترتيب الصفحات.',
@@ -46,8 +46,8 @@ export const HONEST_TOOL_LIMITS: Partial<Readonly<Record<ActiveWorkspaceTool, Ho
     en: 'Pages are rasterized for ink-saving printing, so text will no longer be selectable.',
   },
   'true-redaction': {
-    ar: 'تُحرق مربعات الطمس في صور الصفحات المعالجة لحذف النص السري نهائياً.',
-    en: 'Redacted pages are rasterized so sensitive text cannot be copied or recovered.',
+    ar: 'يُحذف ما تحت المربعات من الملف نهائياً، ثم تُفحص كل صفحة. الصفحات الممسوحة ضوئياً تتحول إلى صور.',
+    en: 'What is under the boxes is deleted from the file for good, and each page is checked. Scanned pages become pictures.',
   },
 };
 

@@ -106,6 +106,7 @@ export const INITIAL_CAMPUS: CampusOptionsState = {
   markdownPaperSize: 'A4',
   redactionBoxes: [],
   redactionDpi: 150,
+  redactionKeepText: true,
   stripTopMm: 14,
   stripBottomMm: 14,
   stripLeftMm: 0,
@@ -114,6 +115,7 @@ export const INITIAL_CAMPUS: CampusOptionsState = {
   shareWatermarkText: '',
   shareOwnerPassword: '',
   shareStripAttachments: true,
+  shareRemoveHidden: true,
   pipelineSteps: ['normalize-a4', 'wipe-metadata', 'compress-target-5mb'],
   pipelineSaveName: '',
 };
@@ -275,6 +277,7 @@ export const INITIAL_STAGE6: Stage6OptionsState = {
   redactCaseSensitive: false,
   redactExcludedIndices: [],
   redactSearchDpi: 150,
+  redactSearchKeepText: true,
   perPageQrLinks: '',
   perPageQrPlacement: 'bottom-right',
   perPageQrSizeMm: 24,

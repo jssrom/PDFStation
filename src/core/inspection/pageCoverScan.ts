@@ -11,8 +11,8 @@ import type { RedactionCoverLook } from '../types.redaction';
  * catches pen strokes, rounded boxes, and black text on a black highlight.
  */
 
-type Matrix = readonly number[];
-type Rect = readonly [number, number, number, number];
+export type Matrix = readonly number[];
+export type Rect = readonly [number, number, number, number];
 
 interface MuPath { walk(walker: unknown): void; destroy(): void }
 interface MuText { walk(walker: unknown): void; destroy(): void }
@@ -24,6 +24,8 @@ export interface MuScanPage {
   getBounds(): readonly number[];
   run(device: unknown, matrix: Matrix): void;
   runPageContents(device: unknown, matrix: Matrix): void;
+  runPageAnnots(device: unknown, matrix: Matrix): void;
+  runPageWidgets(device: unknown, matrix: Matrix): void;
   toPixmap(matrix: Matrix, colorspace: unknown, alpha?: boolean, showExtras?: boolean): MuPixmap;
   toStructuredText(options: string): MuStructuredText;
   destroy(): void;
@@ -44,12 +46,18 @@ interface Cover {
   readonly solid: boolean;
   readonly look: RedactionCoverLook;
   readonly wholePage: boolean;
+  /** Drawn as a comment or a stamp on top of the page, which anyone can delete. */
+  readonly isAnnotation: boolean;
 }
 
-interface Glyph {
+export interface Glyph {
   readonly x: number;
   readonly y: number;
   readonly code: number;
+  /** A point in the middle of its height, above where it stands. */
+  readonly middle: readonly [number, number];
+  /** False for the second letter of a shape that stands for two, which is not drawn on its own. */
+  readonly drawn: boolean;
   readonly seq: number;
   readonly invisible: boolean;
   used: boolean;
@@ -66,6 +74,12 @@ export interface HiddenText {
   readonly look: RedactionCoverLook | null;
   /** Some of it still shows through, so a black box is needed when removing. */
   readonly showsThrough: boolean;
+  /** The hidden letters line by line: deleting just these leaves the words around them alone. */
+  readonly parts: readonly Rect[];
+  /** Something readable is written on the cover, such as "removed". */
+  readonly hasLabel: boolean;
+  /** The cover is a comment or a stamp, so it goes when comments go. */
+  readonly byAnnotation: boolean;
 }
 
 export interface CoveredPicture {
@@ -82,6 +96,8 @@ export interface PageCoverScan {
   readonly visibleLetters: number;
   /** The page is mostly one picture (a scan or a photo). */
   readonly isPicture: boolean;
+  /** There is a picture on it that is large enough for words. */
+  readonly hasPicture: boolean;
 }
 
 const LETTER_RX = /[\p{L}\p{N}]/gu;
@@ -89,10 +105,10 @@ const MARK_RX = /\p{M}/u;
 const SKIPPED_CHAR_RX = /[\s\p{Cf}\p{Cc}]/u;
 export const countLetters = (text: string): number => (text.match(LETTER_RX) ?? []).length;
 
-const areaOf = (r: Rect): number => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
-const intersect = (a: Rect, b: Rect): Rect => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
-const union = (a: Rect, b: Rect): Rect => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
-const shareInside = (inner: Rect, outer: Rect): number => {
+export const areaOf = (r: Rect): number => Math.max(0, r[2] - r[0]) * Math.max(0, r[3] - r[1]);
+export const intersect = (a: Rect, b: Rect): Rect => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+export const union = (a: Rect, b: Rect): Rect => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+export const shareInside = (inner: Rect, outer: Rect): number => {
   const area = areaOf(inner);
   if (area > 0) return areaOf(intersect(inner, outer)) / area;
   // A dot or a vowel mark can have no size: its middle decides.
@@ -115,8 +131,8 @@ function boundsOf(points: readonly (readonly [number, number])[]): Rect {
 }
 
 /** The shapes of a path; "plain" means an upright rectangle. */
-function readShapes(path: MuPath, ctm: Matrix): { readonly rect: Rect; readonly plain: boolean }[] {
-  const shapes: { rect: Rect; plain: boolean }[] = [];
+function readShapes(path: MuPath, ctm: Matrix): { readonly rect: Rect; readonly plain: boolean; readonly straight: boolean }[] {
+  const shapes: { rect: Rect; plain: boolean; straight: boolean }[] = [];
   let points: (readonly [number, number])[] = [];
   let curved = false;
   const finish = (): void => {
@@ -124,7 +140,9 @@ function readShapes(path: MuPath, ctm: Matrix): { readonly rect: Rect; readonly 
       const rect = boundsOf(points);
       const onEdge = (v: number, a: number, b: number): boolean => Math.abs(v - a) < 0.05 || Math.abs(v - b) < 0.05;
       const plain = !curved && points.length >= 4 && points.length <= 6 && points.every(([x, y]) => onEdge(x, rect[0], rect[2]) && onEdge(y, rect[1], rect[3]));
-      shapes.push({ rect, plain });
+      // Table lines and underlines run straight along the page and say nothing by themselves.
+      const straight = !curved && (rect[2] - rect[0] < 1 || rect[3] - rect[1] < 1);
+      shapes.push({ rect, plain, straight });
     }
     points = [];
     curved = false;
@@ -149,22 +167,26 @@ function lookOfColour(color: readonly number[]): RedactionCoverLook {
   return light < 0.3 ? 'black' : light > 0.93 ? 'white' : 'colour';
 }
 
-interface Drawing {
+export interface Drawing {
   readonly covers: readonly Cover[];
   readonly glyphs: readonly Glyph[];
   readonly pictures: readonly Rect[];
+  /** Curves and slanted lines: a signature, a logo, or letters turned into shapes. */
+  readonly art: readonly Rect[];
 }
 
 /** Reads the page in the order it is painted. */
-function readDrawingOrder(mupdf: MuScanRuntime, page: MuScanPage, toPage: Matrix, paper: Rect): Drawing {
+export function readDrawingOrder(mupdf: MuScanRuntime, page: MuScanPage, toPage: Matrix, paper: Rect): Drawing {
   const covers: Cover[] = [];
   const glyphs: Glyph[] = [];
   const pictures: Rect[] = [];
+  const art: Rect[] = [];
   const clips: { readonly rect: Rect; readonly plain: boolean }[] = [];
   const blends: boolean[] = [];
   let seq = 0;
   let masks = 0;
   let tiles = 0;
+  let inAnnotations = false;
   const clip = (): { readonly rect: Rect; readonly plain: boolean } => clips.at(-1) ?? { rect: paper, plain: true };
   const pushClip = (rect: Rect, plain: boolean): void => {
     const now = clip();
@@ -179,14 +201,15 @@ function readDrawingOrder(mupdf: MuScanRuntime, page: MuScanPage, toPage: Matrix
     if (rect[2] - rect[0] < 3 || rect[3] - rect[1] < 3) return;
     // Even 98% black leaves a trace that a brighter picture brings back, so "solid" means solid.
     const solid = plain && now.plain && alpha >= 0.998 && !blends.includes(false);
-    covers.push({ id: covers.length, seq, rect, solid, look, wholePage: areaOf(rect) / paperArea > 0.8 });
+    covers.push({ id: covers.length, seq, rect, solid, look, wholePage: areaOf(rect) / paperArea > 0.8, isAnnotation: inAnnotations });
   };
   const addText = (text: MuText, ctm: Matrix, invisible: boolean): void => {
     seq += 1;
     text.walk({
-      showGlyph: (font: { destroy(): void }, trm: Matrix, _gid: number, code: number) => {
+      showGlyph: (font: { destroy(): void }, trm: Matrix, gid: number, code: number) => {
         const [x, y] = transformPoint(ctm, trm[4] ?? 0, trm[5] ?? 0);
-        glyphs.push({ x, y, code, seq, invisible, used: false });
+        const middle = transformPoint(ctm, (trm[4] ?? 0) + (trm[2] ?? 0) * 0.3, (trm[5] ?? 0) + (trm[3] ?? 0) * 0.3);
+        glyphs.push({ x, y, code, middle, drawn: gid >= 0, seq, invisible, used: false });
         font.destroy();
       },
     });
@@ -205,6 +228,7 @@ function readDrawingOrder(mupdf: MuScanRuntime, page: MuScanPage, toPage: Matrix
       const shapes = readShapes(path, ctm);
       path.destroy();
       if (shapes.length === 0) return;
+      if (!inAnnotations) for (const s of shapes) if (!s.plain && !s.straight) art.push(intersect(s.rect, clip().rect));
       const look = lookOfColour(color);
       // A frame is one box inside another: its middle is not painted.
       const nested = shapes.length > 1 && shapes.length < 60 && shapes.some((a) => shapes.some((b) => a !== b && shareInside(a.rect, b.rect) > 0.99));
@@ -217,8 +241,10 @@ function readDrawingOrder(mupdf: MuScanRuntime, page: MuScanPage, toPage: Matrix
     strokePath: (path: MuPath, stroke: MuStroke, ctm: Matrix, _cs: unknown, color: readonly number[], alpha: number) => {
       seq += 1;
       const width = stroke.getLineWidth() * Math.sqrt(Math.abs((ctm[0] ?? 1) * (ctm[3] ?? 1) - (ctm[1] ?? 0) * (ctm[2] ?? 0)));
+      const shapes = readShapes(path, ctm);
+      if (!inAnnotations) for (const s of shapes) if (!s.plain && !s.straight) art.push(intersect(s.rect, clip().rect));
       if (width >= 4) {
-        for (const shape of readShapes(path, ctm)) {
+        for (const shape of shapes) {
           const [x0, y0, x1, y1] = shape.rect;
           addCover([x0 - width / 2, y0 - width / 2, x1 + width / 2, y1 + width / 2], false, lookOfColour(color), alpha);
         }
@@ -261,16 +287,19 @@ function readDrawingOrder(mupdf: MuScanRuntime, page: MuScanPage, toPage: Matrix
     endTile: () => { tiles = Math.max(0, tiles - 1); },
   });
   try {
-    page.run(device, toPage);
+    page.runPageContents(device, toPage);
+    inAnnotations = true;
+    page.runPageAnnots(device, toPage);
+    page.runPageWidgets(device, toPage);
     device.close();
   } finally {
     device.destroy();
   }
-  return { covers, glyphs, pictures };
+  return { covers, glyphs, pictures, art };
 }
 
 /** Looks up what a letter's place on the finished page looks like. */
-class PagePicture {
+export class PagePicture {
   readonly width: number;
   readonly height: number;
   private readonly px: Uint8ClampedArray;
@@ -281,6 +310,21 @@ class PagePicture {
     this.height = pixmap.getHeight();
     this.stride = pixmap.getStride();
     this.px = pixmap.getPixels().slice();
+  }
+
+  /** How many dots differ clearly from another picture of the same size, leaving some areas out. */
+  countDifferent(other: PagePicture, except: readonly Rect[]): number {
+    let changed = 0;
+    for (let y = 0; y < this.height; y += 1) {
+      const row = except.filter((r) => y >= r[1] && y <= r[3]);
+      for (let x = 0; x < this.width; x += 1) {
+        if (row.some((r) => x >= r[0] && x <= r[2])) continue;
+        const a = y * this.stride + x * 3;
+        const b = y * other.stride + x * 3;
+        if (Math.abs((this.px[a] ?? 0) - (other.px[b] ?? 0)) > 48 || Math.abs((this.px[a + 1] ?? 0) - (other.px[b + 1] ?? 0)) > 48 || Math.abs((this.px[a + 2] ?? 0) - (other.px[b + 2] ?? 0)) > 48) changed += 1;
+      }
+    }
+    return changed;
   }
 
   stats(rect: Rect): { readonly low: number; readonly high: number; readonly range: number } | null {
@@ -305,7 +349,7 @@ class PagePicture {
   }
 }
 
-interface PageChar extends MuPdfCharBox {
+export interface PageChar extends MuPdfCharBox {
   readonly rect: Rect;
   /** Where the letter starts on the page, to find the same letter in the drawing order. */
   readonly start: readonly [number, number];
@@ -322,7 +366,7 @@ interface CharState {
   readonly byPicture: boolean;
 }
 
-function readLines(page: MuScanPage, origin: readonly [number, number]): PageChar[][] {
+export function readLines(page: MuScanPage, origin: readonly [number, number]): PageChar[][] {
   const lines: PageChar[][] = [];
   let line: PageChar[] = [];
   // Letters are put in reading order along the line they stand on, which may run up or down the page.
@@ -385,7 +429,7 @@ class GlyphIndex {
 }
 
 /** The middle of a letter's box: enough of it hidden means the letter cannot be read. */
-function coreOf(r: Rect): Rect {
+export function coreOf(r: Rect): Rect {
   const w = r[2] - r[0];
   const h = r[3] - r[1];
   return [r[0] + w * 0.15, r[1] + h * 0.25, r[2] - w * 0.15, r[3] - h * 0.25];
@@ -446,6 +490,22 @@ function settleWord(word: readonly { readonly char: PageChar; state: CharState |
     const after = word.slice(i + 1).find((o) => !o.char.tiny);
     e.state = (before ?? after)?.state ?? (e.state?.byPicture === true ? null : e.state);
   });
+}
+
+/** The places of some letters of a line, joined where they stand side by side. */
+function runsOf(line: readonly { readonly char: PageChar }[], hidden: readonly { readonly char: PageChar }[]): Rect[] {
+  const wanted = new Set(hidden.map((e) => e.char));
+  const out: Rect[] = [];
+  let joined = false;
+  for (const { char } of line) {
+    if (!wanted.has(char)) { joined = joined && char.blank; continue; }
+    if (char.blank) continue;
+    const last = out.at(-1);
+    if (joined && last !== undefined) out[out.length - 1] = union(last, char.rect);
+    else out.push(char.rect);
+    joined = true;
+  }
+  return out;
 }
 
 function longestRun(flags: readonly boolean[]): number {
@@ -586,7 +646,7 @@ export function scanPageCovers(mupdf: MuScanRuntime, page: MuScanPage): PageCove
   }
 
   const index = new GlyphIndex(drawing.glyphs);
-  const groups: { reason: HiddenReason; cover: Cover | null; rect: Rect; look: RedactionCoverLook | null; showsThrough: boolean; items: MuPdfCharBox[][] }[] = [];
+  const groups: { reason: HiddenReason; cover: Cover | null; rect: Rect; look: RedactionCoverLook | null; showsThrough: boolean; items: MuPdfCharBox[][]; parts: Rect[] }[] = [];
   const visibleLines: MuPdfCharBox[][] = [];
   const visibleRects: Rect[] = [];
 
@@ -629,11 +689,12 @@ export function scanPageCovers(mupdf: MuScanRuntime, page: MuScanPage): PageCove
             : g.cover === null && rect[1] - g.rect[3] < size && g.rect[1] - rect[3] < size && rect[0] < g.rect[2] + size && rect[2] > g.rect[0] - size)));
       const chars = list.map((e) => e.char);
       if (home === undefined) {
-        groups.push({ reason: state.reason, cover: state.cover, rect, look: state.reason === 'covered' ? (state.cover?.look ?? (state.dark ? 'black' : 'colour')) : null, showsThrough, items: [chars] });
+        groups.push({ reason: state.reason, cover: state.cover, rect, look: state.reason === 'covered' ? (state.cover?.look ?? (state.dark ? 'black' : 'colour')) : null, showsThrough, items: [chars], parts: runsOf(entries, list) });
       } else {
         home.rect = union(home.rect, rect);
         home.showsThrough ||= showsThrough;
         home.items.push(chars);
+        home.parts.push(...runsOf(entries, list));
       }
     }
   }
@@ -643,7 +704,14 @@ export function scanPageCovers(mupdf: MuScanRuntime, page: MuScanPage): PageCove
       const text = readingText(g.items, height);
       // The whole box, so that removing it leaves nothing of a letter at the edges.
       const rect = g.cover !== null ? intersect(union(g.cover.solid ? g.cover.rect : g.rect, g.rect), paper) : g.rect;
-      return { reason: g.reason, rect, text, letters: countLetters(text), look: g.look, showsThrough: g.showsThrough };
+      const { cover } = g;
+      const whole = cover?.solid === true;
+      return {
+        reason: g.reason, rect, text, letters: countLetters(text), look: g.look, showsThrough: g.showsThrough,
+        parts: whole ? [rect] : g.parts,
+        hasLabel: visibleRects.some((v) => (whole ? [rect] : g.parts).some((p) => shareInside(coreOf(v), p) > 0.3)),
+        byAnnotation: cover?.isAnnotation === true || (cover === null && g.reason === 'covered' && drawing.covers.some((c) => c.isAnnotation && shareInside(g.rect, c.rect) > 0.5)),
+      };
     })
     .filter((h) => h.letters >= (h.reason === 'covered' ? 1 : 3));
 
@@ -651,10 +719,10 @@ export function scanPageCovers(mupdf: MuScanRuntime, page: MuScanPage): PageCove
   const paperArea = areaOf(paper);
   const pictureArea = Math.max(0, ...drawing.pictures.map((r) => areaOf(r) / paperArea));
   const coveredPictures = findCoveredPictures(mupdf, page, picture, scale, toPage, paper, drawing.pictures, visibleRects, drawing.covers);
-  return { width, height, hidden, coveredPictures, visibleText, visibleLetters: countLetters(visibleText), isPicture: pictureArea >= 0.8 };
+  return { width, height, hidden, coveredPictures, visibleText, visibleLetters: countLetters(visibleText), isPicture: pictureArea >= 0.8, hasPicture: pictureArea >= 0.06 };
 }
 
-function readingText(lines: readonly (readonly MuPdfCharBox[])[], pageHeight: number): string {
+export function readingText(lines: readonly (readonly MuPdfCharBox[])[], pageHeight: number): string {
   return lines
     .map((line) => reconstructLinesByCoordinates(muPdfLineItems(line, pageHeight)).trim())
     .filter((t) => t.length > 0)

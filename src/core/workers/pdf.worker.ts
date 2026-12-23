@@ -304,8 +304,15 @@ async function dispatchOperation(
     return { jobId, tool: op.tool, artifacts: res.artifacts, diffSummary: res.diffReport, durationMs: duration() };
   }
   if (op.tool === 'true-redaction') {
-    const { executeTrueRedaction } = await import('../engines/campus/reviewPrivacyEngine');
-    return { jobId, tool: op.tool, artifacts: await executeTrueRedaction(op, sourceBuffers, onProgress), durationMs: duration() };
+    const { redactWithReport } = await import('../engines/campus/reviewPrivacyEngine');
+    const res = await redactWithReport(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, redactionPages: res.pages, durationMs: duration() };
+  }
+  if (op.tool === 'check-redaction' && op.mode === 'read-pictures') {
+    const source = sourceBuffers[op.documentId];
+    const { recognizePages } = await import('../engines/campus/ocrPages');
+    const pictureTexts = source === undefined ? [] : await recognizePages(source, op.pages ?? [], op.allowDownload === true, onProgress);
+    return { jobId, tool: op.tool, artifacts: [], pictureTexts, durationMs: duration() };
   }
   if (op.tool === 'check-redaction') {
     const { executeRedactionCheck } = await import('../inspection/redactionCleanup');
@@ -322,8 +329,9 @@ async function dispatchOperation(
     return { jobId, tool: op.tool, artifacts: await executeStripHeaderFooter(op, sourceBuffers, onProgress), durationMs: duration() };
   }
   if (op.tool === 'share-safe-preset') {
-    const { executeShareSafePreset } = await import('../engines/campus/reviewPrivacyEngine');
-    return { jobId, tool: op.tool, artifacts: await executeShareSafePreset(op, sourceBuffers, onProgress), durationMs: duration() };
+    const { executeShareSafe } = await import('../inspection/shareSafe');
+    const res = await executeShareSafe(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, ...(res.check !== undefined ? { redactionCheck: res.check } : {}), durationMs: duration() };
   }
 
   // Stage 5 Everyday Power & Student Academic Tools
@@ -384,6 +392,7 @@ async function dispatchOperation(
       artifacts: res.artifacts,
       extractedText: res.extractedText,
       redactionReport: res.redactionReport,
+      redactionPages: res.redactionPages,
       durationMs: duration(),
     };
   }

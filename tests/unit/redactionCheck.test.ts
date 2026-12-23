@@ -4,6 +4,7 @@ import { PDFDict, PDFDocument, PDFHexString, PDFRawStream, PDFString, decodePDFR
 import { unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { checkRedaction } from '@core/inspection/redactionCheck';
+import { executeShareSafe } from '@core/inspection/shareSafe';
 import { executeRedactionCheck, planRemoval } from '@core/inspection/redactionCleanup';
 import { executeTrueRedaction } from '@core/engines/campus/reviewPrivacyEngine';
 import { executeAnonymousMarking } from '@core/engines/teacher/teacherExpansionEngine';
@@ -36,7 +37,11 @@ async function rawText(buffer: ArrayBuffer): Promise<string> {
     }
     if (obj instanceof PDFDict) for (const [, v] of obj.entries()) if (v instanceof PDFString || v instanceof PDFHexString) out += ` ${v.decodeText()}`;
   }
-  for (const m of out.matchAll(/<([0-9A-Fa-f]+)>/g)) out += ` ${Buffer.from(m[1] ?? '', 'hex').toString('latin1')}`;
+  // Letters of one run may be written one by one, so they are put together again.
+  for (const run of out.matchAll(/\[([^\]]*)\]\s*TJ|<[0-9A-Fa-f]+>/g)) {
+    out += ' ';
+    for (const m of run[0].matchAll(/<([0-9A-Fa-f]*)>|\(((?:\\.|[^\\)])*)\)/g)) out += m[1] === undefined ? (m[2] ?? '') : Buffer.from(m[1], 'hex').toString('latin1');
+  }
   return out;
 }
 
@@ -135,18 +140,30 @@ describe('removing for good', () => {
     }
   });
 
-  it('leaves other pages as real text and paints over what was never covered', async () => {
+  it('deletes only the hidden letters and leaves the rest of the page as real text', async () => {
     const source = load('leak-black-box');
     const { leaks } = await checkRedaction(source.slice(0));
     const { check, artifacts } = await remove(source, leaks);
-    expect(check.picturePages).toEqual([2]);
+    expect(check.picturePages).toEqual([]);
+    expect(check.textPages).toEqual([2]);
     expect(check.stillVisibleOnPages).toEqual([1]);
-    expect(await rawText(artifacts[0]?.buffer ?? new ArrayBuffer(0))).toContain('Contract page 1');
+    const text = await rawText(artifacts[0]?.buffer ?? new ArrayBuffer(0));
+    expect(text).toContain('Contract page 1');
+    expect(text).toContain('Contract page 2');
+    expect(text.split(NAME)).toHaveLength(2); // once, on page 1, where it was never covered
+  });
 
+  it('turns a page into a picture only where deleting letters is not enough', async () => {
+    const pages = async (file: string): Promise<readonly number[]> => {
+      const source = load(file);
+      return (await remove(source, (await checkRedaction(source.slice(0))).leaks)).check.picturePages;
+    };
+    expect(await pages('leak-box-on-scan')).toEqual([1]); // the picture under the box is whole
+    expect(await pages('leak-box-with-label')).toEqual([1]); // the label on the box has to stay readable
+    expect(await pages('leak-scan-text-layer')).toEqual([]); // the name is already black in the picture
+    expect(await pages('leak-white-box')).toEqual([]);
     const mark = await checkRedaction(load('leak-mark-not-applied'));
     expect(planRemoval(mark.leaks).boxes).toHaveLength(1);
-    const covered = await checkRedaction(load('leak-box-with-label'));
-    expect(planRemoval(covered.leaks).boxes).toHaveLength(0); // the label on the box stays readable
   });
 
   it('keeps what was left unticked, and says so', async () => {
@@ -172,6 +189,30 @@ describe('layers that are switched off', () => {
     const report = await checkRedaction(pdf?.buffer ?? new ArrayBuffer(0));
     // Still inside and still hidden: without the fix the price would simply be shown on the page.
     expect(summary(report)).toEqual(['hidden-layer:Agreed price 48500 rials']);
+  });
+});
+
+describe('Share-safe copy', () => {
+  const share = (file: string, more: object = {}) =>
+    executeShareSafe({ tool: 'share-safe-preset', documentId: id, watermarkText: '', ownerPassword: 'owner', outputFileName: 'o.pdf', ...more }, { [id]: load(file) }, noop);
+  const leftIn = async (artifacts: readonly { readonly buffer: ArrayBuffer }[]): Promise<readonly string[]> => summary(await checkRedaction(artifacts[0]?.buffer.slice(0) ?? new ArrayBuffer(0)));
+
+  it.each(['leak-black-box', 'leak-hidden-layer', 'leak-cropped', 'leak-mark-not-applied', 'leak-pen-strokes', 'leak-box-on-scan', 'leak-older-version', 'leak-file-extras'])('%s: nothing hidden is sent along', async (file) => {
+    const { artifacts, check } = await share(file);
+    expect(await leftIn(artifacts)).toEqual([]);
+    expect(check?.report.leaks).toEqual([]);
+  });
+
+  it('says so when there was nothing to remove, and mentions the text layer of a scan', async () => {
+    expect((await share('clean-real-redaction')).check?.removedCount).toBe(0);
+    const scan = await share('clean-searchable-scan');
+    expect(scan.check?.report.leaks.map((l) => l.kind)).toEqual(['invisible-text']);
+  });
+
+  it('can be told not to look', async () => {
+    const { artifacts, check } = await share('leak-black-box', { removeHidden: false });
+    expect(check).toBeUndefined();
+    expect((await leftIn(artifacts)).length).toBe(2);
   });
 });
 

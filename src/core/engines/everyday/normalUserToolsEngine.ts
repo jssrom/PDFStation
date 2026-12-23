@@ -1,4 +1,7 @@
 import fontkit from '@pdf-lib/fontkit';
+import { deleteBeforeOverwriting } from '../campus/contentRemoval';
+import { removeFromDescriptions } from '../campus/invisibleCopies';
+import { sameWordsTester } from '../../utils/sameWords';
 import { zipSync, type Zippable } from 'fflate';
 import { degrees, PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
@@ -369,7 +372,15 @@ export async function executeFixTypo(
   }
 
   onProgress(15, 'applying-typo-patches');
-  const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
+  const source = getBytes(sourceBuffers, op.documentId);
+  const lastPage = (await PDFDocument.load(source, { updateMetadata: false })).getPageCount() - 1;
+  // The old word is deleted from the file, not only painted over.
+  const { bytes, removedText } = await deleteBeforeOverwriting(
+    source,
+    op.patches.map((p) => ({ pageIndex: Math.max(0, Math.min(lastPage, p.pageNumber - 1)), xRatio: p.xRatio, yRatio: p.yRatio, widthRatio: p.widthRatio, heightRatio: p.heightRatio })),
+  );
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  removeFromDescriptions(doc, sameWordsTester(removedText));
   const unicodeBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
   let arabicFont: PDFFont | null = null;
   if (unicodeBytes !== null) {

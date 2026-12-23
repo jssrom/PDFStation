@@ -282,15 +282,43 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         );
       })()}
 
+      {result.redactionPages !== undefined && (
+        <div className="alert-banner alert-banner--safe redaction-after" role="status" data-testid="redaction-pages">
+          {result.redactionPages.textPages.length > 0 && (
+            <span>
+              {isAr
+                ? `✓ حُذف ما تحت المربعات نهائياً، وبقي باقي النص قابلاً للبحث: الصفحة ${pageList(result.redactionPages.textPages, isAr)}.`
+                : `✓ What was under the boxes is deleted for good, and the rest is still searchable: page ${pageList(result.redactionPages.textPages, isAr)}.`}
+            </span>
+          )}
+          {result.redactionPages.picturePages.length > 0 && (
+            <span>
+              {isAr
+                ? `أصبحت صورة، وفيها مربعات سوداء ثابتة: الصفحة ${pageList(result.redactionPages.picturePages, isAr)}.`
+                : `Now a picture with the black boxes burned in: page ${pageList(result.redactionPages.picturePages, isAr)}.`}
+            </span>
+          )}
+          {result.redactionPages.removedBookmarks > 0 && (
+            <small>
+              {isAr
+                ? `حُذفت أيضاً إشارات مرجعية قد تكشف النص (${String(result.redactionPages.removedBookmarks)}).`
+                : `Bookmarks that could give the text away were removed too (${String(result.redactionPages.removedBookmarks)}).`}
+            </small>
+          )}
+        </div>
+      )}
+
       {result.redactionCheck?.mode === 'remove' && (() => {
-        const { report: after, removedCount, picturePages, stillVisibleOnPages } = result.redactionCheck;
+        const { report: after, removedCount, picturePages, textPages, stillVisibleOnPages } = result.redactionCheck;
         const pages = pageList(picturePages, isAr);
         return (
           <div className={`alert-banner ${after.leaks.length === 0 && stillVisibleOnPages.length === 0 ? 'alert-banner--safe' : 'alert-banner--notice'} redaction-after`} role="status" data-testid="redaction-after">
             <strong>
-              {after.leaks.length === 0
-                ? (isAr ? `✓ حُذف ${String(removedCount)}، وأُعيد فحص الملف الجديد: لا شيء مخفي فيه` : `✓ ${String(removedCount)} removed. The new file was checked again: nothing hidden in it`)
-                : (isAr ? `✓ حُذف ${String(removedCount)}، وبقي في الملف الجديد ما لم تحدده:` : `✓ ${String(removedCount)} removed. Still in the new file, because you left it unticked:`)}
+              {removedCount === 0
+                ? (isAr ? '✓ فُحص الملف: لا نص مخفي تحت المربعات أو في الطبقات' : '✓ Checked: no text hidden under boxes or on layers')
+                : after.leaks.length === 0
+                  ? (isAr ? `✓ حُذف ${String(removedCount)}، وأُعيد فحص الملف الجديد: لا شيء مخفي فيه` : `✓ ${String(removedCount)} removed. The new file was checked again: nothing hidden in it`)
+                  : (isAr ? `✓ حُذف ${String(removedCount)}. وما زال في الملف الجديد:` : `✓ ${String(removedCount)} removed. Still in the new file:`)}
             </strong>
             {after.leaks.map((l) => <span key={l.id}>{describePlace(l, isAr)}: {describeLeak(l, isAr)}</span>)}
             {stillVisibleOnPages.length > 0 && (
@@ -299,6 +327,13 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                   ? `⚠ لكن بعض ما حُذف مكتوب أيضاً دون غطاء في الصفحة ${pageList(stillVisibleOnPages, isAr)}. اطمسه بأداة البحث.`
                   : `⚠ But some of the removed text is also written without a cover on page ${pageList(stillVisibleOnPages, isAr)}. Black it out with “Redact by Search”.`}
               </span>
+            )}
+            {textPages.length > 0 && (
+              <small>
+                {isAr
+                  ? `حُذف النص المخفي وحده، وباقي الصفحة ما زال نصاً: الصفحة ${pageList(textPages, isAr)}.`
+                  : `Only the hidden text was deleted, the rest is still text: page ${pageList(textPages, isAr)}.`}
+              </small>
             )}
             {picturePages.length > 0 && (
               <small>

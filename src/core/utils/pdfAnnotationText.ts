@@ -9,6 +9,7 @@ import {
   decodePDFRawStream,
   type PDFDocument,
   type PDFObject,
+  type PDFPage,
 } from 'pdf-lib';
 import type { RedactionBox } from '../types.campus';
 import { matchedTermsInText } from './arabicSearchIndex';
@@ -109,33 +110,60 @@ export function annotationStrings(annot: PDFDict, doc: PDFDocument, keys: readon
   return out.map((s) => s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).filter((s) => s.length > 0);
 }
 
-/** The annotation's rectangle as page ratios from the top left, with the page's rotation applied. */
-function boxOfAnnotation(annot: PDFDict, doc: PDFDocument, pageIndex: number): RedactionBox {
-  const page = doc.getPage(pageIndex);
+/** Comments, form boxes and links that lie at least partly under a box (page → positions). */
+export function annotationsUnder(doc: PDFDocument, boxes: readonly RedactionBox[]): ReadonlyMap<number, ReadonlySet<number>> {
+  const out = new Map<number, Set<number>>();
+  for (const pageIndex of new Set(boxes.map((b) => b.pageIndex))) {
+    const annots = doc.getPage(pageIndex).node.lookupMaybe(N('Annots'), PDFArray);
+    if (annots === undefined) continue;
+    for (let i = 0; i < annots.size(); i += 1) {
+      const annot = annots.lookup(i);
+      if (!(annot instanceof PDFDict)) continue;
+      const a = boxOfAnnotation(annot, doc, pageIndex);
+      const hit = boxes.some((b) =>
+        b.pageIndex === pageIndex &&
+        Math.min(a.xRatio + a.widthRatio, b.xRatio + b.widthRatio) - Math.max(a.xRatio, b.xRatio) > 0.001 &&
+        Math.min(a.yRatio + a.heightRatio, b.yRatio + b.heightRatio) - Math.max(a.yRatio, b.yRatio) > 0.001);
+      if (hit) out.set(pageIndex, (out.get(pageIndex) ?? new Set<number>()).add(i));
+    }
+  }
+  return out;
+}
+
+/** A rectangle of the PDF's own space as page ratios from the top left, with the page's rotation applied. */
+export function boxOfPdfRect(page: PDFPage, rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }, pageIndex: number): RedactionBox {
   const crop = page.getCropBox();
-  const rect = annot.lookupMaybe(N('Rect'), PDFArray);
-  const nums = rect !== undefined && rect.size() === 4 ? rect.asRectangle() : { x: crop.x, y: crop.y, width: 1, height: 1 };
   const w = Math.max(1, crop.width);
   const h = Math.max(1, crop.height);
-  const x0 = (nums.x - crop.x) / w;
-  const x1 = (nums.x + nums.width - crop.x) / w;
-  const top = 1 - (nums.y + nums.height - crop.y) / h;
-  const bottom = 1 - (nums.y - crop.y) / h;
+  const x0 = (rect.x - crop.x) / w;
+  const x1 = (rect.x + rect.width - crop.x) / w;
+  const top = 1 - (rect.y + rect.height - crop.y) / h;
+  const bottom = 1 - (rect.y - crop.y) / h;
   const turn = ((page.getRotation().angle % 360) + 360) % 360;
   const [l, t, r, b] =
     turn === 90 ? [1 - bottom, x0, 1 - top, x1]
     : turn === 180 ? [1 - x1, 1 - bottom, 1 - x0, 1 - top]
     : turn === 270 ? [top, 1 - x1, bottom, 1 - x0]
     : [x0, top, x1, bottom];
+  return { pageIndex, xRatio: Math.min(l, r), yRatio: Math.min(t, b), widthRatio: Math.abs(r - l), heightRatio: Math.abs(b - t) };
+}
+
+/** The annotation's rectangle as page ratios from the top left, with the page's rotation applied. */
+function boxOfAnnotation(annot: PDFDict, doc: PDFDocument, pageIndex: number): RedactionBox {
+  const page = doc.getPage(pageIndex);
+  const crop = page.getCropBox();
+  const rect = annot.lookupMaybe(N('Rect'), PDFArray);
+  const nums = rect !== undefined && rect.size() === 4 ? rect.asRectangle() : { x: crop.x, y: crop.y, width: 1, height: 1 };
+  const found = boxOfPdfRect(page, nums, pageIndex);
   const clamp = (v: number): number => Math.min(1, Math.max(0, v));
-  const xRatio = Math.min(0.995, clamp(Math.min(l, r)));
-  const yRatio = Math.min(0.995, clamp(Math.min(t, b)));
+  const xRatio = Math.min(0.995, clamp(found.xRatio));
+  const yRatio = Math.min(0.995, clamp(found.yRatio));
   return {
     pageIndex,
     xRatio,
     yRatio,
-    widthRatio: Math.max(0.005, clamp(Math.max(l, r)) - xRatio),
-    heightRatio: Math.max(0.005, clamp(Math.max(t, b)) - yRatio),
+    widthRatio: Math.max(0.005, clamp(found.xRatio + found.widthRatio) - xRatio),
+    heightRatio: Math.max(0.005, clamp(found.yRatio + found.heightRatio) - yRatio),
   };
 }
 

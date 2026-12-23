@@ -2,8 +2,9 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRa
 import { PdfToolboxDomainError } from '../errors';
 import type { RedactionBox } from '../types.campus';
 import type { RedactionCheckReport, RedactionCoverLook, RedactionLeak, RedactionLeakKind, VisiblePersonalData } from '../types.redaction';
-import { findPersonalData, personalDataKinds, toWesternDigits, type PersonalDataKind } from '../utils/personalData';
+import { findPersonalData, personalDataKinds, type PersonalDataKind } from '../utils/personalData';
 import { annotationStrings } from '../utils/pdfAnnotationText';
+import { comparable } from '../utils/sameWords';
 import { loadMuPdfWasm } from '../engines/wasm/wasmLoader';
 import { countLetters, scanPageCovers, type MuScanPage, type MuScanRuntime, type PageCoverScan } from './pageCoverScan';
 
@@ -53,17 +54,8 @@ function makeLeak(id: string, draft: LeakDraft): RedactionLeak {
   const text = draft.text ?? '';
   return {
     id, pageIndex: null, box: null, letters: countLetters(text), personal: personalDataKinds(text), count: 1,
-    cover: null, needsBlackBox: false, alsoVisibleOnPages: [], ...draft, text,
+    cover: null, needsBlackBox: false, places: [], asPicture: false, alsoVisibleOnPages: [], ...draft, text,
   };
-}
-
-/** One spelling for comparing: Western digits, no spaces, vowel marks or stretching, one form of alef. */
-function comparable(text: string): string {
-  return toWesternDigits(text.normalize('NFKC'))
-    .toLowerCase()
-    .replace(/[\p{M}\u0640]/gu, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
 /** The words of the first text that the second one lacks, counting repeats. */
@@ -223,13 +215,13 @@ function annotationsOf(doc: PDFDocument): readonly { readonly annot: PDFDict; re
   return out;
 }
 
-/** Comments and unseen form boxes, page by page, as positions in the page's list of annotations. */
-export function positionsToRemove(doc: PDFDocument, what: { readonly comments: boolean; readonly hiddenFields: boolean }): ReadonlyMap<number, ReadonlySet<number>> {
+/** Comments, unseen form boxes and marks that were never applied, page by page, as positions in the page's list of annotations. */
+export function positionsToRemove(doc: PDFDocument, what: { readonly comments: boolean; readonly hiddenFields: boolean; readonly marks: boolean }): ReadonlyMap<number, ReadonlySet<number>> {
   const out = new Map<number, Set<number>>();
   for (const { annot, pageIndex, position } of annotationsOf(doc)) {
     const subtype = annot.get(N('Subtype'))?.toString() ?? '';
     const isComment = !NOT_COMMENTS.has(subtype);
-    if ((isComment && what.comments) || (subtype === '/Widget' && what.hiddenFields && isUnseen(annot))) {
+    if ((isComment && what.comments) || (subtype === '/Redact' && what.marks) || (subtype === '/Widget' && what.hiddenFields && isUnseen(annot))) {
       out.set(pageIndex, (out.get(pageIndex) ?? new Set<number>()).add(position));
     }
   }
@@ -251,6 +243,7 @@ export async function checkRedaction(buffer: ArrayBuffer, onProgress: Progress =
   const leaks: RedactionLeak[] = [];
   const scans: { readonly visible: string; readonly text: string }[] = [];
   const pictureOnlyPages: number[] = [];
+  const pagesWithPictures: number[] = [];
   const unreadablePages: number[] = [];
   const visibleHits = new Map<PersonalDataKind, { count: number; pages: Set<number> }>();
   let pageCount = 0;
@@ -269,6 +262,7 @@ export async function checkRedaction(buffer: ArrayBuffer, onProgress: Progress =
         leaks.push(...leaksOfPage(scan, page, i));
         scans.push({ visible: scan.visibleText, text: hiddenLayers.length > 0 ? pageText(page) : '' });
         if (scan.isPicture && scan.visibleLetters < 10) pictureOnlyPages.push(i + 1);
+        if (scan.hasPicture) pagesWithPictures.push(i + 1);
         for (const hit of findPersonalData(scan.visibleText)) {
           if (!VISIBLE_KINDS.includes(hit.kind)) continue;
           const entry = visibleHits.get(hit.kind) ?? { count: 0, pages: new Set<number>() };
@@ -293,7 +287,7 @@ export async function checkRedaction(buffer: ArrayBuffer, onProgress: Progress =
         const page = doc.loadPage(i);
         try {
           const text = wordsMissingFrom(pageText(page), scans[i]?.text ?? '').join(' ');
-          if (countLetters(text) >= 2) leaks.push(makeLeak(`p${String(i + 1)}-layer`, { kind: 'hidden-layer', level: 'danger', pageIndex: i, text }));
+          if (countLetters(text) >= 2) leaks.push(makeLeak(`p${String(i + 1)}-layer`, { kind: 'hidden-layer', level: 'danger', pageIndex: i, text, asPicture: true }));
         } finally {
           page.destroy();
         }
@@ -312,7 +306,8 @@ export async function checkRedaction(buffer: ArrayBuffer, onProgress: Progress =
   return {
     pageCount,
     leaks: leaks.map((leak) => ({ ...leak, alsoVisibleOnPages: findVisibleCopies(leak, comparableVisible) })),
-    visiblePersonal, pictureOnlyPages, unreadablePages,
+    visiblePersonal, pictureOnlyPages, pagesWithPictures, unreadablePages,
+    pageTexts: scans.map((s) => s.visible),
     hasSignature: /\/ByteRange/.test(new TextDecoder('latin1').decode(bytes)),
   };
 }
@@ -337,20 +332,27 @@ function leaksOfPage(scan: PageCoverScan, page: MuCheckPage, pageIndex: number):
   const out: RedactionLeak[] = [];
   const id = (what: string, n: number): string => `p${String(pageIndex + 1)}-${what}-${String(n + 1)}`;
   const box = (rect: Rect): RedactionBox => boxOf(rect, pageIndex, scan.width, scan.height);
+  const exact = ([x0, y0, x1, y1]: Rect): RedactionBox => ({
+    pageIndex, xRatio: x0 / scan.width, yRatio: y0 / scan.height, widthRatio: (x1 - x0) / scan.width, heightRatio: (y1 - y0) / scan.height,
+  });
 
   readRedactionMarks(page).forEach((rect, i) => {
-    out.push(makeLeak(id('mark', i), { kind: 'unapplied-mark', level: 'danger', pageIndex, box: box(rect), text: textInside(page, rect), needsBlackBox: true }));
+    out.push(makeLeak(id('mark', i), { kind: 'unapplied-mark', level: 'danger', pageIndex, box: box(rect), text: textInside(page, rect), needsBlackBox: true, places: [box(rect)] }));
   });
   scan.hidden.forEach((h, i) => {
     if (h.reason === 'covered') {
-      out.push(makeLeak(id('text', i), { kind: 'covered-text', level: 'danger', pageIndex, box: box(h.rect), text: h.text, cover: h.look, needsBlackBox: h.showsThrough }));
+      out.push(makeLeak(id('text', i), { kind: 'covered-text', level: 'danger', pageIndex, box: box(h.rect), text: h.text, cover: h.look, places: h.parts.map(exact),
+        // A cover that is only a comment can be deleted, so the place turns black for real.
+        needsBlackBox: h.showsThrough || (h.byAnnotation && h.look !== 'white'),
+        asPicture: h.hasLabel,
+      }));
     } else {
-      out.push(makeLeak(id('unseen', i), { kind: h.reason === 'invisible' ? 'invisible-text' : 'outside-page', level: 'review', pageIndex, box: h.reason === 'outside' ? null : box(h.rect), text: h.text }));
+      out.push(makeLeak(id('unseen', i), { kind: h.reason === 'invisible' ? 'invisible-text' : 'outside-page', level: 'review', pageIndex, box: h.reason === 'outside' ? null : box(h.rect), text: h.text, places: h.parts.map(exact), asPicture: h.hasLabel }));
     }
   });
   scan.coveredPictures.forEach((c, i) => {
     const look: RedactionCoverLook = c.look;
-    out.push(makeLeak(id('picture', i), { kind: 'covered-picture', level: 'danger', pageIndex, box: box(c.rect), cover: look, needsBlackBox: look === 'black' }));
+    out.push(makeLeak(id('picture', i), { kind: 'covered-picture', level: 'danger', pageIndex, box: box(c.rect), cover: look, needsBlackBox: look === 'black', asPicture: true }));
   });
   return out;
 }

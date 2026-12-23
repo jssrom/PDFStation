@@ -942,6 +942,7 @@ export async function buildToolOperation(
         documentId: primaryDoc.id,
         boxes: campus.redactionBoxes,
         dpi: campus.redactionDpi,
+        keepText: campus.redactionKeepText,
         outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'redacted'),
       };
       break;
@@ -974,6 +975,7 @@ export async function buildToolOperation(
         watermarkText: campus.shareWatermarkText,
         ownerPassword: campus.shareOwnerPassword,
         stripAttachments: campus.shareStripAttachments,
+        removeHidden: campus.shareRemoveHidden,
         ...(arabicFontBuffer !== null
           ? { arabicFontBytes: cloneBufferForTransfer(arabicFontBuffer) }
           : {}),
@@ -1174,6 +1176,7 @@ export async function buildToolOperation(
           ? { excludedMatchIndices: stage6.redactExcludedIndices }
           : {}),
         dpi: stage6.redactSearchDpi,
+        keepText: stage6.redactSearchKeepText,
         outputFileName: buildCleanOutputName(primaryDoc.report.fileName, 'redacted'),
       };
       break;
