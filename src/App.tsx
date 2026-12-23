@@ -162,6 +162,7 @@ import {
 import { pdfWorkerPool } from '@core/workers/workerPool';
 import { useI18n } from '@i18n/I18nProvider';
 import { offlineGuard, type OfflineGuardState } from '@pwa/offlineGuard';
+import { PUBLIC_ADDRESS, inAndroidApp, receiveAndroidFiles } from '@pwa/androidApp';
 import { registerPwaFileLaunchConsumer } from '@pwa/shareTarget';
 import { BeforeAfterSlider } from '@ui/components/BeforeAfterSlider';
 import type { CampusOptionsState } from '@ui/components/CampusToolPanels';
@@ -194,7 +195,7 @@ import { PanicClearButton } from '@ui/components/PanicClearButton';
 import { PrivacyBadge } from '@ui/components/PrivacyBadge';
 import { QuickViewerModal } from '@ui/components/QuickViewerModal';
 import { ResultCard } from '@ui/components/ResultCard';
-import { triggerArtifactDownload } from '@ui/utils/safeDownload';
+import { downloadBlob, triggerArtifactDownload } from '@ui/utils/safeDownload';
 import { ToolPanel, type ToolOptionsState } from '@ui/components/ToolPanel';
 import { useUndoRedo } from '@ui/hooks/useUndoRedo';
 import { buildToolOperation, type LoadedDocument } from '@ui/workspace/buildToolOperation';
@@ -460,7 +461,7 @@ export function App() {
 
   const copySettingsLink = useCallback(() => {
     const encoded = encodeSettingsForLink({ o: options, c: campus, e: everyday, s5: stage5, s6: stage6, d: designer }, SETTINGS_LINK_DEFAULTS);
-    const link = buildSettingsLink(window.location.href, activeTool, encoded);
+    const link = buildSettingsLink(inAndroidApp() ? PUBLIC_ADDRESS : window.location.href, activeTool, encoded);
     void navigator.clipboard
       .writeText(link)
       .then(() => {
@@ -596,6 +597,7 @@ export function App() {
       const resolved = resolveEffectiveTheme(themePref);
       setEffectiveTheme(resolved);
       document.documentElement.dataset.theme = resolved;
+      window.PdfStationApp?.theme(resolved === 'dark');
 
       const preset = ACCENT_PRESETS.find((p) => p.id === accentId) ?? ACCENT_PRESETS[0];
       if (preset !== undefined) {
@@ -816,7 +818,11 @@ export function App() {
     [capabilities.opfsThresholdBytes, isAr, locale, pagesHistory, prefs.documentDirection, prefs.enableSessionBackup],
   );
 
-  useEffect(() => { registerPwaFileLaunchConsumer((sharedFiles) => { void ingestFiles(sharedFiles); }); }, [ingestFiles]);
+  useEffect(() => {
+    const add = (sharedFiles: readonly File[]): void => { void ingestFiles(sharedFiles); };
+    registerPwaFileLaunchConsumer(add);
+    return receiveAndroidFiles(add);
+  }, [ingestFiles]);
 
   const handleLoadSamplePdf = useCallback(async () => {
     if (loadingSample) return;
@@ -3228,12 +3234,7 @@ export function App() {
                           { splitInterval: options.splitInterval, targetSizeMb: campus.targetSizeMb, bleedMm: designer.bleedMm },
                         );
                         const blob = new Blob([jsonText], { type: 'application/json' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = `job-ticket-${activeTool}.json`;
-                        a.click();
-                        window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                        downloadBlob(blob, `job-ticket-${activeTool}.json`);
                       }}
                     >
                       🎟 {isAr ? 'حفظ تذكرة الإعدادات فقط (JSON)' : 'Save Settings-Only Job Ticket'}

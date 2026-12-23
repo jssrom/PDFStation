@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The drawing of public/favicon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="128" android:viewportHeight="128">
+    <group android:translateX="32" android:translateY="32">
+        <path android:fillColor="#3455FA" android:pathData="M6,26v28q0,8 8,8h27q6,0 8,-5H20q-9,0 -9,-9V21q-5,1 -5,5Z" />
+        <path android:pathData="M14,18q0,-8 8,-8h20l16,16v21q0,7 -7,7H21q-7,0 -7,-7Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="10" android:endX="38" android:endY="54" android:startColor="#FF8C21" android:endColor="#FF5618" />
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#FFCF94" android:pathData="M42,10v11q0,5 5,5h11Z" />
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M24,47V24h11.6C47.7,24 47.7,40 35.6,40H30v7ZM30,29v6h5c4.6,0 4.6,-6 0,-6Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="3.8" android:strokeLineCap="round" android:pathData="M36,44.5h12" />
+        <path android:strokeWidth="5.3" android:strokeLineCap="round" android:pathData="M11.5,24L21.8,6.3c4.8,-8.3 16.6,-1.8 11.6,6.9l-3.3,5.7a3.45,3.45 0,0 1,-6 -3.4l2.5,-4.3">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="17" android:startY="6" android:endX="25" android:endY="23" android:startColor="#8831EF" android:endColor="#462ADD" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

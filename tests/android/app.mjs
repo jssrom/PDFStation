@@ -1,0 +1,186 @@
+/**
+ * Tests the real Android app on an emulator or a phone that `adb` can see. Another app ("Neighbour", in
+ * android/neighbour) shares files with it and takes results from it.
+ *
+ *   npm run build:android
+ *   android/gradlew -p android assembleDebug
+ *   adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+ *   adb install -r android/neighbour/build/outputs/apk/debug/neighbour-debug.apk
+ *   node tests/android/app.mjs
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import * as mupdf from 'mupdf';
+import { _android as android } from 'playwright';
+
+const APP = 'io.github.jssrom.pdfstation.test';
+const NEIGHBOUR = 'io.github.jssrom.neighbour';
+const OUT = 'test-results/android';
+mkdirSync(OUT, { recursive: true });
+
+const [device] = await android.devices();
+assert.ok(device, 'no emulator or phone found');
+device.setDefaultTimeout(60_000);
+const shell = async (command) => (await device.shell(command)).toString();
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+async function until(what, look, seconds = 45) {
+  const end = Date.now() + seconds * 1000;
+  let last;
+  while (Date.now() < end) {
+    try {
+      const found = await look();
+      if (found) return found;
+    } catch (error) { last = error; }
+    await sleep(700);
+  }
+  throw new Error(`waited ${String(seconds)} s for ${what}${last ? `: ${last.message}` : ''}`);
+}
+
+/** Taps something that Android itself shows, such as an app in the share menu. */
+async function tap(text) {
+  const spot = await until(`"${text}" on the screen`, async () => {
+    await device.shell('uiautomator dump /data/local/tmp/screen.xml');
+    const xml = await shell('cat /data/local/tmp/screen.xml');
+    const node = [...xml.matchAll(/<node [^>]*>/g)].map((m) => m[0]).find((n) => n.includes(`text="${text}`) || n.includes(`content-desc="${text}`));
+    return /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node ?? '');
+  });
+  const [x1, y1, x2, y2] = spot.slice(1).map(Number);
+  await device.shell(`input tap ${String(Math.round((x1 + x2) / 2))} ${String(Math.round((y1 + y2) / 2))}`);
+}
+
+const picture = async (name) => { writeFileSync(`${OUT}/${name}.png`, await device.screenshot()); };
+const shareFrom = (action, files) => device.shell(`am start -n ${NEIGHBOUR}/.SendActivity --es action ${action} --es files ${files}`);
+const openPage = async () => {
+  const view = await device.webView({ pkg: APP });
+  const page = await view.page();
+  page.setDefaultTimeout(60_000);
+  return page;
+};
+const pagesOf = (bytes) => mupdf.Document.openDocument(bytes, 'application/pdf').countPages();
+
+let failed = 0;
+async function check(name, test) {
+  const start = Date.now();
+  try {
+    await test();
+    console.log(`ok    ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL  ${name}\n${error.stack}`);
+    await picture(`failed-${String(failed)}`);
+  }
+}
+
+await device.shell(`pm clear ${APP}`);
+await device.shell('rm -rf /sdcard/Download/*');
+await device.shell('settings put global window_animation_scale 0');
+let page;
+
+await check('a file shared from another app opens in PDF Station', async () => {
+  await shareFrom('SEND', 'leak-black-box.pdf');
+  page = await openPage();
+  await page.getByTestId('file-start').getByText('leak-black-box.pdf').waitFor();
+  await picture('shared');
+});
+
+await check('several files shared while the app is open are added', async () => {
+  await shareFrom('SEND_MULTIPLE', 'leak-black-box.pdf,leak-black-box.pdf');
+  await until('three files', async () => await page.locator('.file-start__file').count() === 3);
+});
+
+await check('the app cannot reach the internet in any way', async () => {
+  const wanted = await shell(`dumpsys package ${APP}`);
+  assert.ok(!wanted.includes('android.permission.INTERNET'), 'the app has the internet permission');
+  const reached = await page.evaluate(async () => {
+    const tries = {
+      fetch: () => fetch('https://example.com/', { mode: 'no-cors' }),
+      picture: () => new Promise((yes, no) => { const img = new Image(); img.onload = yes; img.onerror = no; img.src = 'https://example.com/favicon.ico'; }),
+      socket: () => new Promise((yes, no) => { const ws = new WebSocket('wss://echo.websocket.org/'); ws.onopen = yes; ws.onerror = no; }),
+      beacon: () => (navigator.sendBeacon('https://example.com/', 'x') ? Promise.reject(new Error('queued, never sent')) : Promise.reject(new Error('refused'))),
+      unknownPath: async () => { const r = await fetch('/no-such-file'); if (!r.ok) throw new Error('404'); },
+    };
+    const open = [];
+    for (const [name, attempt] of Object.entries(tries)) {
+      try { await Promise.race([attempt(), new Promise((_, no) => { setTimeout(() => { no(new Error('time')); }, 8000); })]); open.push(name); } catch { /* as it should be */ }
+    }
+    return open;
+  });
+  assert.deepEqual(reached, []);
+});
+
+await check('a result is saved into Downloads', async () => {
+  await page.goto('https://localhost/');
+  await shareFrom('VIEW', 'leak-black-box.pdf');
+  await page.getByTestId('file-start').waitFor();
+  await page.locator('.file-start__grid button').filter({ hasText: /smaller|compress/i }).first().click();
+  await page.locator('.sticky-action-bar .btn--primary').click();
+  await page.getByTestId('result-card').getByRole('button', { name: /^Download/ }).first().click();
+  const name = await until('a file in Downloads', async () => (await shell('ls /sdcard/Download')).trim().split('\n').find((n) => n.endsWith('.pdf')));
+  await picture('saved');
+  assert.equal(pagesOf(await device.shell(`cat "/sdcard/Download/${name}"`)), 2);
+});
+
+await check('a result goes to another app through the share menu', async () => {
+  await page.getByTestId('result-card').getByRole('button', { name: /share/i }).first().click();
+  await sleep(2500);
+  await picture('share-menu');
+  await tap('Neighbour');
+  const received = await until('the file in the other app', async () => {
+    const bytes = await device.shell(`run-as ${NEIGHBOUR} cat files/received.pdf`);
+    return bytes.subarray(0, 5).toString() === '%PDF-' ? bytes : null;
+  });
+  assert.equal(pagesOf(received), 2);
+});
+
+await check('Arabic text in a scan is read without any download', async () => {
+  await page.goto('https://localhost/?tool=offline-ocr');
+  await shareFrom('SEND', 'scanned-report-page-1.pdf');
+  await page.getByText('scanned-report-page-1.pdf').first().waitFor();
+  await page.locator('.sticky-action-bar .btn--primary').click();
+  await page.getByTestId('result-card').waitFor({ timeout: 240_000 });
+  await picture('scan');
+  assert.ok(!(await page.locator('body').innerText()).includes('Missing language pack'));
+});
+
+await check('the camera scanner shows the camera', async () => {
+  await device.shell(`pm grant ${APP} android.permission.CAMERA`);
+  await page.goto('https://localhost/?tool=camera-scanner');
+  await page.getByRole('button', { name: /camera/i }).first().click();
+  await until('a moving picture', () => page.evaluate(() => (document.querySelector('video')?.videoWidth ?? 0) > 0));
+  await picture('camera');
+});
+
+await check('a file is chosen with the file window of Android', async () => {
+  await page.goto('https://localhost/?tool=compress');
+  const box = await page.evaluate(() => {
+    const zone = document.querySelector('.dropzone-wrap');
+    zone.scrollIntoView({ block: 'center' });
+    const r = zone.getBoundingClientRect();
+    return { x: (r.left + r.width / 2) * window.devicePixelRatio, y: (r.top + r.height / 2) * window.devicePixelRatio };
+  });
+  // The page starts below the status bar.
+  const height = Number(/(\d+)x(\d+)/.exec(await shell('wm size'))[2]);
+  const bars = height - await page.evaluate(() => window.innerHeight * window.devicePixelRatio);
+  await picture('before-choosing');
+  await device.shell(`input tap ${String(Math.round(box.x))} ${String(Math.round(box.y + bars / 2))}`);
+  await sleep(3000);
+  await picture('choosing');
+  const name = (await shell('ls /sdcard/Download')).trim().split('\n').find((n) => n.endsWith('.pdf'));
+  await tap(name.slice(0, 12));
+  await until('the chosen file', async () => (await page.locator('body').innerText()).includes(name));
+});
+
+await check('the app starts the page again when Android ends its process', async () => {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Page.crash').catch(() => null);
+  await sleep(3000);
+  page = await openPage();
+  await page.locator('.app-shell').waitFor();
+  assert.ok((await shell(`pidof ${APP}`)).trim() !== '');
+});
+
+console.log(await shell(`logcat -d | grep -E "AndroidRuntime|${APP}" | tail -40`));
+await device.close();
+console.log(failed === 0 ? 'All checks passed.' : `${String(failed)} checks failed.`);
+process.exit(failed === 0 ? 0 : 1);

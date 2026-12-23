@@ -65,6 +65,7 @@ import { EditableCsvTable } from './EditableCsvTable';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { SecondaryToolsGroup } from './SecondaryToolsGroup';
 import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
+import { downloadBlob } from '@ui/utils/safeDownload';
 import { SegmentedControl } from './SegmentedControl';
 
 export interface Stage6OptionsState {
@@ -543,12 +544,7 @@ export function TeacherToolPanels({
                   onClick={() => {
                     const exp = buildLabReportAuditExport(stage6.gradeStudentLabel || 'Lab Report', labObservations);
                     const blob = new Blob([`\uFEFF${exp.csvReport}`], { type: 'text/csv;charset=utf-8' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'lab-report-audit-by-criterion.csv';
-                    a.click();
-                    window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                    downloadBlob(blob, 'lab-report-audit-by-criterion.csv');
                   }}
                 >
                   ⬇ {isAr ? 'تصدير الملاحظات حسب المعيار (CSV)' : 'Export Page-Linked Comments by Criterion (CSV)'}
@@ -1285,12 +1281,7 @@ export function TeacherToolPanels({
                   onClick={() => {
                     const csvText = `\uFEFF${exportItemModerationLogCsv(itemLog)}`;
                     const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'item-level-moderation-log.csv';
-                    a.click();
-                    window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                    downloadBlob(blob, 'item-level-moderation-log.csv');
                   }}
                 >
                   ⬇ {isAr ? 'تصدير سجل التحكيم المعتمد (CSV)' : 'Export Item-Level Arbitration Log (CSV)'}
@@ -1336,12 +1327,7 @@ export function TeacherToolPanels({
                     onClick={() => {
                       const csvText = `\uFEFF${exportModerationSampleAuditCsv(sample)}`;
                       const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = `moderation-sample-${sample.seed}.csv`;
-                      a.click();
-                      window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                      downloadBlob(blob, `moderation-sample-${sample.seed}.csv`);
                     }}
                   >
                     ⬇ {isAr ? 'تصدير سجل اختيار العينة (CSV)' : 'Export Selection Audit Trail (CSV)'}
@@ -1555,12 +1541,7 @@ export function TeacherToolPanels({
                     disabled={revPairs.length === 0}
                     onClick={() => {
                       const blob = new Blob([`\uFEFF${summary.csvReport}`], { type: 'text/csv;charset=utf-8' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = 'revised-submission-tracker.csv';
-                      a.click();
-                      window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                      downloadBlob(blob, 'revised-submission-tracker.csv');
                     }}
                   >
                     ⬇ {isAr ? 'تصدير سجل المراجعة (CSV)' : 'Export Revision Tracker (CSV)'}
@@ -1903,12 +1884,7 @@ export function TeacherToolPanels({
                     disabled={load.clusters.length === 0}
                     onClick={() => {
                       const blob = new Blob([`\uFEFF${load.csvReport}`], { type: 'text/csv;charset=utf-8' });
-                      const url = URL.createObjectURL(blob);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = 'cohort-assessment-load.csv';
-                      a.click();
-                      window.setTimeout(() => { URL.revokeObjectURL(url); }, 10_000);
+                      downloadBlob(blob, 'cohort-assessment-load.csv');
                     }}
                   >
                     ⬇ {isAr ? 'تصدير تقرير عبء المواعيد (CSV)' : 'Export Assessment Load Audit (CSV)'}

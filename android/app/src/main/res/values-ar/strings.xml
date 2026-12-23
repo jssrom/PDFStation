@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">محطة PDF</string>
+    <string name="webview_too_old">تحتاج محطة PDF إلى إصدار أحدث من «Android System WebView». حدّثه من متجر Play ثم افتح التطبيق من جديد.</string>
+</resources>

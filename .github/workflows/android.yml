@@ -1,0 +1,79 @@
+name: Android — the App That Cannot Reach the Internet
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'android/**'
+      - 'src/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'tests/android/**'
+      - 'package*.json'
+      - 'vite.config.ts'
+      - '.github/workflows/android.yml'
+  pull_request:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android App (built and tested on an emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Build the site that goes inside
+        run: npm run build:android
+      - name: Build the app
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          android/gradlew -p android --no-daemon --console=plain lintDebug assembleDebug :app:assembleRelease
+      - name: The app asks for the camera and for nothing else
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in $(find android/app/build/outputs/apk -name '*.apk'); do
+            echo "$apk ($(du -h "$apk" | cut -f1))"
+            "$tools/aapt2" dump permissions "$apk" | tee permissions.txt
+            test "$(grep '^uses-permission' permissions.txt)" = "uses-permission: name='android.permission.CAMERA'"
+          done
+      - name: Start an Android phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          image="system-images;android-36;google_apis;x86_64"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -camera-back virtualscene > emulator.log 2>&1 &
+          "$ANDROID_HOME/platform-tools/adb" wait-for-device
+          timeout 400 "$ANDROID_HOME/platform-tools/adb" shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+      - name: Test the app on it
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" install -r android/app/build/outputs/apk/debug/app-debug.apk
+          "$adb" install -r android/neighbour/build/outputs/apk/debug/neighbour-debug.apk
+          "$adb" shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+          node tests/android/app.mjs
+      - name: Keep the pictures and the app for testing
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-app
+          path: |
+            test-results/android
+            android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14

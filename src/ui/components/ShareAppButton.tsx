@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PUBLIC_ADDRESS, inAndroidApp } from '@pwa/androidApp';
 import { useI18n } from '@i18n/I18nProvider';
 import { Icon } from './Icon';
 
@@ -8,7 +9,7 @@ export function ShareAppButton({ className = 'btn btn--sm' }: { readonly classNa
   const isAr = locale === 'ar';
   const [copied, setCopied] = useState(false);
   const share = async (): Promise<void> => {
-    const url = `${window.location.origin}${import.meta.env.BASE_URL}${isAr ? 'ar/' : 'en/'}`;
+    const url = `${inAndroidApp() ? PUBLIC_ADDRESS : `${window.location.origin}${import.meta.env.BASE_URL}`}${isAr ? 'ar/' : 'en/'}`;
     const text = isAr ? 'أدوات PDF مجانية تعمل على جهازك دون رفع ملفاتك' : 'Free PDF tools that work on your device, without uploading your files';
     if (typeof navigator.share === 'function') {
       try { await navigator.share({ title: 'PDF Station', text, url }); } catch { /* closed without sharing */ }

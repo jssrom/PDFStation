@@ -38,6 +38,7 @@
     "verify": "npm run typecheck && npm run lint && npm run test:unit && npm run build",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "bump:version": "node scripts/bump-version.mjs",
+    "build:android": "node scripts/build-android-site.mjs",
     "bundle:native-ocr": "node scripts/bundle-native-ocr.mjs"
   },
   "dependencies": {

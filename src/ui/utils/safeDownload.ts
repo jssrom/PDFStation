@@ -1,5 +1,6 @@
 import type { OutputArtifact } from '@core/types';
 import { sanitizeFileName } from '@core/utils/securityUtils';
+import { inAndroidApp, saveInAndroid } from '@pwa/androidApp';
 
 const REVOKE_DELAY_MS = 60_000;
 const activeObjectUrls = new Set<string>();
@@ -32,15 +33,21 @@ function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
   }
 }
 
-export function triggerArtifactDownload(artifact: OutputArtifact): void {
-  const safeName = sanitizeFileName(artifact.fileName, extensionForMime(artifact.mimeType));
-  const blob = new Blob([artifact.buffer], { type: artifact.mimeType });
+/** Saves a file: as a download in the browser, or into the phone's Downloads in the Android app. */
+export function downloadBlob(blob: Blob, fileName: string): void {
+  if (inAndroidApp()) {
+    const isAr = document.documentElement.lang === 'ar';
+    void saveInAndroid(blob, fileName, isAr ? 'حُفظ في التنزيلات' : 'Saved in Downloads').then((saved) => {
+      if (!saved) window.alert(isAr ? 'تعذر حفظ الملف. تأكد من وجود مساحة كافية في الهاتف.' : 'The file could not be saved. Check that the phone has enough free space.');
+    });
+    return;
+  }
   const objectUrl = URL.createObjectURL(blob);
   activeObjectUrls.add(objectUrl);
 
   const anchor = document.createElement('a');
   anchor.href = objectUrl;
-  anchor.download = safeName;
+  anchor.download = fileName;
   anchor.rel = 'noopener noreferrer';
   anchor.style.display = 'none';
 
@@ -52,6 +59,10 @@ export function triggerArtifactDownload(artifact: OutputArtifact): void {
     URL.revokeObjectURL(objectUrl);
     activeObjectUrls.delete(objectUrl);
   }, REVOKE_DELAY_MS);
+}
+
+export function triggerArtifactDownload(artifact: OutputArtifact): void {
+  downloadBlob(new Blob([artifact.buffer], { type: artifact.mimeType }), sanitizeFileName(artifact.fileName, extensionForMime(artifact.mimeType)));
 }
 
 interface SaveWindow {

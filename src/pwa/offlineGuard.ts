@@ -1,3 +1,5 @@
+import { inAndroidApp } from './androidApp';
+
 export interface OfflineGuardState {
   readonly isOnline: boolean;
   readonly isServiceWorkerReady: boolean;
@@ -50,7 +52,8 @@ export class OfflineGuard {
     window.addEventListener('online', this.handleNetworkChange);
     window.addEventListener('offline', this.handleNetworkChange);
 
-    if ('serviceWorker' in navigator) {
+    if (inAndroidApp()) this.updateState({ isServiceWorkerReady: true }); // every file is inside the app
+    else if ('serviceWorker' in navigator) {
       void navigator.serviceWorker.ready.then(() => {
         this.updateState({ isServiceWorkerReady: true });
       });
