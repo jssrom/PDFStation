@@ -65,6 +65,7 @@ const openPage = async () => {
   const view = await device.webView({ pkg: APP });
   const page = await view.page();
   page.setDefaultTimeout(60_000);
+  page.on('pageerror', (error) => { console.log(`      error in the page: ${error.stack}`); });
   // The app asks before it leaves a page with open files. The tests leave on purpose.
   const leave = () => { window.addEventListener('beforeunload', (event) => { event.stopImmediatePropagation(); }, true); };
   await page.addInitScript(leave);
@@ -163,7 +164,16 @@ await check('Arabic text in a scan is read without any download', async () => {
   await page.locator('.sticky-action-bar .btn--primary').click();
   await page.getByTestId('result-card').waitFor({ timeout: 240_000 });
   await picture('scan');
+  console.log('DEBUG', await page.evaluate(() => {
+    const one = window.PdfStationApp.begin('probe.pdf', 'application/pdf');
+    const wrote = window.PdfStationApp.write(one, btoa('x'.repeat(400_000)));
+    return [one, wrote, window.PdfStationApp.save(one, 'probe')];
+  }), await shell('ls -la /sdcard/Download'));
+  console.log('DEBUG card', (await page.getByTestId('result-card').innerText()).slice(0, 600));
   await page.getByTestId('result-card').getByRole('button', { name: /^Download/ }).first().click();
+  await sleep(5000);
+  console.log('DEBUG card after', (await page.getByTestId('result-card').innerText()).slice(0, 900), await shell('ls -la /sdcard/Download'));
+  console.log('DEBUG log', await shell(`logcat -d --pid=$(pidof ${APP}) *:W | tail -25`));
   const name = await until('the scan in Downloads', async () => (await shell('ls /sdcard/Download')).split('\n').find((n) => n.startsWith('searchable-scanned') && n.endsWith('.pdf')));
   await sleep(1500);
   const doc = mupdf.Document.openDocument(await read(`/sdcard/Download/${name}`), 'application/pdf');
