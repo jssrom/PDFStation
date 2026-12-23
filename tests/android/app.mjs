@@ -135,7 +135,7 @@ await check('a result is saved into Downloads', async () => {
   await page.locator('.file-start__grid button').filter({ hasText: /smaller|compress/i }).first().click();
   await page.locator('.sticky-action-bar .btn--primary').click();
   await page.getByTestId('result-card').getByRole('button', { name: /^Download/ }).first().click();
-  const name = await until('a file in Downloads', async () => (await shell('ls /sdcard/Download')).trim().split('\n').find((n) => n.endsWith('.pdf')));
+  const name = await until('a file in Downloads', async () => (await shell('ls -1 /sdcard/Download')).trim().split('\n').find((n) => n.endsWith('.pdf')));
   await picture('saved');
   assert.equal(pagesOf(await read(`/sdcard/Download/${name}`)), 2);
 });
@@ -164,17 +164,8 @@ await check('Arabic text in a scan is read without any download', async () => {
   await page.locator('.sticky-action-bar .btn--primary').click();
   await page.getByTestId('result-card').waitFor({ timeout: 240_000 });
   await picture('scan');
-  console.log('DEBUG', await page.evaluate(() => {
-    const one = window.PdfStationApp.begin('probe.pdf', 'application/pdf');
-    const wrote = window.PdfStationApp.write(one, btoa('x'.repeat(400_000)));
-    return [one, wrote, window.PdfStationApp.save(one, 'probe')];
-  }), await shell('ls -la /sdcard/Download'));
-  console.log('DEBUG card', (await page.getByTestId('result-card').innerText()).slice(0, 600));
   await page.getByTestId('result-card').getByRole('button', { name: /^Download/ }).first().click();
-  await sleep(5000);
-  console.log('DEBUG card after', (await page.getByTestId('result-card').innerText()).slice(0, 900), await shell('ls -la /sdcard/Download'));
-  console.log('DEBUG log', await shell(`logcat -d --pid=$(pidof ${APP}) *:W | tail -25`));
-  const name = await until('the scan in Downloads', async () => (await shell('ls /sdcard/Download')).split('\n').find((n) => n.startsWith('searchable-scanned') && n.endsWith('.pdf')));
+  const name = await until('the scan in Downloads', async () => (await shell('ls -1 /sdcard/Download')).split('\n').find((n) => n.startsWith('searchable-scanned') && n.endsWith('.pdf')));
   await sleep(1500);
   const doc = mupdf.Document.openDocument(await read(`/sdcard/Download/${name}`), 'application/pdf');
   const words = doc.loadPage(0).toStructuredText('').asText().match(/[\u0621-\u064A]{3,}/g) ?? [];
