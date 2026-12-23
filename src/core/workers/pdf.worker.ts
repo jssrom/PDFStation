@@ -321,6 +321,16 @@ async function dispatchOperation(
     const res = await executeRedactionCheck(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, redactionCheck: res.check, durationMs: duration() };
   }
+  if (op.tool === 'fix-scan') {
+    const { executeFixScan } = await import('../engines/campus/fixScanEngine');
+    return { jobId, tool: op.tool, durationMs: duration(), ...(await executeFixScan(op, sourceBuffers, onProgress)) };
+  }
+  if (op.tool === 'mark-pdf' || op.tool === 'make-form') {
+    const res = op.tool === 'mark-pdf'
+      ? await (await import('../engines/everyday/pageMarksEngine')).executeMarkPdf(op, sourceBuffers, onProgress)
+      : await (await import('../engines/everyday/makeFormEngine')).executeMakeForm(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, durationMs: duration(), ...res };
+  }
   if (op.tool === 'print-preflight') {
     const { executePrintPreflight } = await import('../engines/campus/reviewPrivacyEngine');
     const preflight = await executePrintPreflight(op, sourceBuffers, onProgress);

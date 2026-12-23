@@ -37,6 +37,7 @@ export function suggestToolsForFiles(reports: readonly PdfInspectionReport[]): r
 
   if (reports.length >= 2) add('merge', `لديك ${String(reports.length)} ملفات: اجمعها في ملف واحد`, `You added ${String(reports.length)} files: combine them into one`);
   if (anyEncrypted) add('unlock', 'الملف محمي بكلمة مرور', 'The file is password-protected');
+  if (anyScanned) add('fix-scan', 'ملف ممسوح: عدّل ميله وبيّض ورقه بضغطة', 'It is a scan: straighten it and whiten the paper in one tap');
   if (anyScanned) add('offline-ocr', 'الملف صور ممسوحة: اجعل نصه قابلاً للبحث والنسخ', 'It is a scan: make its text searchable and copyable');
   if (anySigned) add('verify-signature', 'الملف موقَّع رقمياً: تحقق من التوقيع', 'It is digitally signed: check the signature');
   if (namedAsRedacted) add('check-redaction', 'يبدو أنه ملف مطموس: تأكد أن النص حُذف فعلاً', 'It looks like a redacted file: make sure the text is really gone');
@@ -45,6 +46,7 @@ export function suggestToolsForFiles(reports: readonly PdfInspectionReport[]): r
   if (anyMixedSizes) add('normalize-pages', 'صفحاته بمقاسات مختلفة', 'Its pages have different sizes');
   if (!anyScanned) add('pdf-to-word', 'حوّله إلى Word لتعديل النص', 'Turn it into Word to edit the text');
   add('sign-handwritten', 'وقّعه بخط يدك', 'Sign it by hand');
+  add('mark-pdf', 'ظلّل الكلمات واكتب ملاحظات', 'Highlight words and write notes');
   add('organize', 'رتّب الصفحات أو دوّرها أو احذف بعضها', 'Reorder, rotate or delete pages');
   add('split', 'خذ صفحات معيّنة منه', 'Take some pages out of it');
   add('compress', 'صغّر حجمه للإرسال', 'Make it smaller to send');

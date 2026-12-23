@@ -37,6 +37,10 @@ const EVERYDAY_WORDS: readonly (readonly [words: string, tools: readonly ActiveW
   ['ختم|طابع|مدفوع|stamp|seal|paid', ['quick-stamp']],
   ['علامه|شعار|لوقو|لوجو|watermark|logo|copyright', ['watermark-and-number', 'share-safe-preset']],
   ['ترقيم|رقم الصفحات|ارقام الصفحات|رقم صفحه|page number|page numbers|numbering', ['watermark-and-number', 'mixed-numbering']],
+  // Marking, making forms, fixing scans
+  ['تظليل|ظلل|تعليق|علق|ملاحظه|ملاحظات|تسطير|سطر|شطب كلمه|highlight|highlighter|comment|annotate|note|underline|strikethrough|strike', ['mark-pdf', 'highlights-to-notes']],
+  ['انشاء استماره|انشاء نموذج|اعمل استماره|اعمل نموذج|حقول تعبئه|استماره الكترونيه|make a form|create form|fillable|form fields|fillable form', ['make-form', 'fill-acroform']],
+  ['مائل|مقلوب|صفحه مائله|ظل|تبييض|تنظيف المسح|اصلاح المسح|ممسوح|سكانر|ماسح|fix scan|clean scan|crooked|tilted|straighten|deskew|shadow|scan', ['fix-scan', 'camera-scanner', 'offline-ocr', 'auto-straighten']],
   // Hiding and privacy
   ['اخفاء|اخفي|غطي|تغطيه|شطب|اسود|معلومات سريه|hide|cover|censor|black out|blackout|private', ['true-redaction', 'redact-by-search', 'check-redaction']],
   ['مشاركه|ارسال|بيانات مخفيه|اسم الكاتب|hidden data|author name|share|clean', ['share-safe-preset', 'metadata', 'flatten']],

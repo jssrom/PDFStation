@@ -1,4 +1,5 @@
 import type { RedactionCheckResult, RedactionPages } from './types.redaction';
+import type { PageWorkResult } from './types.pageWork';
 
 export type DocumentId = string & { readonly __brand: 'DocumentId' };
 export type JobId = string & { readonly __brand: 'JobId' };
@@ -228,6 +229,7 @@ export interface OperationResult {
     readonly warningNote?: string;
   };
   readonly redactionCheck?: RedactionCheckResult;
+  readonly pageWork?: PageWorkResult;
   readonly redactionPages?: RedactionPages;
   /** Words that text recognition read on pages with pictures. */
   readonly pictureTexts?: readonly { readonly page: number; readonly text: string }[];

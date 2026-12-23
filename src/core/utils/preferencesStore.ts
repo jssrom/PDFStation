@@ -50,7 +50,7 @@ export const DEFAULT_PREFS: UserPreferences = {
   documentDirection: 'auto',
 };
 
-function isValidTool(value: unknown): value is ActiveWorkspaceTool {
+export function isValidTool(value: unknown): value is ActiveWorkspaceTool {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(TOOL_MICRO_GUIDES, value);
 }
 

@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -19,6 +21,8 @@ import {
   persistSessionBackup,
   removeRecoverableDocMeta,
   restoreFilesFromSession,
+  forgetRestoredFiles,
+  loadSessionLayout,
   type RecoverableDocMeta,
 } from '@core/memory/sessionRecovery';
 import { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
@@ -40,8 +44,8 @@ import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/type
 import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
 import type { DesktopBatchProgress } from '@core/types.securityAndBatch';
-import type { RedactionCheckOperation } from '@core/types.redaction';
-import { isPanelOnlyTool, type ActiveWorkspaceTool, type UnifiedToolOperation } from '@core/types.unified';
+
+import { isPanelOnlyTool, type ActiveWorkspaceTool, type PanelOperation, type UnifiedToolOperation } from '@core/types.unified';
 import { buildSettingsLink, decodeSettingsFromLink, encodeSettingsForLink, readSettingsParam, type SettingsGroups } from '@core/utils/settingsLink';
 import { getSourceDocBadge, mapWorkerStageToPhase, truncateFilenamePreserveExt, type SourceDocBadge } from '@core/utils/docIdentity';
 import { localizeToolboxError, toolboxErrorCodeOf } from '@core/utils/errorLocalizer';
@@ -133,6 +137,7 @@ import {
   CURRENT_WHATS_NEW_VERSION,
   loadAccentPreset,
   loadThemePreference,
+  isValidTool,
   loadUserPreferences,
   recordRecentTool,
   resolveEffectiveTheme,
@@ -194,9 +199,9 @@ import { LightboxModal } from '@ui/components/LightboxModal';
 import { PanicClearButton } from '@ui/components/PanicClearButton';
 import { PrivacyBadge } from '@ui/components/PrivacyBadge';
 import { QuickViewerModal } from '@ui/components/QuickViewerModal';
-import { ResultCard } from '@ui/components/ResultCard';
 import { downloadBlob, triggerArtifactDownload } from '@ui/utils/safeDownload';
 import { ToolPanel, type ToolOptionsState } from '@ui/components/ToolPanel';
+import { useFileKeeping } from '@ui/hooks/useFileKeeping';
 import { useUndoRedo } from '@ui/hooks/useUndoRedo';
 import { buildToolOperation, type LoadedDocument } from '@ui/workspace/buildToolOperation';
 
@@ -251,6 +256,15 @@ const SETTINGS_LINK_DEFAULTS: SettingsGroups = {
   d: INITIAL_DESIGNER,
 };
 
+/** Runs once the parts beside it, which are loaded on their own, are really on the page. */
+function WhenThere({ run }: { readonly run: () => void }) {
+  useEffect(run, [run]);
+  return null;
+}
+
+const loadResultCard = () => import('@ui/components/ResultCard');
+const ResultCard = lazy(() => loadResultCard().then((m) => ({ default: m.ResultCard })));
+
 export function App() {
   const { locale, dict, toggleLocale } = useI18n();
   const isAr = locale === 'ar';
@@ -304,7 +318,7 @@ export function App() {
   const resultRef = useRef<HTMLDivElement | null>(null);
   // Set only by Run: opening an earlier result again (Undo) must not move the page.
   const [jumpToResult, setJumpToResult] = useState(false);
-  useEffect(() => {
+  const showResult = useCallback(() => {
     if (!jumpToResult) return;
     setJumpToResult(false);
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -793,7 +807,9 @@ export function App() {
           const imgMime = detectSupportedImageMime(file);
           if (imgMime !== null) {
             const buffer = await file.arrayBuffer();
-            setImages((prev) => [...prev, { id: `img-${String(Date.now())}-${Math.random().toString(36).slice(2, 7)}`, fileName: file.name, mimeType: imgMime, buffer }]);
+            const id = `img-${String(Date.now())}-${Math.random().toString(36).slice(2, 7)}`;
+            newlyBackedUp.push({ id: asDocumentId(id), fileName: file.name, blob: new Blob([buffer], { type: imgMime }), alreadyInOpfs: false });
+            setImages((prev) => [...prev, { id, fileName: file.name, mimeType: imgMime, buffer }]);
           } else {
             setErrorMsg(isAr ? `صيغة الملف "${file.name}" غير مدعومة. استخدم PDF أو صور JPG / PNG / WebP.` : `Unsupported file format "${file.name}". Please use PDF, JPEG, PNG, or WebP.`);
           }
@@ -824,6 +840,15 @@ export function App() {
     return receiveAndroidFiles(add);
   }, [ingestFiles]);
 
+  const fileKeeping = useFileKeeping({ enabled: prefs.enableSessionBackup, docs, pages: workspacePages, tool: activeTool, loadBuffer: loadDocumentBuffer });
+  // Not needed for the first screen, but fetched as soon as that is done: the internet may be gone by the time there is a result.
+  useEffect(() => {
+    const fetchIt = (): void => { void loadResultCard().catch(() => { /* asked for again with the first result */ }); };
+    // Safari has no requestIdleCallback.
+    if ('requestIdleCallback' in window) window.requestIdleCallback(fetchIt, { timeout: 2000 });
+    else setTimeout(fetchIt, 600);
+  }, []);
+
   const handleLoadSamplePdf = useCallback(async () => {
     if (loadingSample) return;
     setLoadingSample(true);
@@ -840,11 +865,23 @@ export function App() {
   }, [activeTool, dict.errors.unknownError, ingestFiles, isAr, loadingSample]);
 
   const handleRestoreSession = useCallback(async () => {
+    const layout = loadSessionLayout();
     const restored = await restoreFilesFromSession(recoverableSession);
     setRecoverableSession([]);
-    if (restored.length > 0) await ingestFiles(restored);
-    else clearRecoverableSessionMeta();
-  }, [ingestFiles, recoverableSession]);
+    if (restored.length === 0) { clearRecoverableSessionMeta(); return; }
+    const newIds = await ingestFiles(restored.map((r) => r.file));
+    await forgetRestoredFiles(recoverableSession);
+    if (layout === null) return;
+    // The pages as they were left: their order, their turns, and without the ones that were taken out.
+    const idNow = new Map(restored.map((r, i) => [String(r.id), newIds[i] ?? null]));
+    const pages = layout.pages.flatMap((p): PageReference[] => {
+      const documentId = idNow.get(p.file) ?? null;
+      const known = documentId === null ? undefined : docsRef.current.find((d) => d.id === documentId);
+      return documentId === null || (known !== undefined && p.page >= known.report.pageCount) ? [] : [{ documentId, sourcePageIndex: p.page, rotation: (((p.turn % 360) + 360) % 360) as PageRotation }];
+    });
+    if (pages.length > 0) pagesHistory.set(pages);
+    if (isValidTool(layout.tool)) selectTool(layout.tool);
+  }, [ingestFiles, pagesHistory, recoverableSession, selectTool]);
 
 
   const handleFileInputChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
@@ -1409,7 +1446,7 @@ export function App() {
 
   /** For panels that prepare their own job: the redaction check's "Remove for good". */
   const runPanelOperation = useCallback(
-    async (operation: RedactionCheckOperation) => {
+    async (operation: PanelOperation) => {
       setErrorMsg(null);
       setFailedRecovery(null);
       setResult(null);
@@ -2176,6 +2213,16 @@ export function App() {
         </button>
       )}
 
+      {fileKeeping.offer && docs.length === 0 && recoverableSession.length === 0 && (
+        <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem' }} role="status" data-testid="keep-files-offer">
+          <span>{isAr ? 'أُغلقت الصفحة في المرة الماضية وملفاتك مفتوحة، فلم تعد هنا. هل نحتفظ بها على جهازك 24 ساعة من الآن فصاعداً، لتعيدها إن أُغلقت الصفحة؟' : 'Last time the page closed while your files were open, so they are gone. Keep them on this device for 24 hours from now on, so you can bring them back?'}</span>
+          <div className="actions-row" style={{ marginBlockStart: 0 }}>
+            <button type="button" className="btn btn--sm btn--primary" onClick={() => { fileKeeping.answer(true); setPrefs((p) => ({ ...p, enableSessionBackup: true })); }}>{isAr ? 'نعم، احتفظ بها' : 'Yes, keep them'}</button>
+            <button type="button" className="btn btn--sm" onClick={() => { fileKeeping.answer(false); }}>{isAr ? 'لا، شكراً' : 'No, thanks'}</button>
+          </div>
+        </div>
+      )}
+
       {recoverableSession.length > 0 && docs.length === 0 && (
         <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem' }} role="status">
           <span>
@@ -2574,7 +2621,7 @@ export function App() {
                   ...(d.report.estimatedHasTextLayer !== undefined ? { estimatedHasTextLayer: d.report.estimatedHasTextLayer } : {}),
                 })),
               );
-              if (cleanup === null) return null;
+              if (cleanup === null || (activeTool === 'fix-scan' && cleanup.duplicateFileCount === 0)) return null;
               return (
                 <div className="alert-banner alert-banner--notice" role="status" style={{ marginBlockEnd: '0.5rem', flexWrap: 'wrap', gap: '0.45rem' }}>
                   <span>🧹 {isAr ? cleanup.messageAr : cleanup.messageEn}</span>
@@ -2675,7 +2722,7 @@ export function App() {
                       <button type="button" className="icon-btn" aria-label="Rotate 90 degrees" onClick={() => {
                         setImages((prev) => prev.map((it, i) => (i === idx ? { ...it, rotation: (((it.rotation ?? 0) + 90) % 360) as PageRotation } : it)));
                       }}>↻</button>
-                      <button type="button" className="icon-btn" aria-label="Remove image" onClick={() => { setImages((prev) => prev.filter((item) => item.id !== img.id)); }}>×</button>
+                      <button type="button" className="icon-btn" aria-label="Remove image" onClick={() => { setImages((prev) => prev.filter((item) => item.id !== img.id)); removeRecoverableDocMeta(asDocumentId(img.id)); void documentStore.remove(asDocumentId(img.id)); }}>×</button>
                     </div>
                   </li>
                 ))}
@@ -3158,6 +3205,7 @@ export function App() {
 
           {result !== null && <div ref={resultRef} className="result-anchor">{tour}</div>}
           {result !== null && (
+            <Suspense fallback={null}>
             <ResultCard
               onReportProblem={() => { setReportRequests((n) => n + 1); }}
               result={result}
@@ -3179,6 +3227,8 @@ export function App() {
               onStartOver={() => { void clearWorkspace(); }}
               {...(lastComparedDocId !== null ? { sourceBytes: docs.find((d) => d.id === lastComparedDocId)?.report.fileSizeBytes ?? 0 } : {})}
             />
+              <WhenThere run={showResult} />
+            </Suspense>
           )}
           {/* "The website rejected my file" is a question about the result, so it sits under it (suggestion 6). */}
           {result !== null && (
