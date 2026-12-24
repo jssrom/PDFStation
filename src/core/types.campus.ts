@@ -237,6 +237,13 @@ export type CampusToolOperation =
   | {
       readonly tool: 'extract-tables-csv';
       readonly documentId: DocumentId;
+      /** Left out by older saved steps, which made CSV. */
+      readonly format?: 'xlsx' | 'csv';
+      readonly outputFileName: string;
+    }
+  | {
+      readonly tool: 'pdf-to-powerpoint';
+      readonly documentId: DocumentId;
       readonly outputFileName: string;
     }
   | {

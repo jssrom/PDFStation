@@ -233,8 +233,8 @@ describe('PDF to Word', () => {
     const xml = strFromU8(unzipSync(new Uint8Array(artifacts[0]?.buffer ?? new ArrayBuffer(0)))['word/document.xml'] ?? new Uint8Array());
     expect(xml).toContain('<w:bidi/>');
     // In a right-to-left paragraph "right" means the far end, which is the left side of the page.
-    expect(xml).not.toContain('<w:jc');
-    const order = ['دراسة عن رياح الساحل في عُمان', 'أولا تتغير الرياح', 'أشهر الصيف.', 'ثانيا يغير الموسم', 'المحطة السرعة الشهر'].map((s) => extractedText.indexOf(s));
+    expect(xml).not.toContain('<w:bidi/><w:jc w:val="right"/>');
+    const order = ['دراسة عن رياح الساحل في عُمان', 'أولا تتغير الرياح', 'أشهر الصيف.', 'ثانيا يغير الموسم', 'المحطة\tالسرعة\tالشهر'].map((s) => extractedText.indexOf(s));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // Words in the middle of the page used to appear twice, and a line's last letter came loose.

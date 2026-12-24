@@ -89,6 +89,7 @@ export interface CampusOptionsState {
   readonly scannerCropInset: number;
   readonly scannerPaperSize: PaperSize;
   readonly blankWhiteRatio: number;
+  readonly tablesFormat: 'xlsx' | 'csv';
   readonly markdownText: string;
   readonly markdownDirection: 'rtl' | 'ltr';
   readonly markdownPaperSize: Exclude<PaperSize, 'FIT'>;
@@ -625,16 +626,47 @@ export function CampusToolPanels({
     );
   }
 
-  if (activeTool === 'extract-images' || activeTool === 'extract-tables-csv' || activeTool === 'print-preflight') {
+  if (activeTool === 'extract-images' || activeTool === 'print-preflight') {
     return null;
+  }
+
+  if (activeTool === 'extract-tables-csv') {
+    return (
+      <div className="tool-panel">
+        <div className="form-grid">
+          <label className="field">
+            <span>{isAr ? 'نوع الملف' : 'File type'}</span>
+            <select className="select-input" value={campus.tablesFormat} onChange={(e) => { onChange('tablesFormat', e.target.value === 'csv' ? 'csv' : 'xlsx'); }}>
+              <option value="xlsx">{isAr ? 'Excel (‎.xlsx): ورقة لكل جدول' : 'Excel (.xlsx): a sheet for each table'}</option>
+              <option value="csv">{isAr ? 'CSV: كل الأسطر في ملف نصي' : 'CSV: every line in one text file'}</option>
+            </select>
+          </label>
+        </div>
+        <p className="field-hint" style={{ margin: 0 }}>
+          {isAr
+            ? 'راجع الأرقام قبل الاعتماد عليها، فالجدول في PDF ليس إلا كلمات وخطوطاً. للملفات الممسوحة ضوئياً شغّل «استخراج النص (OCR)» أولاً.'
+            : 'Check the numbers before you rely on them: in a PDF, a table is only words and lines. For scanned files, run Extract Text (OCR) first.'}
+        </p>
+      </div>
+    );
+  }
+
+  if (activeTool === 'pdf-to-powerpoint') {
+    return (
+      <p className="field-hint" style={{ margin: 0 }}>
+        {isAr
+          ? 'تصبح كل صفحة شريحة: النص قابل للتعديل، والصور قابلة للتحريك، والألوان والخطوط والرسوم خلفية للشريحة. الصفحات الممسوحة ضوئياً تصبح صوراً.'
+          : 'Every page becomes a slide: the text can be edited and the pictures moved, while colours, lines and drawings are the background of the slide. Scanned pages become pictures.'}
+      </p>
+    );
   }
 
   if (activeTool === 'pdf-to-word') {
     return (
       <p className="field-hint" style={{ margin: 0 }}>
         {isAr
-          ? 'ينقل النص والعناوين إلى ملف Word قابل للتعديل، مع فقرات عربية من اليمين إلى اليسار. لا تُنقل الصور والجداول والتنسيق الدقيق. للملفات الممسوحة ضوئياً شغّل «استخراج النص (OCR)» أولاً.'
-          : 'Moves the text and headings into an editable Word file, with Arabic paragraphs right-to-left. Pictures, tables and exact layout are not kept. For scanned files, run Extract Text (OCR) first.'}
+          ? 'ينقل النص والعناوين والجداول والصور إلى ملف Word قابل للتعديل، مع فقرات عربية من اليمين إلى اليسار. لا يُنقل التنسيق الدقيق: الأعمدة تأتي واحداً بعد الآخر، والرسوم البيانية تصبح صوراً. للملفات الممسوحة ضوئياً شغّل «استخراج النص (OCR)» أولاً.'
+          : 'Moves text, headings, tables and pictures into an editable Word file, with Arabic paragraphs right-to-left. The exact layout is not kept: columns follow one another, and drawn charts become pictures. For scanned files, run Extract Text (OCR) first.'}
       </p>
     );
   }

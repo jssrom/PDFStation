@@ -10,7 +10,7 @@ No sign-up, no upload, no limits, no watermark. [اقرأ بالعربية](#ب�
 
 ## What you can do with it
 
-- **Everyday:** merge, split, compress, organise pages, sign, fill in, convert to Word or pictures.
+- **Everyday:** merge, split, compress, organise pages, sign, fill in, convert to Word, Excel, PowerPoint or pictures.
 - **Before you send a file:** [Check Redaction](https://jssrom.github.io/PDFStation/?tool=check-redaction) tells you whether text is still there under the black boxes, and removes it for good.
 - **Arabic that works:** text comes out in the right order, broken letters are repaired, and scanned Arabic pages become searchable.
 - **Study, teaching and print:** handouts, exam sheets, marking, booklets, and checks for print shops.
