@@ -101,6 +101,7 @@ export const INITIAL_CAMPUS: CampusOptionsState = {
   scannerCropInset: 0.04,
   scannerPaperSize: 'A4',
   blankWhiteRatio: 0.992,
+  tablesFormat: 'xlsx',
   markdownText: '',
   markdownDirection: 'ltr',
   markdownPaperSize: 'A4',

@@ -917,8 +917,14 @@ export async function buildToolOperation(
       operation = {
         tool: 'extract-tables-csv',
         documentId: primaryDoc.id,
-        outputFileName: `${baseName}-tables.csv`,
+        format: campus.tablesFormat,
+        outputFileName: `${baseName}-tables.${campus.tablesFormat}`,
       };
+      break;
+    case 'pdf-to-powerpoint':
+      if (primaryDoc === null) return;
+      await loadNeeded([primaryDoc.id]);
+      operation = { tool: 'pdf-to-powerpoint', documentId: primaryDoc.id, outputFileName: `${baseName}.pptx` };
       break;
     case 'visual-diff':
       if (firstDoc === undefined || secondDoc === undefined) {

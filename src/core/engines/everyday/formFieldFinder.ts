@@ -68,7 +68,7 @@ function findBlanksInText(lines: readonly LineOfChars[], d: FormDrawing): readon
 }
 
 /** The closed boxes that the lines of a table make. */
-function findCells(d: FormDrawing): readonly Spot[] {
+export function findCells(d: FormDrawing): readonly Spot[] {
   const near = 2.5;
   const covers = (rules: readonly Rule[], at: number, from: number, to: number): boolean => rules.some((r) => Math.abs(r.at - at) <= near && r.from <= from + near && r.to >= to - near);
   const crossing = (rules: readonly Rule[], at: number): readonly Rule[] => rules.filter((r) => r.from <= at + near && r.to >= at - near);

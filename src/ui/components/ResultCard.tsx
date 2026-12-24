@@ -29,7 +29,7 @@ import { ResultThumbnail } from './ResultThumbnail';
 import { getPostSaveLocationHint } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { inAndroidApp, shareInAndroid } from '@pwa/androidApp';
-import { canChoosePlace, downloadBlob, saveArtifactAs, triggerArtifactDownload } from '@ui/utils/safeDownload';
+import { canChoosePlace, downloadBlob, extensionForMime, saveArtifactAs, triggerArtifactDownload } from '@ui/utils/safeDownload';
 import { ShareAppButton } from './ShareAppButton';
 import { SizeLimitBar } from './SizeLimitBar';
 
@@ -49,23 +49,6 @@ function describeWhereItFits(bytes: number, isAr: boolean): string | null {
   if (bytes <= 20_000_000) return isAr ? 'يناسب البريد وواتساب' : 'Small enough for e-mail and WhatsApp';
   if (bytes <= 100_000_000) return isAr ? 'يناسب واتساب' : 'Small enough for WhatsApp';
   return null;
-}
-
-function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
-  switch (mimeType) {
-    case 'application/pdf': return '.pdf';
-    case 'application/zip': return '.zip';
-    case 'image/png': return '.png';
-    case 'image/jpeg': return '.jpg';
-    case 'text/plain': return '.txt';
-    case 'text/markdown': return '.md';
-    case 'text/csv': return '.csv';
-    case 'image/svg+xml': return '.svg';
-    case 'text/css': return '.css';
-    case 'text/calendar': return '.ics';
-    case 'application/json': return '.json';
-    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': return '.docx';
-  }
 }
 
 function probeNativeFileShare(mimeType: OutputArtifact['mimeType']): boolean {
@@ -628,7 +611,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
                     ) : (
                       <bdi>{formatBytes(artifact.byteLength)}</bdi>
                     )}
-                    {!isPdf && <> · {artifact.mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ? 'DOCX' : (artifact.mimeType.split('/')[1]?.toUpperCase() ?? 'FILE')}</>}
+                    {!isPdf && <> · {extensionForMime(artifact.mimeType).slice(1).toUpperCase()}</>}
                   </div>
                   {report !== undefined && fits !== null && <div className="field-hint" style={{ margin: 0 }}>✓ {fits}</div>}
                 </div>

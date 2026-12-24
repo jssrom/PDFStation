@@ -38,6 +38,10 @@ const DOUBLED_MARK_RX = /([\u064B-\u0652])\1|([\u0621-\u064A\u066E-\u06D3\u06FA-
 const WRONG_LETTER_RX =
   /(?<![A-Za-z\u00C0-\u024F])[\u0100-\u024F\u02B0-\u02FF](?![A-Za-z\u00C0-\u024F])|[\u0370-\u03FF]{3,}|[\uE000-\uF8FF]|[\u066E\u066F\u06A1]/g;
 
+// The letters of لا are drawn as one shape. Read backwards, "الإجمالي" becomes "اإلجمالي", which no
+// Arabic word begins with; the other joined letters of the page are then turned around as well.
+const REVERSED_LAM_ALEF_RX = /\u0627[\u0622\u0623\u0625]\u0644/g;
+
 /**
  * How damaged a page's text items look: letters lost to U+0000 (Chrome), raw glyph codes left as
  * control characters or symbols (LibreOffice vowel marks), and Latin letters stuck inside Arabic
@@ -52,6 +56,7 @@ export function textLayerPenalty(items: readonly PdfJsTextItem[]): number {
     // A letter marked as missing is honest; a wrong letter in its place is worse.
     penalty += (s.match(/\uFFFD/g) ?? []).length;
     penalty += (s.match(WRONG_LETTER_RX) ?? []).join('').length * 2;
+    penalty += (s.match(REVERSED_LAM_ALEF_RX) ?? []).length * 3;
     penalty += (s.match(CONTROL_RX) ?? []).length;
     penalty += (s.match(LATIN_GLUED_TO_ARABIC_RX) ?? []).length;
     penalty += (s.match(SYMBOL_AFTER_ARABIC_RX) ?? []).length;

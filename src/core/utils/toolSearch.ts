@@ -26,8 +26,8 @@ const EVERYDAY_WORDS: readonly (readonly [words: string, tools: readonly ActiveW
   // Reading text out
   ['تفريغ|فرغ|استخراج النص|استخراج نص|استخراج الكلام|نسخ النص|نسخ الكلام|انسخ|اقرا|قراءه النص|transcribe|copy text|extract text|read text|get text|scan to text|ocr', ['offline-ocr', 'photo-to-text', 'arabic-text-fixer', 'pdf-to-word']],
   ['وورد|ورد|word|doc|docx|قابل للتعديل|editable', ['pdf-to-word', 'office-to-pdf']],
-  ['اكسل|excel|csv|جدول|جداول|table|tables|spreadsheet', ['extract-tables-csv', 'office-to-pdf']],
-  ['بوربوينت|باوربوينت|عرض|شرائح|سلايدات|powerpoint|ppt|slides', ['office-to-pdf', 'nup-handout']],
+  ['اكسل|excel|xlsx|كشف حساب|bank statement|csv|جدول|جداول|table|tables|spreadsheet', ['extract-tables-csv', 'office-to-pdf']],
+  ['بوربوينت|باوربوينت|عرض|شرائح|سلايدات|powerpoint|ppt|pptx|slides', ['pdf-to-powerpoint', 'office-to-pdf', 'nup-handout']],
   // Writing on the page
   ['كتابه|اكتب|كتابه علي|اكتب علي|اضافه نص|اضافه كلام|write|write on|type|add text|fill|عبي|تعبئه|استماره|نموذج|form', ['type-and-fill', 'fill-acroform']],
   ['تعديل|عدل|تعديل النص|عدل النص|تغيير كلمه|غير كلمه|تصحيح|edit|edit text|change text|correct', ['fix-typo', 'type-and-fill', 'pdf-to-word']],

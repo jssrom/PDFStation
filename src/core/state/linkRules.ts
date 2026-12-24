@@ -47,6 +47,7 @@ export const SETTING_CHOICES = {
   ocrDpi: [150, 200],
   scannerFilter: ['original', 'bw-crisp', 'high-contrast', 'whiteboard-clean'],
   scannerPaperSize: ['A4', 'LETTER', 'FIT'],
+  tablesFormat: ['xlsx', 'csv'],
   markdownDirection: DIRECTIONS,
   markdownPaperSize: ['A4', 'LETTER'],
   redactionDpi: [150, 200],

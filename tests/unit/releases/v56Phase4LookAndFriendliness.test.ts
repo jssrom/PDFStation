@@ -23,7 +23,7 @@ describe('v5.6.1 Phase 4 — Look, Organization, UI Clarity & Arabic Friendlines
     expect(getToolEntry('arabic-tech-glossary').group).toBe('arabic-studio');
     expect(getToolEntry('visual-diff').group).toBe('combine-split');
     expect(getToolEntry('run-pipeline').group).toBe('convert-scan');
-    expect(TOOL_REGISTRY.length).toBe(138);
+    expect(TOOL_REGISTRY.length).toBe(139);
 
     const tokensCss = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/styles/tokens.css'), 'utf8');
     expect(tokensCss).toContain('--accent-primary: #6835df');
@@ -47,7 +47,7 @@ describe('v5.6.1 Phase 4 — Look, Organization, UI Clarity & Arabic Friendlines
     expect(wmFacts.some((f) => f.id === 'offline')).toBe(true);
     expect(wmFacts.some((f) => f.id === 'arabic-font')).toBe(true);
 
-    expect(getToolIoFlowBadge('extract-tables-csv', false)).toBe('PDF → CSV');
+    expect(getToolIoFlowBadge('extract-tables-csv', false)).toBe('PDF → Excel');
     expect(getToolIoFlowBadge('images-to-pdf', false)).toBe('Photo → PDF');
     expect(getToolIoFlowBadge('office-to-pdf', false)).toBe('Office → PDF');
 

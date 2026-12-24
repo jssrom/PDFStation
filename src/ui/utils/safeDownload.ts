@@ -16,7 +16,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', revokeAllDownloadUrls);
 }
 
-function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
+export function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
   switch (mimeType) {
     case 'application/pdf': return '.pdf';
     case 'application/zip': return '.zip';
@@ -30,6 +30,8 @@ function extensionForMime(mimeType: OutputArtifact['mimeType']): string {
     case 'text/calendar': return '.ics';
     case 'application/json': return '.json';
     case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': return '.docx';
+    case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': return '.xlsx';
+    case 'application/vnd.openxmlformats-officedocument.presentationml.presentation': return '.pptx';
   }
 }
 

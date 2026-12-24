@@ -4,7 +4,7 @@
  */
 
 type Mark =
-  | 'text' | 'arabic' | 'broken-arabic' | 'photo' | 'black' | 'lock' | 'sign' | 'stamp' | 'table' | 'number' | 'qr' | 'word' | 'excel'
+  | 'text' | 'arabic' | 'broken-arabic' | 'photo' | 'black' | 'lock' | 'sign' | 'stamp' | 'table' | 'number' | 'qr' | 'word' | 'excel' | 'slide'
   | 'image' | 'small' | 'dark' | 'highlight' | 'torn' | 'empty' | 'tilted' | 'grade' | 'bubbles' | 'search' | 'check' | 'warning' | 'contents'
   | 'grid' | 'crop' | 'card' | 'four' | 'palette' | 'clip' | 'ruler' | 'names' | 'chart' | 'question' | 'gray' | 'eye' | 'code' | 'seats' | 'two-cards';
 
@@ -59,6 +59,7 @@ export const TOOL_SCENES: Readonly<Record<string, Scene>> = {
   'extract-images': scene([['photo'], ['photo']], [['image'], ['image']]),
   'pdf-to-word': scene([['arabic']], [['word']]),
   'extract-tables-csv': scene([['table']], [['excel']]),
+  'pdf-to-powerpoint': scene([['photo'], ['chart']], [['slide']]),
   'markdown-to-pdf': scene([['code']], [['contents']]),
   'browser-batch': scene([[T], [T], [T]], [[T, 'check'], [T, 'check'], [T, 'check']]),
   'true-redaction': scene([['names']], [['black']]),
@@ -117,6 +118,7 @@ const DRAW: Readonly<Record<Mark, string>> = {
   table: `<rect x="10" y="22" width="36" height="42" rx="3" fill="none" stroke="${C.edge}" stroke-width="2"/><path d="M10 32h36M10 43h36M10 54h36M24 22v42" stroke="${C.edge}" stroke-width="1.6"/><rect x="11" y="23" width="34" height="8" fill="#e4defb"/>`,
   number: `<rect x="19" y="64" width="18" height="11" rx="5.5" fill="${C.violet}"/>${text('12', 28, 73, 9, '#fff')}`,
   qr: `<g transform="translate(27 50)" fill="${C.ink}"><path d="M0 0h7v7H0zM11 0h7v7h-7zM0 11h7v7H0zM11 11h3v3h-3zM15 15h3v3h-3z"/></g>`,
+  slide: `<rect x="6" y="20" width="32" height="17" rx="5" fill="${C.orange}"/>${text('PPT', 22, 32.5, 11, '#fff')}<rect x="10" y="46" width="36" height="24" rx="3" fill="none" stroke="${C.edge}" stroke-width="2"/>${pen('M16 63v-6M23 63v-11M30 63v-8M37 63v-4', C.violet, 3.4)}`,
   word: `<rect x="6" y="20" width="32" height="17" rx="5" fill="${C.violet}"/>${text('DOC', 22, 32.5, 11, '#fff')}${lines(48, 3)}`,
   excel: `<rect x="6" y="20" width="32" height="17" rx="5" fill="${C.green}"/>${text('XLS', 22, 32.5, 11, '#fff')}<path d="M10 50h36M10 59h36M10 68h36M22 50v18M34 50v18" stroke="${C.line}" stroke-width="2"/>`,
   small: '',

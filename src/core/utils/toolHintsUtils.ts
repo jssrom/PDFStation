@@ -78,7 +78,10 @@ export function getToolCapabilityFacts(toolId: ActiveWorkspaceTool, languagesInc
  */
 export function getToolIoFlowBadge(toolId: ActiveWorkspaceTool, isAr: boolean): string {
   const arrow = isAr ? ' ← ' : ' → ';
-  if (toolId === 'extract-tables-csv' || toolId === 'chapter-word-count') {
+  if (toolId === 'extract-tables-csv') {
+    return isAr ? `Excel${arrow}PDF` : `PDF${arrow}Excel`;
+  }
+  if (toolId === 'chapter-word-count') {
     return isAr ? `CSV${arrow}PDF` : `PDF${arrow}CSV`;
   }
   if (toolId === 'images-to-pdf' || toolId === 'id-card-merge' || toolId === 'passport-photo-sheet' || toolId === 'camera-scanner' || toolId === 'rescue-phone-photo' || toolId === 'receipts-binder') {
@@ -101,6 +104,9 @@ export function getToolIoFlowBadge(toolId: ActiveWorkspaceTool, isAr: boolean): 
   }
   if (toolId === 'pdf-to-word') {
     return isAr ? `Word${arrow}PDF` : `PDF${arrow}Word`;
+  }
+  if (toolId === 'pdf-to-powerpoint') {
+    return isAr ? `PowerPoint${arrow}PDF` : `PDF${arrow}PowerPoint`;
   }
   if (toolId === 'verify-signature' || toolId === 'check-redaction') {
     return isAr ? `تقرير${arrow}PDF` : `PDF${arrow}Report`;

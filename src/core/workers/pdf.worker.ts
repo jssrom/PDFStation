@@ -291,6 +291,16 @@ async function dispatchOperation(
     const res = await executePdfToWord(op, sourceBuffers, onProgress);
     return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
   }
+  if (op.tool === 'pdf-to-powerpoint') {
+    const { executePdfToPowerPoint } = await import('../engines/campus/pdfToPowerPointEngine');
+    const res = await executePdfToPowerPoint(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
+  if (op.tool === 'extract-tables-csv' && op.format === 'xlsx') {
+    const { executePdfToExcel } = await import('../engines/campus/pdfToExcelEngine');
+    const res = await executePdfToExcel(op, sourceBuffers, onProgress);
+    return { jobId, tool: op.tool, artifacts: res.artifacts, extractedText: res.extractedText, durationMs: duration() };
+  }
   if (op.tool === 'extract-tables-csv') {
     const { executeExtractTablesCsv } = await import('../engines/campus/extractionEngine');
     const res = await executeExtractTablesCsv(op, sourceBuffers, onProgress);
