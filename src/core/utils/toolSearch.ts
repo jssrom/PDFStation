@@ -65,6 +65,7 @@ const EVERYDAY_WORDS: readonly (readonly [words: string, tools: readonly ActiveW
   ['عدد الكلمات|كم كلمه|word count|count words', ['chapter-word-count']],
   ['درجات|تصحيح اوراق|علامات الطلاب|grades|marking', ['tap-to-grade', 'grade-report-pdf', 'bubble-answer-sheet']],
   ['حضور|غياب|attendance', ['signin-sheet-generator', 'attendance-from-scan']],
+  ['اتجاه|من اليسار|من اليمين|محاذاه|النقطه في البدايه|اقواس معكوسه|جدول معكوس|مصلح الاتجاه|direction|right to left|rtl|starts from the left|wrong side|reversed brackets|align right', ['fix-arabic-direction']],
   ['عربي مقطع|حروف مقطعه|نص معكوس|عربي معكوس|broken arabic|reversed arabic', ['bayan-arabic-studio', 'arabic-text-fixer']],
 ];
 

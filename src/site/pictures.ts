@@ -51,6 +51,7 @@ export const TOOL_SCENES: Readonly<Record<string, Scene>> = {
   'pdf-to-images': scene([['photo'], [T]], [['image'], ['image']]),
   'extract-palette': scene([['photo']], [['palette']]),
   'camera-scanner': scene([['tilted', 'dark']], [[T]]),
+  'fix-arabic-direction': scene([['arabic', 'warning']], [['arabic', 'check']]),
   'fix-scan': scene([['tilted', 'dark'], ['empty']], [[T, 'search']]),
   'offline-ocr': scene([['tilted']], [[T, 'search']]),
   'office-to-pdf': scene([['word'], ['excel']], [[T], ['table']]),

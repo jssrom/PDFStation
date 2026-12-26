@@ -12,7 +12,7 @@ No sign-up, no upload, no limits, no watermark. [اقرأ بالعربية](#ب�
 
 - **Everyday:** merge, split, compress, organise pages, sign, fill in, convert to Word, Excel, PowerPoint or pictures.
 - **Before you send a file:** [Check Redaction](https://jssrom.github.io/PDFStation/?tool=check-redaction) tells you whether text is still there under the black boxes, and removes it for good.
-- **Arabic that works:** text comes out in the right order, broken letters are repaired, and scanned Arabic pages become searchable.
+- **Arabic that works:** text comes out in the right order, broken letters are repaired, pages that start on the left are put right, and scanned Arabic pages become searchable.
 - **Study, teaching and print:** handouts, exam sheets, marking, booklets, and checks for print shops.
 
 There are more than 130 tools. It works on phones and computers, and also offline after the first visit.
@@ -64,7 +64,7 @@ The code in this repository is under the [MIT licence](./LICENSE). The finished 
 
 - **كل يوم:** دمج وتقسيم وضغط وترتيب الصفحات وتوقيع وتعبئة، وتحويل إلى وورد أو صور.
 - **قبل أن ترسل ملفاً:** [فحص الطمس](https://jssrom.github.io/PDFStation/?tool=check-redaction) يخبرك هل ما زال النص موجوداً تحت المربعات السوداء، ويحذفه نهائياً.
-- **عربية سليمة:** يخرج النص بترتيبه الصحيح، وتُصلَح الحروف المقطّعة، وتصبح الصفحات الممسوحة قابلة للبحث.
+- **عربية سليمة:** يخرج النص بترتيبه الصحيح، وتُصلَح الحروف المقطّعة، وتعود الصفحات التي تبدأ من اليسار إلى اليمين، وتصبح الصفحات الممسوحة قابلة للبحث.
 - **للدراسة والتدريس والطباعة:** ملخصات وأوراق اختبار وتصحيح وكتيبات.
 
 فيها أكثر من 130 أداة، وتعمل على الهاتف والحاسوب، وحتى دون إنترنت بعد أول زيارة.

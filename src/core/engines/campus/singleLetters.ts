@@ -1,5 +1,5 @@
 import { PDFArray, PDFDict, PDFName, PDFRawStream, decodePDFRawStream, type PDFDocument, type PDFPage } from 'pdf-lib';
-import { readPageProgram, storedLetters, type Token } from './pageProgram';
+import { readPageProgram, storedLetters, type Step, type Token } from './pageProgram';
 
 /**
  * MuPDF 1.28 forgets the width of the first letter it deletes from the middle of a run, so whatever
@@ -29,32 +29,48 @@ function bytesPerLetter(font: PDFDict): number | null {
   }
 }
 
+/** Follows which font is in use, to know how many bytes make one letter at every step of a page. */
+export class LetterSize {
+  /** null: it differs from letter to letter, or no font has been chosen yet. */
+  now: number | null = null;
+  private readonly known = new Map<PDFDict, number | null>();
+  private readonly kept: (number | null)[] = [];
+  private readonly outer: { readonly size: number | null; readonly kept: number }[] = [];
+
+  enterForm(): void { this.outer.push({ size: this.now, kept: this.kept.length }); }
+  leaveForm(): void { const back = this.outer.pop(); this.now = back?.size ?? null; this.kept.length = back?.kept ?? 0; }
+
+  /** Takes in one step. True when the step was about fonts or the saved state, and nothing else is to be done with it. */
+  follow({ op, operands, stream, resources }: Step): boolean {
+    if (op === 'q') { this.kept.push(this.now); return true; }
+    if (op === 'Q') { if (this.kept.length > (this.outer.at(-1)?.kept ?? 0)) this.now = this.kept.pop() ?? null; return true; }
+    if (op !== 'Tf' && op !== 'gs') return false;
+    // A graphics state can bring its own font.
+    const lists = resources?.lookup(N(op === 'Tf' ? 'Font' : 'ExtGState'));
+    const name = operands[0] === undefined ? '' : stream.text.slice(operands[0].from + 1, operands[0].to);
+    const entry = lists instanceof PDFDict ? lists.lookup(N(name)) : undefined;
+    const own = op === 'gs' && entry instanceof PDFDict ? entry.lookup(N('Font')) : undefined;
+    if (op === 'gs' && own === undefined) return true;
+    const font = own instanceof PDFArray ? own.lookup(0) : entry;
+    if (!(font instanceof PDFDict)) { this.now = null; return true; }
+    if (!this.known.has(font)) this.known.set(font, bytesPerLetter(font));
+    this.now = this.known.get(font) ?? null;
+    return true;
+  }
+}
+
 /** Rewrites the text of a page letter by letter. It looks the same afterwards. */
 export function writeLettersSingly(doc: PDFDocument, page: PDFPage): void {
-  const known = new Map<PDFDict, number | null>();
-  let size: number | null = null;
-  const kept: (number | null)[] = [];
-  const outer: { readonly size: number | null; readonly kept: number }[] = [];
+  const letterSize = new LetterSize();
 
   const streams = readPageProgram(doc, page, {
-    enterForm: () => { outer.push({ size, kept: kept.length }); },
-    leaveForm: () => { const back = outer.pop(); size = back?.size ?? null; kept.length = back?.kept ?? 0; },
-    step: ({ op, at, operands, stream, resources }) => {
+    enterForm: () => { letterSize.enterForm(); },
+    leaveForm: () => { letterSize.leaveForm(); },
+    step: (step) => {
+      if (letterSize.follow(step)) return;
+      const { op, at, operands, stream } = step;
+      const size = letterSize.now;
       const word = (t: Token | undefined): string => (t === undefined ? '' : stream.text.slice(t.from, t.to));
-      if (op === 'q') { kept.push(size); return; }
-      if (op === 'Q') { if (kept.length > (outer.at(-1)?.kept ?? 0)) size = kept.pop() ?? null; return; }
-      if (op === 'Tf' || op === 'gs') {
-        // A graphics state can bring its own font.
-        const lists = resources?.lookup(N(op === 'Tf' ? 'Font' : 'ExtGState'));
-        const entry = lists instanceof PDFDict ? lists.lookup(N(word(operands[0]).slice(1))) : undefined;
-        const own = op === 'gs' && entry instanceof PDFDict ? entry.lookup(N('Font')) : undefined;
-        if (op === 'gs' && own === undefined) return;
-        const font = own instanceof PDFArray ? own.lookup(0) : entry;
-        if (!(font instanceof PDFDict)) { size = null; return; }
-        if (!known.has(font)) known.set(font, bytesPerLetter(font));
-        size = known.get(font) ?? null;
-        return;
-      }
       if (size === null || !(op === 'Tj' || op === 'TJ' || op === "'" || op === '"')) return;
       const digits = size * 2;
       const singly = (t: Token): string => (storedLetters(word(t)).match(new RegExp(`.{1,${String(digits)}}`, 'g')) ?? []).map((code) => `<${code}>`).join('');

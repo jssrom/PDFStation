@@ -335,6 +335,10 @@ async function dispatchOperation(
     const { executeFixScan } = await import('../engines/campus/fixScanEngine');
     return { jobId, tool: op.tool, durationMs: duration(), ...(await executeFixScan(op, sourceBuffers, onProgress)) };
   }
+  if (op.tool === 'fix-arabic-direction') {
+    const { executeDirection } = await import('../engines/direction/directionEngine');
+    return { jobId, tool: op.tool, durationMs: duration(), ...(await executeDirection(op, sourceBuffers, onProgress)) };
+  }
   if (op.tool === 'mark-pdf' || op.tool === 'make-form') {
     const res = op.tool === 'mark-pdf'
       ? await (await import('../engines/everyday/pageMarksEngine')).executeMarkPdf(op, sourceBuffers, onProgress)

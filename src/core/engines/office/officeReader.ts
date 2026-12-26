@@ -32,7 +32,7 @@ export interface OfficePage {
 interface MuOfficePage extends MuArtPage, MuStylePage { getTransform(): readonly number[] }
 
 /** Puts the words where people see them when the page is turned or cropped. */
-function placeItems(items: readonly PdfJsTextItem[], toPage: readonly number[], origin: readonly number[], height: number): readonly PdfJsTextItem[] {
+export function placeItems(items: readonly PdfJsTextItem[], toPage: readonly number[], origin: readonly number[], height: number): readonly PdfJsTextItem[] {
   const [a = 1, b = 0, c = 0, d = -1, e = 0, f = 0] = toPage;
   const [ox = 0, oy = 0] = origin;
   const scale = Math.hypot(a, b) || 1;

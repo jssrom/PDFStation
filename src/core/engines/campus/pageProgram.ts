@@ -126,7 +126,7 @@ export interface Step {
 export interface PageReader {
   readonly step: (step: Step) => void;
   /** Before and after a reused part of the page, which is read where it is used. */
-  readonly enterForm?: () => void;
+  readonly enterForm?: (ref: PDFRef) => void;
   readonly leaveForm?: () => void;
 }
 
@@ -155,7 +155,7 @@ export function readPageProgram(doc: PDFDocument, page: PDFPage, reader: PageRea
         const form = ref instanceof PDFRef ? doc.context.lookup(ref) : undefined;
         if (ref instanceof PDFRef && form instanceof PDFRawStream && form.dict.get(N('Subtype')) === N('Form')) {
           const own = form.dict.lookup(N('Resources'));
-          reader.enterForm?.();
+          reader.enterForm?.(ref);
           read([form], own instanceof PDFDict ? own : resources, (changed) => { replaceStream(doc, ref, form, changed); }, depth + 1);
           reader.leaveForm?.();
         }
