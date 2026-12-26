@@ -1,5 +1,33 @@
 # Changelog
 
+## [5.10.0] — 2026-12-26
+
+### New
+
+- Fix Arabic Direction puts PDFs that start on the left right again, with every page shown before and after
+- PDF to Word, Excel and PowerPoint keep tables and pictures
+- Files come back after the page was closed, with their pages in order, if you want that
+- Fix a Scan in One Tap straightens, whitens, drops blank pages and makes it searchable
+- Make a Fillable Form finds the empty places by itself, in Arabic and English
+- Highlight & Comment marks words and adds notes that every PDF reader shows
+- Every release brings the Android app, signed with the project's own key
+- Share a file straight to PDF Station on Android, in an app that cannot reach the internet
+- A page for every tool in Arabic and in English, with drawings, questions and link pictures
+- Plain tool names, a search that sets things up, install, paste, share and Save as
+- Calmer look, and phone screens with one menu, one row of modes and one wide button
+- Check Redaction takes several files, looks for names and reads words in pictures
+- Share-safe copy looks for hidden text first and deletes it
+- Redaction deletes only what is covered, so the rest of the page stays searchable
+
+### Fixes
+
+- The first page loads 30 KB less
+- No download notes in the Android app, and a guide for building it
+- Hand the share-safe steps only the one file they work on
+- Letters behind a redacted word keep their place, and vowel marks go with their letter
+
+---
+
 ## [5.9.0] — 2026-12-23
 
 ### New
