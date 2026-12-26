@@ -365,6 +365,13 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         </ul>
       )}
 
+      {result.direction?.mode === 'fix' && (
+        <ul className="scan-summary">
+          {result.direction.fixedCount > 0 && <li>{isAr ? `أُصلح في الملف: ${String(result.direction.fixedCount)}. الحروف والخطوط كما هي، ويبقى النص قابلاً للبحث والنسخ.` : `Put right: ${String(result.direction.fixedCount)}. Letters and fonts are the same, and the text can still be searched and copied.`}</li>}
+          {result.direction.unchangedPages.length > 0 && <li>{isAr ? 'بقيت كما هي لأن نتيجتها لم تكن مضمونة: الصفحة ' : 'Left as they were, because the result was not certain: page '}{result.direction.unchangedPages.join(isAr ? '، ' : ', ')}</li>}
+        </ul>
+      )}
+
       {result.strippedLinksCount !== undefined && (
         <p className="alert-body">
           {isAr ? `تمت إزالة ${String(result.strippedLinksCount)} رابط تشعبي من المستند بنجاح.` : `Removed ${String(result.strippedLinksCount)} clickable hyperlink(s) from the document.`}

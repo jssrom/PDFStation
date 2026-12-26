@@ -12,6 +12,7 @@ import type { Stage5ToolOperation } from './types.student';
 import type { DesignerToolOperation } from './types.designer';
 import type { Stage6ToolOperation } from './types.teacher';
 import type { FixScanOperation, MakeFormOperation, MarkPdfOperation } from './types.pageWork';
+import type { DirectionOperation } from './types.direction';
 import type { RedactionCheckOperation } from './types.redaction';
 import type { SecurityOperation, WatermarkAndNumberingOperation } from './types.securityAndBatch';
 
@@ -27,7 +28,8 @@ export type UnifiedToolOperation =
   | RedactionCheckOperation
   | MarkPdfOperation
   | MakeFormOperation
-  | FixScanOperation;
+  | FixScanOperation
+  | DirectionOperation;
 
 export type ActiveWorkspaceTool =
   | UnifiedToolOperation['tool']
@@ -38,10 +40,10 @@ export type ActiveWorkspaceTool =
   | 'verify-signature';
 
 /** Jobs that a panel starts by itself. */
-export type PanelOperation = RedactionCheckOperation | MarkPdfOperation | MakeFormOperation | FixScanOperation;
+export type PanelOperation = RedactionCheckOperation | MarkPdfOperation | MakeFormOperation | FixScanOperation | DirectionOperation;
 
 /** Tools whose panel does all the work itself: no shared run button. */
-export type PanelOnlyTool = 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure' | 'multi-pdf-search' | 'verify-signature' | 'check-redaction' | 'mark-pdf' | 'make-form' | 'fix-scan';
+export type PanelOnlyTool = 'desktop-batch' | 'bayan-arabic-studio' | 'drawing-measure' | 'multi-pdf-search' | 'verify-signature' | 'check-redaction' | 'mark-pdf' | 'make-form' | 'fix-scan' | 'fix-arabic-direction';
 
 export function isPanelOnlyTool(tool: ActiveWorkspaceTool): tool is PanelOnlyTool {
   return (
@@ -53,7 +55,8 @@ export function isPanelOnlyTool(tool: ActiveWorkspaceTool): tool is PanelOnlyToo
     tool === 'check-redaction' ||
     tool === 'mark-pdf' ||
     tool === 'make-form' ||
-    tool === 'fix-scan'
+    tool === 'fix-scan' ||
+    tool === 'fix-arabic-direction'
   );
 }
 

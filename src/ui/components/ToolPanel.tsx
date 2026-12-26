@@ -55,6 +55,7 @@ const MultiPdfSearchPanel = lazy(() => import('./MultiPdfSearchPanel').then((m) 
 const PageMarksPanel = lazy(() => import('./PageMarksPanel').then((m) => ({ default: m.PageMarksPanel })));
 const MakeFormPanel = lazy(() => import('./MakeFormPanel').then((m) => ({ default: m.MakeFormPanel })));
 const FixScanPanel = lazy(() => import('./FixScanPanel').then((m) => ({ default: m.FixScanPanel })));
+const DirectionPanel = lazy(() => import('./DirectionPanel').then((m) => ({ default: m.DirectionPanel })));
 const RedactionCheckPanel = lazy(() => import('./RedactionCheckPanel').then((m) => ({ default: m.RedactionCheckPanel })));
 const SignatureCheckPanel = lazy(() => import('./SignatureCheckPanel').then((m) => ({ default: m.SignatureCheckPanel })));
 const CampusToolPanels = lazy(() => import('./CampusToolPanels').then((m) => ({ default: m.CampusToolPanels })));
@@ -376,6 +377,20 @@ export function ToolPanel(props: ToolPanelProps) {
             props.onStage6Change('redactSearchPatterns', words.join('\n'));
             props.onSwitchToolMode('redact-by-search');
           }}
+        />
+      );
+    }
+
+    if (activeTool === 'fix-arabic-direction') {
+      return (
+        <DirectionPanel
+          key={props.selectedDocId}
+          docKey={props.selectedDocId}
+          fileName={props.activeDocName ?? 'document.pdf'}
+          busy={props.busy}
+          loadPdfBuffer={props.loadActivePdfBuffer}
+          onRunOperation={props.onRunOperation}
+          onSwitchTool={props.onSwitchToolMode}
         />
       );
     }
