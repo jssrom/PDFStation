@@ -16,7 +16,9 @@ export type DirectionKind =
   /** %, + or - on the wrong side of its number. */
   | 'sign'
   /** The first column of an Arabic table is on the left. */
-  | 'table';
+  | 'table'
+  /** The page was designed from the left: its pictures, boxes and columns can change sides. */
+  | 'layout';
 
 /** Why something that was found is left to the person. */
 export type DirectionReason =
@@ -52,6 +54,12 @@ export interface DirectionLean {
   /** Lines whose full stop or bullet stands on the wrong side, and on the right side. */
   readonly wrongEnds: number;
   readonly rightEnds: number;
+  /** On which side of its number % stands. A file that always writes it on one side means it. */
+  readonly percentLeft: number;
+  readonly percentRight: number;
+  /** Tables whose first column certainly is on the left, and on the right. */
+  readonly tablesLeft: number;
+  readonly tablesRight: number;
 }
 
 export interface DirectionReport {

@@ -104,7 +104,7 @@ const placeOf = (m: Matrix, points: readonly (readonly [number, number])[]): Box
 const UNIT = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 
 /** MuPDF hands over a shading without counting it, so it must not be given back twice. */
-function letGoOfShade(shade: Freed): void {
+export function letGoOfShade(shade: Freed): void {
   const kind = shade.constructor as unknown as { readonly _finalizer?: { unregister(token: object): void } };
   kind._finalizer?.unregister(shade);
   (shade as unknown as { pointer: number }).pointer = 0;

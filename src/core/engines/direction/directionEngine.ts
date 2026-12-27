@@ -11,9 +11,10 @@ import { findRuledTables } from '../office/tableFinder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
 import { digitsUsed, isArabicLetter, isLatinLetter } from './directionRules';
-import { canMoveDrawings, canMoveText, canPaintEarlier, formsOf, moveOnPage, readProgram, type PageProgram } from './moveInFile';
-import { findOnPage, isArabicLine, leanOf, lookAt, planPage, type PageLook, type PagePlan, type PlannedFinding } from './pageDirection';
+import { canFlip, canMoveDrawings, canMovePictures, canMoveText, canPaintEarlier, moveOnPage, partsToChange, PartCopies, pictureAfter, placeAfter, readProgram, type PageProgram } from './moveInFile';
+import { findOnPage, leanOf, planPage, type PagePlan, type PlannedFinding } from './pageDirection';
 import { readPageLetters, type BracketMemory, type Letter, type MuDirectionDocument, type MuDirectionPage, type MuDirectionRuntime, type PageLetters, type Shape } from './pageLetters';
+import { isArabicLine, lookAt, type PageLook } from './pageLook';
 
 /**
  * Fix Arabic Direction. What Fixer (https://github.com/jssrom/fixer) does for PowerPoint and Word files,
@@ -89,13 +90,16 @@ function survey(session: Session, pdf: PDFDocument, onProgress: (share: number) 
       return found.map((f): PlannedFinding => ({ ...f, level: 'look', reason: null }));
     }
     const drawings = canMoveDrawings(program, look.page);
-    const { ofLetter, ofDrawing } = formsOf(program);
+    const pictures = canMovePictures(program, look.page);
     return found.map((f): PlannedFinding => {
       if (f.level === 'look') return f;
       const plan = planPage(look, [f]);
-      if ((!drawings && plan.drawings.size + plan.earlier.size > 0) || (plan.earlier.size > 0 && !canPaintEarlier(program, look.page, plan))) return { ...f, level: 'look', reason: 'drawing' };
-      const forms = new Set([...[...plan.letters.keys()].map(ofLetter), ...[...plan.drawings.keys()].map(ofDrawing)].filter((r) => r !== null));
-      return [...forms].some((r) => uses.of(r) > 1) ? { ...f, level: 'look', reason: 'repeated' } : f;
+      if ((!drawings && plan.drawings.size + plan.mirrored.size + plan.earlier.size > 0) || (!pictures && plan.pictures.size + plan.shadows.size > 0) || (plan.earlier.size > 0 && !canPaintEarlier(program, look.page, plan))) return { ...f, level: 'look', reason: 'drawing' };
+      if (!canFlip(program, look.page, plan.flipped)) return { ...f, level: 'look', reason: 'lone-bracket' };
+      const used = partsToChange(program, look.page, plan);
+      // The page can have its own copy of a part, unless it draws the part twice itself or finds it inside another one.
+      const shared = [...used].some((part) => uses.of(part) > 1 && !(program.ownForms.includes(part) && program.forms.filter((o) => o === part).length === 1));
+      return shared ? { ...f, level: 'look', reason: 'repeated' } : f;
     });
   });
   return { looks, findings, closed, lean };
@@ -105,12 +109,12 @@ function survey(session: Session, pdf: PDFDocument, onProgress: (share: number) 
 class UseCount {
   private counts: Map<PDFRef, number> | null = null;
   constructor(private readonly pdf: PDFDocument) {}
-  of(ref: PDFRef): number {
-    if (this.counts === null) {
-      this.counts = new Map();
-      for (let i = 0; i < this.pdf.getPageCount(); i += 1) for (const form of readProgram(this.pdf, i)?.forms ?? []) this.counts.set(form, (this.counts.get(form) ?? 0) + 1);
-    }
-    return this.counts.get(ref) ?? 0;
+  of(ref: PDFRef): number { return this.count().get(ref) ?? 0; }
+  private count(): ReadonlyMap<PDFRef, number> {
+    if (this.counts !== null) return this.counts;
+    this.counts = new Map();
+    for (let i = 0; i < this.pdf.getPageCount(); i += 1) for (const form of readProgram(this.pdf, i)?.forms ?? []) this.counts.set(form, (this.counts.get(form) ?? 0) + 1);
+    return this.counts;
   }
 }
 
@@ -284,17 +288,24 @@ const pdfNumbers = (owner: PDFDict, values: readonly number[]): PDFArray => {
   return list;
 };
 
+const shown = ({ x, width, frame }: Letter): number => Math.max(0, Math.min(x + width, frame[1]) - Math.max(x, frame[0]));
+
 /** Reads the page again and compares every letter with where it should be now. */
 function isAsPlanned(before: PageLetters, after: PageLetters, plan: PagePlan): boolean {
   if (before.letters.length !== after.letters.length || before.pictures.length !== after.pictures.length) return false;
   const lettersFit = before.letters.every((l, i) => {
     const now = after.letters[i];
-    return now !== undefined && now.char === l.char && Math.abs(now.x - l.x - (plan.letters.get(i) ?? 0)) < 0.3 && Math.abs(now.y - l.y) < 0.1;
+    return now !== undefined && now.char === l.char && (now.bracket === l.bracket) !== plan.flipped.has(i) && Math.abs(now.x - l.x - (plan.letters.get(i) ?? 0)) < 0.3 && Math.abs(now.y - l.y) < 0.1 &&
+      // As much of it can be seen as before.
+      (l.char.trim().length === 0 || Math.abs(shown(now) - shown(l)) < 0.6);
   });
+  if (!before.pictures.every(({ rect }, i) => pictureAfter(i, rect, plan).every((v, k) => Math.abs((after.pictures[i]?.rect[k] ?? Infinity) - v) < 0.5))) return false;
   if (!lettersFit || before.shapes.length !== after.shapes.length) return false;
+  // A frame may have cut off a hair of a letter at its old place.
+  const sides = (a: number, b: number): boolean => Math.min(Math.abs(a), Math.abs(b)) < 0.5 && Math.max(Math.abs(a), Math.abs(b)) < 1.5;
   const fits = (s: Shape, now: Shape | undefined): boolean => {
-    const by = plan.drawings.get(s.step) ?? 0;
-    return now !== undefined && now.colour === s.colour && Math.abs(now.rect[0] - s.rect[0] - by) < 0.5 && Math.abs(now.rect[2] - s.rect[2] - by) < 0.5 && Math.abs(now.rect[1] - s.rect[1]) < 0.3;
+    const to = placeAfter(s.step, s.rect, plan);
+    return now !== undefined && now.colour === s.colour && sides(now.rect[0] - to[0], now.rect[2] - to[2]) && Math.abs(now.rect[1] - s.rect[1]) < 0.3;
   };
   if (plan.earlier.size === 0) return before.shapes.every((s, i) => fits(s, after.shapes[i]));
   // Boxes that are painted earlier have changed places in the list, but none may be missing.
@@ -306,10 +317,12 @@ function isAsPlanned(before: PageLetters, after: PageLetters, plan: PagePlan): b
 }
 
 /** Everything beside the moved words looks as before, and the words can be seen where they stand now. */
-function looksRight(before: PagePicture, after: PagePicture, scale: number, plan: PagePlan): boolean {
+function looksRight(before: PagePicture, after: PagePicture, scale: number, plan: PagePlan, pictures: PageLetters['pictures']): boolean {
   const pad = 3;
   const around = plan.areas.flatMap(({ from, to }) => [from, to]).map((r): Rect => [(r[0] - pad) * scale, (r[1] - (r[3] - r[1]) * 0.5 - pad) * scale, (r[2] + pad) * scale, (r[3] + (r[3] - r[1]) * 0.5 + pad) * scale]);
-  for (const [step, by] of plan.drawings) for (const s of plan.shapes.filter((o) => o.step === step)) around.push([(s.rect[0] - pad) * scale, (s.rect[1] - pad) * scale, (s.rect[2] + pad) * scale, (s.rect[3] + pad) * scale], [(s.rect[0] + by - pad) * scale, (s.rect[1] - pad) * scale, (s.rect[2] + by + pad) * scale, (s.rect[3] + pad) * scale]);
+  const padded = ([x0, y0, x1, y1]: Rect): Rect => [(x0 - pad) * scale, (y0 - pad) * scale, (x1 + pad) * scale, (y1 + pad) * scale];
+  for (const s of plan.shapes) if (plan.drawings.has(s.step) || plan.mirrored.has(s.step)) around.push(padded(s.rect), padded(placeAfter(s.step, s.rect, plan)));
+  pictures.forEach(({ rect }, i) => { if (plan.pictures.has(i) || plan.shadows.has(i)) around.push(padded(rect), padded(pictureAfter(i, rect, plan))); });
   if (before.countDifferent(after, around) > Math.max(120, before.width * before.height * 0.0002)) return false;
   return plan.areas.filter((a) => a.words).every(({ from, to }) => {
     const [was, is] = [before.stats(from), after.stats(to)];
@@ -335,19 +348,28 @@ async function writeFixed(session: Session, source: Uint8Array, { looks, finding
   for (;;) {
     const pdf = await loadPdf(source);
     const plans = new Map<number, PagePlan>();
+    const uses = new UseCount(pdf);
+    const copies = new PartCopies(pdf);
     let done = 0;
     looks.forEach((look, i) => {
       const chosen = failed.has(look.pageIndex) ? [] : (findings[i] ?? []).filter((f) => f.level !== 'look' && ids.has(f.id));
       if (chosen.length === 0) return;
       const plan = planPage(look, chosen);
-      const program: PageProgram | null = readProgram(pdf, look.pageIndex);
+      let program: PageProgram | null = readProgram(pdf, look.pageIndex);
       if (!canMoveText(program, look.page)) { failed.add(look.pageIndex); return; }
+      const shared = new Set([...partsToChange(program, look.page, plan)].filter((part) => uses.of(part) > 1));
+      if (shared.size > 0) {
+        copies.giveOwn(look.pageIndex, shared);
+        program = readProgram(pdf, look.pageIndex);
+        if (!canMoveText(program, look.page)) { failed.add(look.pageIndex); return; }
+      }
       const places = withPage(session, look.pageIndex, (page) => new PagePlaces(page));
       moveOnPage(program, look.page, plan, (area) => places.storedArea(area));
       moveAreas(pdf.getPage(look.pageIndex), places, plan);
       plans.set(look.pageIndex, plan);
       done += chosen.length;
     });
+    copies.joinEqual();
     onProgress(0.4);
     if (markFile) markAsArabic(pdf);
     const bytes = await savePdfClean(pdf);
@@ -360,7 +382,7 @@ async function writeFixed(session: Session, source: Uint8Array, { looks, finding
         const after = withPage(result, index, (page) => readPageLetters(result.mupdf, page, session.brackets));
         if (look !== undefined && isAsPlanned(look.page, after, plan)) {
           const scale = Math.min(1.5, 2000 / Math.max(look.page.width, look.page.height));
-          if (looksRight(lookOf(session, index, scale), lookOf(result, index, scale), scale, plan)) continue;
+          if (looksRight(lookOf(session, index, scale), lookOf(result, index, scale), scale, plan, look.page.pictures)) continue;
         }
         failed.add(index);
         clean = false;

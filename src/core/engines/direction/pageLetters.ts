@@ -1,4 +1,5 @@
 import type { Matrix, Rect } from '../../inspection/pageCoverScan';
+import { letGoOfShade } from '../office/pageArt';
 
 /**
  * Reads what a page draws, in the order it is drawn: every letter with its exact place and width, and
@@ -46,7 +47,7 @@ export interface Letter {
   /** How far it moves the next letter on. Dots and vowel marks have none. */
   readonly width: number;
   readonly size: number;
-  /** Points on the page for one unit of text space. Moving letters in the file needs it. */
+  /** Points on the page for one unit of text space. Moving letters in the file needs it. Below zero for a letter drawn in a mirror. */
   readonly unit: number;
   /** Runs level from left to right, as nearly all text does. */
   readonly level: boolean;
@@ -58,6 +59,13 @@ export interface Letter {
   readonly visible: boolean;
   /** Which way a bracket faces on the page, whatever the file calls it. */
   readonly bracket: 'opens-right' | 'opens-left' | null;
+  /**
+   * The drawing step that paints it. Web browsers draw Arabic as shapes where a font has no bold letters,
+   * and lay the letters over it unseen.
+   */
+  readonly outline: number | null;
+  /** The frame that cuts it off, from its left to its right side. */
+  readonly frame: readonly [number, number];
 }
 
 export interface Shape {
@@ -66,12 +74,17 @@ export interface Shape {
   readonly rect: Rect;
   /** An upright box or a straight line. */
   readonly plain: boolean;
+  /** How many points it is drawn through. An arrow has few, a drawn sign has many. */
+  readonly points: number;
   /** Points on the page for one unit across in the step, or null when it is turned. */
   readonly unit: number | null;
+  /** From the places in the step to places on the page. */
+  readonly matrix: Matrix6;
   readonly colour: string;
   readonly painted: number;
 }
-export interface Picture { readonly rect: Rect; readonly painted: number }
+export type Matrix6 = readonly [number, number, number, number, number, number];
+export interface Picture { readonly rect: Rect; readonly matrix: Matrix6; readonly painted: number }
 
 export interface PageLetters {
   readonly width: number;
@@ -80,30 +93,37 @@ export interface PageLetters {
   readonly shapes: readonly Shape[];
   readonly steps: number;
   readonly pictures: readonly Picture[];
+  /** Places filled with a flow of colours or a pattern, which cannot be moved. */
+  readonly fills: readonly Rect[];
+  /** From the places in the file to the places on the page. */
+  readonly fromFile: Matrix6;
 }
 
 const BRACKET_RX = /[()[\]{}<>«»‹›﴾﴿]/;
+/** Signs that the file has no name for. Some fonts have a second bracket for capital letters that is one of them. */
+const NAMELESS_RX = /[\uE000-\uF8FF\uFFFD]/;
 
-const times = (m: Matrix, n: Matrix): readonly [number, number, number, number, number, number] => {
+const times = (m: Matrix, n: Matrix): Matrix6 => {
   const [a = 1, b = 0, c = 0, d = 1, e = 0, f = 0] = m;
   const [na = 1, nb = 0, nc = 0, nd = 1, ne = 0, nf = 0] = n;
   return [a * na + b * nc, a * nb + b * nd, c * na + d * nc, c * nb + d * nd, e * na + f * nc + ne, e * nb + f * nd + nf];
 };
 const placed = (m: Matrix, x: number, y: number): readonly [number, number] => [(m[0] ?? 1) * x + (m[2] ?? 0) * y + (m[4] ?? 0), (m[1] ?? 0) * x + (m[3] ?? 1) * y + (m[5] ?? 0)];
+const sixOf = ([a = 1, b = 0, c = 0, d = 1, e = 0, f = 0]: Matrix): Matrix6 => [a, b, c, d, e, f];
 const around = (points: readonly (readonly [number, number])[]): Rect => [
   Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1])), Math.max(...points.map((p) => p[0])), Math.max(...points.map((p) => p[1])),
 ];
 export const overlap = (a: Rect, b: Rect): Rect => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
 
-function shapesOf(path: MuPath, m: Matrix): { readonly rect: Rect; readonly plain: boolean }[] {
-  const out: { rect: Rect; plain: boolean }[] = [];
+function shapesOf(path: MuPath, m: Matrix): Pick<Shape, 'rect' | 'plain' | 'points'>[] {
+  const out: Pick<Shape, 'rect' | 'plain' | 'points'>[] = [];
   let points: (readonly [number, number])[] = [];
   let curved = false;
   const finish = (): void => {
     if (points.length >= 2) {
       const rect = around(points);
       const onEdge = (v: number, a: number, b: number): boolean => Math.abs(v - a) < 0.1 || Math.abs(v - b) < 0.1;
-      out.push({ rect, plain: !curved && points.every(([x, y]) => onEdge(x, rect[0], rect[2]) && onEdge(y, rect[1], rect[3])) });
+      out.push({ rect, points: points.length, plain: !curved && points.every(([x, y]) => onEdge(x, rect[0], rect[2]) && onEdge(y, rect[1], rect[3])) });
     }
     points = [];
     curved = false;
@@ -120,11 +140,22 @@ function shapesOf(path: MuPath, m: Matrix): { readonly rect: Rect; readonly plai
   return out;
 }
 
+/** The drawing just before some unseen letters, if it covers the same place. */
+function outlineOf(text: readonly { readonly x: number; readonly y: number; readonly width: number; readonly size: number; readonly char: string }[], drawing: { readonly step: number; readonly rect: Rect } | null): number | null {
+  const own = text.filter((l) => l.char.trim().length > 0);
+  const [first] = own;
+  if (drawing === null || first === undefined) return null;
+  const [x0, y0, x1, y1] = drawing.rect;
+  const [from, to] = [Math.min(...own.map((l) => l.x)), Math.max(...own.map((l) => l.x + l.width))];
+  const inside = x0 > from - first.size * 0.4 && x1 < to + first.size * 0.4 && y0 > first.y - first.size * 1.5 && y1 < first.y + first.size * 0.8;
+  return inside && x1 - x0 > (to - from) * 0.5 ? drawing.step : null;
+}
+
 /**
  * Draws one bracket large and looks at it. Files name brackets in Arabic text sometimes by what was
  * typed and sometimes by what is seen, and the two are opposites.
  */
-function facing(mupdf: MuDirectionRuntime, font: MuFont, gid: number, code: number): Letter['bracket'] {
+function facing(mupdf: MuDirectionRuntime, font: MuFont, gid: number, code: number, named: boolean): Letter['bracket'] {
   const size = 64;
   const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceGray, [0, 0, size * 2, size * 2], false);
   const text = new mupdf.Text();
@@ -139,6 +170,7 @@ function facing(mupdf: MuDirectionRuntime, font: MuFont, gid: number, code: numb
     const stride = pixmap.getStride();
     // The middle of the ink in every row, from the top of the bracket to its bottom.
     const rows: number[] = [];
+    let widest = 0;
     for (let y = 0; y < size * 2; y += 1) {
       let [ink, sum] = [0, 0];
       for (let x = 0; x < size * 2; x += 1) {
@@ -147,8 +179,11 @@ function facing(mupdf: MuDirectionRuntime, font: MuFont, gid: number, code: numb
         sum += dark * x;
       }
       if (ink > 200) rows.push(sum / ink);
+      widest = Math.max(widest, ink / 255);
     }
     if (rows.length < 8) return null;
+    // One thin stroke, higher than a letter: nothing else than a bracket looks like that.
+    if (!named && (rows.length < size * 0.85 || widest > size * 0.22 || Math.max(...rows) - Math.min(...rows) > size * 0.3)) return null;
     const mean = (from: number, to: number): number => { const part = rows.slice(Math.floor(rows.length * from), Math.ceil(rows.length * to)); return part.reduce((a, b) => a + b, 0) / part.length; };
 
     const bend = (mean(0, 0.12) + mean(0.88, 1)) / 2 - mean(0.4, 0.6);
@@ -168,6 +203,7 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
   const letters: (Omit<Letter, 'bracket'> & { readonly key: string | null })[] = [];
   const shapes: Shape[] = [];
   const pictures: Picture[] = [];
+  const fills: Rect[] = [];
   const clips: Rect[] = [];
   const unseen = new Map<string, { readonly font: MuFont; readonly gid: number; readonly code: number }>();
   /** The library hands over the same object for letters of the same font, so they are let go at the end. */
@@ -177,6 +213,7 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
   /** Patterns and masks are drawn apart from the page itself, so what is in them does not count. */
   let apart = 0;
   let lastText = '';
+  let lastDrawing: { readonly step: number; readonly rect: Rect } | null = null;
   const clip = (): Rect => clips.at(-1) ?? paper;
 
   const addText = (text: MuText, ctm: Matrix, visible: boolean): void => {
@@ -190,9 +227,12 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
         const m = times(trm, ctm);
         const char = unicode > 0 ? String.fromCodePoint(unicode) : '\uFFFD';
         const name = font.getName();
-        const key = BRACKET_RX.test(char) ? `${name}|${String(gid)}|${char}` : null;
-        const level = wmode === 0 && m[0] > 0.01 && Math.abs(m[1]) < m[0] * 0.01;
-        fresh.push({ index: 0, x: m[4], y: m[5], width: font.advanceGlyph(gid, wmode) * m[0], size: Math.hypot(m[2], m[3]), unit: m[0], level, char, font: name, painted, visible, key });
+        const key = BRACKET_RX.test(char) || NAMELESS_RX.test(char) ? `${name}|${String(gid)}|${char}` : null;
+        // A bracket can be drawn in a mirror so that it faces the other way.
+        const mirrored = m[0] < -0.01 && BRACKET_RX.test(char);
+        const level = wmode === 0 && (m[0] > 0.01 || mirrored) && Math.abs(m[1]) < Math.abs(m[0]) * 0.01;
+        const width = font.advanceGlyph(gid, wmode) * m[0];
+        fresh.push({ index: 0, x: mirrored ? m[4] + width : m[4], y: m[5], width: mirrored ? -width : width, size: Math.hypot(m[2], m[3]), unit: m[0], level, char, font: name, painted, visible, key, outline: null, frame: [clip()[0], clip()[2]] });
         if (key !== null && !known.has(key) && !unseen.has(key)) unseen.set(key, { font, gid, code: Math.max(0, unicode) });
       },
     });
@@ -202,16 +242,20 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
     const print = fresh.map((l) => `${l.char}${l.x.toFixed(2)},${l.y.toFixed(2)}`).join(';');
     if (print === lastText) return;
     lastText = print;
-    for (const l of fresh) letters.push({ ...l, index: letters.length });
+    const outline = visible ? null : outlineOf(fresh, lastDrawing);
+    lastDrawing = null;
+    for (const l of fresh) letters.push({ ...l, index: letters.length, outline, visible: visible || outline !== null });
   };
   const addPath = (path: MuPath, ctm: Matrix, grow: number, colour: string): void => {
     lastText = '';
     painted += 1;
     if (apart === 0) {
       const [a = 1, b = 0] = ctm;
-      for (const { rect, plain } of shapesOf(path, ctm)) {
+      const drawing = shapesOf(path, ctm);
+      lastDrawing = drawing.length > 0 && drawing.some((s) => !s.plain) ? { step: steps, rect: around(drawing.flatMap(({ rect: r }) => [[r[0], r[1]], [r[2], r[3]]] as const)) } : null;
+      for (const { rect, plain, points } of drawing) {
         const drawn = overlap([rect[0] - grow, rect[1] - grow, rect[2] + grow, rect[3] + grow], clip());
-        if (drawn[2] >= drawn[0] && drawn[3] >= drawn[1]) shapes.push({ step: steps, rect: drawn, plain, unit: Math.abs(b) < 1e-4 && Math.abs(a) > 1e-4 ? a : null, colour, painted });
+        if (drawn[2] >= drawn[0] && drawn[3] >= drawn[1]) shapes.push({ step: steps, rect: drawn, plain, points, unit: Math.abs(b) < 1e-4 && Math.abs(a) > 1e-4 ? a : null, matrix: sixOf(ctm), colour, painted });
       }
       steps += 1;
     }
@@ -219,9 +263,10 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
   };
   const addPicture = (image: { destroy(): void }, ctm: Matrix): void => {
     lastText = '';
+    lastDrawing = null;
     image.destroy();
     painted += 1;
-    if (apart === 0) pictures.push({ rect: overlap(around([[0, 0], [1, 0], [0, 1], [1, 1]].map(([x = 0, y = 0]) => placed(ctm, x, y))), clip()), painted });
+    if (apart === 0) pictures.push({ rect: overlap(around([[0, 0], [1, 0], [0, 1], [1, 1]].map(([x = 0, y = 0]) => placed(ctm, x, y))), clip()), matrix: sixOf(ctm), painted });
   };
   const pushClip = (rect: Rect): void => { clips.push(overlap(clip(), rect)); };
 
@@ -250,7 +295,8 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
     popClip: () => { clips.pop(); },
     beginMask: () => { apart += 1; },
     endMask: () => { apart = Math.max(0, apart - 1); pushClip(paper); },
-    beginTile: () => { apart += 1; return 0; },
+    fillShade: (shade: { destroy(): void }) => { letGoOfShade(shade); painted += 1; lastDrawing = null; if (apart === 0) fills.push(clip()); },
+    beginTile: () => { if (apart === 0) fills.push(clip()); apart += 1; return 0; },
     endTile: () => { apart = Math.max(0, apart - 1); },
   });
   try {
@@ -259,10 +305,13 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
   } finally {
     device.destroy();
   }
-  for (const [key, { font, gid, code }] of unseen) known.set(key, facing(mupdf, font, gid, code));
+  for (const [key, { font, gid, code }] of unseen) known.set(key, facing(mupdf, font, gid, code, !NAMELESS_RX.test(key.slice(-1))));
   for (const font of fonts) font.destroy();
   return {
-    width: paper[2], height: paper[3], steps, shapes, pictures,
-    letters: letters.map(({ key, ...l }) => ({ ...l, bracket: key === null ? null : known.get(key) ?? null })),
+    width: paper[2], height: paper[3], steps, shapes, pictures, fills, fromFile: times(sixOf(page.getTransform()), toPage),
+    letters: letters.map(({ key, ...l }) => {
+      const face = key === null ? null : known.get(key) ?? null;
+      return { ...l, bracket: l.unit > 0 || face === null ? face : face === 'opens-left' ? 'opens-right' : 'opens-left' };
+    }),
   };
 }

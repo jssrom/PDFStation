@@ -10,6 +10,7 @@ const KINDS: Readonly<Record<DirectionKind, readonly [string, string]>> = {
   brackets: ['أقواس معكوسة', 'Reversed brackets'],
   sign: ['علامة قبل الرقم', 'Sign on the wrong side of a number'],
   table: ['جدول يبدأ من اليسار', 'Table starts on the left'],
+  layout: ['اقلب تصميم الصفحة: ما على اليسار يصير على اليمين', 'Turn the page design around: what is on the left goes to the right'],
 };
 export const kindName = (kind: DirectionKind, isAr: boolean): string => KINDS[kind][isAr ? 0 : 1];
 
@@ -18,11 +19,12 @@ const REASONS: Readonly<Record<DirectionReason, readonly [string, string]>> = {
   'no-room': ['لا مكان له على اليمين: فيه نص أو صورة.', 'There is no room for it on the right: other text or a picture is there.'],
   drawing: ['معه خط أو صندوق مرسوم لا يمكن نقله معه.', 'A line or a box is drawn with it that cannot move along.'],
   repeated: ['هذا الجزء مكرر في عدة صفحات من الملف، فلا يُنقل في صفحة وحدها.', 'The file uses this part on several pages, so it cannot be moved on one alone.'],
-  'uneven-columns': ['أعمدته غير متساوية، فلا يمكن قلبه دون إعادة رسم خطوطه.', 'Its columns are not equally wide, so it cannot be turned without drawing its lines again.'],
+  'uneven-columns': ['أعمدته غير متساوية، وفيه خط أو نص أو صورة تمتد فوق أكثر من عمود، فلا يمكن قلبه.', 'Its columns are not equally wide, and a line, text or picture in it reaches over several of them, so it cannot be turned.'],
   'lone-bracket': ['فيه قوس واحد بلا مقابل، وسيظهر معكوساً لو نُقل.', 'It has a single bracket that would face the wrong way.'],
 };
 export function reasonText(finding: DirectionFinding, isAr: boolean): string {
   if (finding.reason === null) return isAr ? 'نص هذه الصفحة محفوظ بطريقة لا تسمح بنقله.' : 'The text of this page is stored in a way that does not allow moving it.';
+  if (finding.kinds.includes('layout')) return isAr ? 'تنتقل الصور والمربعات والأسهم والأعمدة إلى الجهة الأخرى. انظر إلى الصورة قبل أن تحفظ.' : 'Pictures, boxes, arrows and columns change sides. Look at the picture before you save.';
   if (finding.reason === 'your-choice' && finding.level === 'look') return isAr ? 'علامة الترقيم في أول الفقرة، ومكانها آخرها.' : 'The mark stands before the paragraph and belongs at its end.';
   return REASONS[finding.reason][isAr ? 0 : 1];
 }
