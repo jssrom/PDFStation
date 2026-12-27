@@ -158,7 +158,8 @@ export function scoreLineReversal(rawLine: string): number {
   const rawTokens = rawLine.split(/\s+/).filter((t) => ARABIC_LETTER_REGEX.test(t));
 
   for (const rawTok of rawTokens) {
-    const chars = Array.from(rawTok);
+    // A vowel mark at the end does not make "ﻼً" a word of two letters.
+    const chars = Array.from(rawTok).filter((c) => !/[\u064B-\u065F\u0670]/.test(c));
     const first = chars[0];
     const last = chars[chars.length - 1];
 

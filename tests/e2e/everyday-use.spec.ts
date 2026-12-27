@@ -1,5 +1,7 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { PDFDocument } from 'pdf-lib';
 
 /** Audit of December 2026: steps people take every day that unit tests cannot see. */
 const REPORT = path.resolve('tests/fixtures/arabic/libreoffice-report-3-pages.pdf');
@@ -271,4 +273,24 @@ test('a page for a tool leads into the app, in its own language', async ({ page 
   await page.getByRole('link', { name: /Open the tool/ }).click();
   await expect(page.locator('.tool-intro-title')).toHaveText('Merge PDFs');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
+
+test('Arabic typed into the boxes of a form is in the saved file', async ({ page }) => {
+  const blank = await PDFDocument.create();
+  const paper = blank.addPage([420, 300]);
+  for (const [i, name] of ['Name', 'City'].entries()) {
+    const box = blank.getForm().createTextField(name);
+    box.addToPage(paper, { x: 40, y: 220 - i * 50, width: 340, height: 26 });
+  }
+  await open(page, 'fill-acroform');
+  await page.locator('input[type="file"][accept*="pdf"]').first().setInputFiles({ name: 'form.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await blank.save()) });
+  await page.getByLabel('Name', { exact: true }).fill('محمد بن أحمد');
+  await page.getByLabel('City', { exact: true }).fill('مسقط Muscat 113');
+  await page.getByRole('button', { name: 'Editable copy' }).or(page.getByRole('radio', { name: 'Editable copy' })).first().click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('محمد بن أحمد');
+  await page.getByRole('button', { name: 'Fill Real AcroForm Fields', exact: true }).last().click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download', exact: true }).click()]);
+  const saved = await PDFDocument.load(fs.readFileSync(await download.path()));
+  expect(saved.getForm().getTextField('Name').getText()).toBe('محمد بن أحمد');
+  expect(saved.getForm().getTextField('City').getText()).toBe('مسقط Muscat 113');
 });

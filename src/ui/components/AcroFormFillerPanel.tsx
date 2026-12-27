@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AcroFormFieldValue } from '@core/types.everyday';
 import { useI18n } from '@i18n/I18nProvider';
 import { SegmentedControl } from './SegmentedControl';
@@ -8,6 +8,8 @@ export interface DiscoveredAcroField {
   readonly kind: 'text' | 'checkbox' | 'dropdown' | 'radio';
   readonly options: readonly string[];
   readonly required: boolean;
+  /** The most letters that the box takes, if the form says so. */
+  readonly longest?: number | undefined;
 }
 
 export interface AcroFormFillerPanelProps {
@@ -31,6 +33,9 @@ export function AcroFormFillerPanel({
   const isAr = locale === 'ar';
   const [fields, setFields] = useState<readonly DiscoveredAcroField[]>([]);
   const [loading, setLoading] = useState(false);
+  // Both are new functions on every render. Reading the form again each time would undo what was typed.
+  const latest = useRef({ loadPdfBuffer, onChangeValues });
+  useEffect(() => { latest.current = { loadPdfBuffer, onChangeValues }; });
 
   useEffect(() => {
     if (docKey === null) {
@@ -40,7 +45,7 @@ export function AcroFormFillerPanel({
     let active = true;
     const isActive = (): boolean => active;
     setLoading(true);
-    void loadPdfBuffer()
+    void latest.current.loadPdfBuffer()
       .then(async (buf) => {
         if (!isActive() || buf === null) return;
         // Dynamic import keeps pdf-lib strictly out of the initial entry bundle!
@@ -55,7 +60,7 @@ export function AcroFormFillerPanel({
           const name = f.getName();
           const required = f.isRequired();
           if (f instanceof PDFTextField) {
-            discovered.push({ name, kind: 'text', options: [], required });
+            discovered.push({ name, kind: 'text', options: [], required, longest: f.getMaxLength() });
             initialValues.push({ name, kind: 'text', value: f.getText() ?? '' });
           } else if (f instanceof PDFCheckBox) {
             discovered.push({ name, kind: 'checkbox', options: [], required });
@@ -72,7 +77,7 @@ export function AcroFormFillerPanel({
         }
         if (!isActive()) return;
         setFields(discovered);
-        onChangeValues(initialValues);
+        latest.current.onChangeValues(initialValues);
       })
       .catch(() => {
         if (isActive()) setFields([]);
@@ -81,7 +86,7 @@ export function AcroFormFillerPanel({
         if (isActive()) setLoading(false);
       });
     return () => { active = false; };
-  }, [docKey, loadPdfBuffer, onChangeValues]);
+  }, [docKey]);
 
   const valueMap = new Map(values.map((v) => [v.name, v.value]));
   const incompleteRequired = fields.filter((f) => {
@@ -157,7 +162,7 @@ export function AcroFormFillerPanel({
               return (
                 <label key={f.name} className="field">
                   <span>{f.name}{f.required ? ' *' : ''}</span>
-                  <input type="text" className="text-input" value={typeof cur === 'string' ? cur : ''} onChange={(e) => { setFieldVal(f, e.target.value); }} />
+                  <input type="text" dir="auto" maxLength={f.longest} className="text-input" value={typeof cur === 'string' ? cur : ''} onChange={(e) => { setFieldVal(f, e.target.value); }} />
                 </label>
               );
             })}

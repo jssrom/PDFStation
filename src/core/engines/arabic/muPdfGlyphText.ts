@@ -57,6 +57,7 @@ const IDENTITY: Matrix6 = [1, 0, 0, 1, 0, 0];
 const LOST = '\uFFFD';
 const ARABIC_BASE_RX = /[\u0620-\u064A\u066E-\u066F\u0671-\u06D3\u06D5\u06EE-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08C9]/;
 const MARK_RX = /^\p{M}+$/u;
+const LAM_ALEF_RX = /^\u0644\p{M}*[\u0622\u0623\u0625\u0627]/u;
 const LEADING_MARK_RX = /^\p{M}/u;
 // Letters without their dots. Real text (outside a few manuscripts) never holds these; a PDF does
 // when the dots are drawn as a separate glyph. ں is left out because Urdu ends words with it.
@@ -318,10 +319,16 @@ function nameGlyphs(glyphs: readonly Glyph[], lookup: OriginLookup): NamedGlyphs
     } else if (ARABIC_BASE_RX.test(raw) && marks.some((m) => !isMark(m))) {
       // A dot or mark nobody names: the letter under it may be a different one.
       named = false;
+    } else if (!/[\p{L}\p{N}]/u.test(raw) && !usable(fromBase) && marks.some((m) => !isMark(m) && !/\p{P}|\p{S}/u.test(m.text))) {
+      // A full stop has no dots of its own: this is a letter whose name the file does not give.
+      text = LOST;
+      named = false;
     } else if (marks.length === 0 && usable(fromBase)) {
       // LibreOffice names a glyph after its first use: every later "لا" is then called "لًا" too.
       text = raw.replace(/\p{M}/gu, (mark) => (fromBase.normalize('NFKD').includes(mark) ? mark : ''));
     }
+    // "لاً" is one glyph with a mark over it. What is said about the mark knows only one of the two letters.
+    if (LAM_ALEF_RX.test(raw) && baseLetters(text) === 'ل') text = raw;
     for (const m of marks) {
       const mark = markText(m);
       if (isMark(m) && !text.normalize('NFD').includes(mark.normalize('NFD'))) text = `${text}${mark}`;

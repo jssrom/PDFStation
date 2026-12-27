@@ -119,6 +119,12 @@ export function measureBiDiTextWidth(
   return total;
 }
 
+/** The letters of a mixed line from left to right, as the font numbers them. */
+export function encodeBiDiText(text: string, font: PDFFont, baseDir?: 'rtl' | 'ltr'): string {
+  const encoded = (part: string): string => font.encodeText(part).asString();
+  return drawableRuns(text, baseDir).map((run) => (run.kind === 'an' ? Array.from(run.text).map(encoded).join('') : encoded(run.text))).join('');
+}
+
 export interface DrawBiDiTextOptions {
   readonly x: number;
   readonly y: number;
