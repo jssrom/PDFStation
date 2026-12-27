@@ -2,7 +2,7 @@ import {
   repairAppleLigatureTranspositions,
   stripControlAndInvisibleChars,
 } from '../engines/arabic/arabicTextCore';
-import type { PdfJsTextItem, PdfJsViewport } from '../rendering/pdfjsLoader';
+import { boxOnPage, type PdfJsTextItem, type PdfJsViewport } from '../rendering/pdfjsLoader';
 import type { RedactionBox } from '../types.campus';
 import { normalizeLocalizedDigits } from './csvUtils';
 import { reverseGraphemeClusters } from './securityUtils';
@@ -193,7 +193,7 @@ function positionPageItems(
     const pdfX1 = Math.max(...corners.map((p) => p[0]));
     const pdfY1 = Math.max(...corners.map((p) => p[1]));
 
-    const [vr0, vr1, vr2, vr3] = vp.convertToViewportRectangle([pdfX0, pdfY0, pdfX1, pdfY1]);
+    const [vr0, vr1, vr2, vr3] = boxOnPage(vp, [pdfX0, pdfY0, pdfX1, pdfY1]);
     positioned.push({
       idx,
       raw: str,

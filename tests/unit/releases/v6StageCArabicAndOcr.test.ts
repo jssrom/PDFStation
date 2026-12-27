@@ -25,12 +25,7 @@ import {
 const MOCK_VP = {
   width: 595,
   height: 842,
-  convertToViewportRectangle: (rect: readonly [number, number, number, number]): readonly [number, number, number, number] => [
-    rect[0],
-    842 - rect[3],
-    rect[2],
-    842 - rect[1],
-  ],
+  convertToViewportPoint: (x: number, y: number): readonly number[] => [x, 842 - y],
 };
 
 describe('v5.0.4 Stage C Arabic Text, Search Redaction & Offline OCR Suite (F21–F24)', () => {

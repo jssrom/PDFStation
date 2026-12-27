@@ -13,7 +13,7 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { ApprovedSignaturePlacement, EverydayToolOperation } from '../../types.everyday';
-import { openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
+import { boxOnPage, openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import {
   getLocalIsoDate,
   sanitizeFileName,
@@ -462,7 +462,7 @@ export async function executeSmartSignatureLines(
               if (!SIG_LINE_REGEX.test(s) || tr === undefined) continue;
               const tx = tr[4] ?? 48;
               const ty = tr[5] ?? 100;
-              const [vr0, vr1] = vp.convertToViewportRectangle([tx, ty, tx + 100, ty + 20]);
+              const [vr0, vr1] = boxOnPage(vp, [tx, ty, tx + 100, ty + 20]);
               const xRatio = Math.max(0.05, Math.min(0.75, vr0 / Math.max(1, vp.width)));
               const yRatio = Math.max(0.05, Math.min(0.92, vr1 / Math.max(1, vp.height)));
               detected.push({
