@@ -25,6 +25,7 @@ async function change(source: ArrayBuffer, report: DirectionReport, pick: (f: Di
   if (file === undefined) throw new Error('No file');
   return { direction, file: file.buffer, text: (await extractArabicTextFromPdfBuffer(file.buffer.slice(0))).repairedText.replace(/\s+/g, ' ') };
 }
+const isDigits = (style: string) => (f: DirectionFinding): boolean => f.kinds[0] === 'digits' && f.change?.to === style;
 const isKind = (kind: string) => (f: DirectionFinding): boolean => f.kinds[0] === kind;
 
 beforeAll(() => { setBundledArabicFontBytesForTesting(read('public/fonts/DejaVuSans-ArabicLatin.ttf')); });
@@ -51,7 +52,7 @@ describe('words written with the letters of the file', () => {
 
   it('writes digits in one style and leaves those of names', async () => {
     const source = fixture('chrome-two-fonts');
-    const { text } = await change(source, await check(source), isKind('digits'));
+    const { text } = await change(source, await check(source), isDigits('123'));
     expect(text).toContain('إلى 375 زائراً');
     expect(text).toContain('الساعة 9:30');
     expect(text).toContain('Office 365');
@@ -61,7 +62,7 @@ describe('words written with the letters of the file', () => {
   it('corrects hamza mistakes, and several changes at once', async () => {
     const source = fixture('chrome-two-fonts');
     const report = await check(source);
-    const { direction, file, text } = await change(source, report, () => true);
+    const { direction, file, text } = await change(source, report, (f) => f.kinds[0] !== 'digits' || f.change?.to === '123');
     expect(direction.unchangedPages).toEqual([]);
     for (const words of ['استخدام المبنى', 'اليوم الأول', 'الاجتماع مع الإدارة', 'إن شاء الله ينتهي', 'أي شيء يمنع', 'إرسال الملاحظات إلى المدير']) expect(text).toContain(words);
     expect((await check(file)).findings).toEqual([]);
@@ -72,7 +73,7 @@ describe('words written with the letters of the file', () => {
     const report = await check(source);
     const years = report.findings.find(isKind('range'));
     expect(years).toMatchObject({ level: 'choice', change: { from: '2026-2020', to: '2020-2026' } });
-    expect(report.findings.find(isKind('digits'))).toMatchObject({ level: 'look', reason: 'no-letters' });
+    expect(report.findings.find(isDigits('123'))).toMatchObject({ level: 'look', reason: 'no-letters' });
     const { direction, file } = await change(source, report, isKind('range'));
     expect(direction).toMatchObject({ newWords: 1, unchangedPages: [] });
     expect((await check(file)).findings.some(isKind('range'))).toBe(false);

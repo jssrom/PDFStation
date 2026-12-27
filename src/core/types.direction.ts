@@ -121,7 +121,7 @@ export interface FileLetters {
   /** The font of most Arabic words, and the others that look different. */
   readonly mainFont: string;
   readonly otherFonts: readonly string[];
-  /** The way in which the file writes most of its numbers, when it uses both. */
+  /** The way in which most lines of the file write their numbers, or null when there is only one. */
   readonly digits: '123' | '١٢٣' | null;
 }
 

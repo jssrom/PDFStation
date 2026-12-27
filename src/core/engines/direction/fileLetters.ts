@@ -1,4 +1,4 @@
-import { PDFDict, PDFName, PDFRef, type PDFDocument } from 'pdf-lib';
+import { PDFDict, PDFName, type PDFDocument } from 'pdf-lib';
 import type { FaceLetters, LetterShape, ShapeSign } from '../../types.direction';
 import type { Rect } from '../../inspection/pageCoverScan';
 import { groupsOf, plainLetters, unitsOf, VOWEL_MARK_RX, type LetterForm, type WordUnit } from './arabicForms';
@@ -39,6 +39,16 @@ export function lookOfFont(font: PDFDict): FontLook {
   const look = { family: fontFamily(name), bold: /bold|black|heavy|demi/i.test(name), italic: /italic|oblique/i.test(name) };
   looks.set(font, look);
   return look;
+}
+
+const refs = new WeakMap<PDFDict, string | null>();
+/** Where a font is in the file, such as "12 0 R". Finding it takes a walk through the whole file, so it is done once. */
+export function refOfFont(pdf: PDFDocument, font: PDFDict): string | null {
+  const known = refs.get(font);
+  if (known !== undefined) return known;
+  const ref = pdf.context.getObjectRef(font)?.toString() ?? null;
+  refs.set(font, ref);
+  return ref;
 }
 
 // --- Words of a page ------------------------------------------------------------------------------------------
@@ -170,10 +180,6 @@ export class LetterCollector {
     return face;
   }
 
-  refOf(font: PDFDict): string | null {
-    const ref = this.pdf.context.getObjectRef(font);
-    return ref instanceof PDFRef ? ref.toString() : null;
-  }
 
   /** Adds what one page shows. `draw` makes a picture of every sign that was not seen before. */
   add(look: PageLook, written: readonly (WrittenLetter | null)[], draw: DrawLetters): void {
@@ -208,7 +214,7 @@ export class LetterCollector {
     const placed: ShapeSign[] = [];
     letters.forEach((l, i) => {
       const w = codes[i];
-      const ref = w === undefined || w === null ? null : this.refOf(w.font);
+      const ref = w === undefined || w === null ? null : refOfFont(this.pdf, w.font);
       if (l === undefined || w === undefined || w === null || ref === null || this.faceOf(w.font) !== face || Math.abs(l.size - first.size) > 0.01) return;
       const advance = widthOfCode(w.font, w.code);
       if (advance === null) return;

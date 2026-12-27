@@ -14,7 +14,7 @@ import { plainLetters } from './arabicForms';
 import { findBroken } from './brokenLines';
 import { expectedLetters, planChanges, planLines, together, type ChangePlan } from './changeWords';
 import { digitsUsed, isArabicLetter, isLatinLetter } from './directionRules';
-import { fontFamily, LetterCollector, textOfWord, wordsOfPage, writtenLetters } from './fileLetters';
+import { fontFamily, LetterCollector, refOfFont, textOfWord, wordsOfPage, writtenLetters } from './fileLetters';
 import { canFlip, canMoveDrawings, canMovePictures, canMoveText, canPaintEarlier, moveOnPage, partsToChange, PartCopies, pictureAfter, placeAfter, readProgram, type PageProgram } from './moveInFile';
 import { findOnPage, leanOf, planPage, type PagePlan, type PlannedFinding } from './pageDirection';
 import { readPageLetters, type BracketMemory, type Letter, type MuDirectionDocument, type MuDirectionPage, type MuDirectionRuntime, type PageLetters, type Shape } from './pageLetters';
@@ -129,8 +129,8 @@ class UseCount {
 const NO_LETTERS: FileLetters = { faces: [], mainFont: '', otherFonts: [], digits: null };
 
 /** Collects the letters of the file, when there is something they could be used for. */
-function studyLetters(session: Session, pdf: PDFDocument, looks: readonly PageLook[], onProgress: (share: number) => void): FileLetters | null {
-  const arabic = looks.filter((l) => isArabicText(l.page.letters) && findBroken(l).length === 0);
+function studyLetters(session: Session, pdf: PDFDocument, looks: readonly PageLook[], broken: ReadonlySet<PageLook>, onProgress: (share: number) => void): FileLetters | null {
+  const arabic = looks.filter((l) => isArabicText(l.page.letters) && !broken.has(l));
   const fonts = new Set(arabic.flatMap((l) => l.page.letters.filter((o) => o.visible && isArabicLetter(o.char)).map((o) => fontFamily(o.font))));
   const rare = digitsOf(looks);
   const misspelled = (look: PageLook): boolean => {
@@ -157,14 +157,15 @@ function wordsOn(pdf: PDFDocument, look: PageLook, letters: FileLetters, uses: U
     const mine = form === null || uses.of(form) <= 1 || (program.ownForms.includes(form) && program.forms.filter((o) => o === form).length === 1);
     return strings.flatMap((s) => s.codes.map(() => mine));
   });
-  return { program, words: findWords(look, program, writtenLetters(program), letters, (w) => pdf.context.getObjectRef(w.font)?.toString() ?? null, (list) => list.every((i) => open[i] === true)) };
+  return { program, words: findWords(look, program, writtenLetters(program), letters, (w) => refOfFont(pdf, w.font), (list) => list.every((i) => open[i] === true)) };
 }
 
 /** Offers for the whole file. */
 function findNewWords(session: Session, pdf: PDFDocument, looks: readonly PageLook[], onProgress: (share: number) => void): { readonly letters: FileLetters | null; readonly findings: readonly DirectionFinding[] } {
-  const letters = studyLetters(session, pdf, looks, onProgress);
+  const broken = new Set(looks.filter((l) => findBroken(l).length > 0));
+  const letters = studyLetters(session, pdf, looks, broken, onProgress);
   const uses = new UseCount(pdf);
-  const findings = looks.filter((l) => letters !== null || mayTurnYears(l) || findBroken(l).length > 0).flatMap((look) => wordsOn(pdf, look, letters ?? NO_LETTERS, uses)?.words.findings ?? []);
+  const findings = looks.filter((l) => letters !== null || mayTurnYears(l) || broken.has(l)).flatMap((look) => wordsOn(pdf, look, letters ?? NO_LETTERS, uses)?.words.findings ?? []);
   return { letters, findings };
 }
 

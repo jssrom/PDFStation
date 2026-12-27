@@ -56,7 +56,7 @@ export function changeLine(f: DirectionFinding, isAr: boolean): string | null {
   return isAr ? `${name} (يمكن تغيير ${String(can)} من ${String(all)})` : `${name} (${String(can)} of ${String(all)} can be changed)`;
 }
 
-export interface FileOffer { readonly id: string; readonly ids: readonly string[]; readonly label: string; readonly hint: string }
+export interface FileOffer { readonly id: string; readonly ids: readonly string[]; /** Findings that say the opposite: one of the two can be ticked. */ readonly instead?: readonly string[]; readonly label: string; readonly hint: string }
 
 /** Offers that make sense for the whole file at once. */
 export function fileOffers(report: DirectionReport, isAr: boolean): readonly FileOffer[] {
@@ -75,8 +75,16 @@ export function fileOffers(report: DirectionReport, isAr: boolean): readonly Fil
         : `${String(can)} of ${String(all)} words, with the letters that are in your file.${can < all ? ' The rest stays: a letter of it is not in the file, or its line has no room.' : ''}`,
     });
   }
-  const digits = of('digits');
-  if (digits.length > 0) out.push({ id: 'digits', ids: digits.map((f) => f.id), label: isAr ? `اكتب كل الأرقام هكذا: ${report.letters?.digits ?? ''}` : `Write all numbers like this: ${report.letters?.digits ?? ''}`, hint: isAr ? `أرقام تتغير: ${String(words(digits))}. أرقام الأسماء مثل Office 365 تبقى.` : `${String(words(digits))} to change. Numbers in names such as Office 365 stay.` });
+  for (const style of ['123', '١٢٣']) {
+    const digits = of('digits').filter((f) => f.change?.to === style);
+    if (digits.length === 0) continue;
+    const count = String(words(digits));
+    out.push({
+      id: `digits-${style}`, ids: digits.map((f) => f.id), instead: of('digits').filter((f) => f.change?.to !== style).map((f) => f.id),
+      label: isAr ? `اكتب كل الأرقام هكذا: ${style}` : `Write all numbers like this: ${style}`,
+      hint: isAr ? `أرقام تتغير: ${count}. أرقام الأسماء مثل Office 365 تبقى.` : `${count} to change. Numbers in names such as Office 365 stay.`,
+    });
+  }
   const spelling = of('spelling');
   if (spelling.length > 0) {
     const pairs = [...new Set(spelling.map((f) => fromTo(f.change?.from ?? '', f.change?.to ?? '', isAr)))];

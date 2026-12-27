@@ -107,11 +107,13 @@ function findOn(look: PageLook, written: readonly (WrittenLetter | null)[], lett
     });
     const numbers = numbersOf(s.line);
     if (letters.digits !== null && (isArabicLine(s) || (s.signs.latin === 0 && s.signs.arabic === 0))) {
-      const wrong = letters.digits === '123' ? INDIC_RX : WESTERN_RX;
+      // Both ways are offered. Which of them the file should have is a matter of taste.
       for (const n of numbers) {
         const [first, last] = [n.clusters[0], n.clusters.at(-1)];
-        if (first === undefined || last === undefined || !wrong.test(n.text) || (letters.digits === '١٢٣' && belongsToName(s.line, n))) continue;
-        out.push({ kind: 'digits', key: 'n', line: s, letters: n.clusters.flatMap((c) => c.letters), x0: first.x0, x1: last.x1, from: n.text, to: letters.digits === '123' ? toWestern(n.text) : toIndic(n.text), word: null });
+        if (first === undefined || last === undefined) continue;
+        const place = { kind: 'digits', line: s, letters: n.clusters.flatMap((c) => c.letters), x0: first.x0, x1: last.x1, from: n.text, word: null } as const;
+        if (INDIC_RX.test(n.text)) out.push({ ...place, key: 'n1', to: toWestern(n.text) });
+        if (WESTERN_RX.test(n.text) && !belongsToName(s.line, n)) out.push({ ...place, key: 'n2', to: toIndic(n.text) });
       }
     }
     if (!isArabicLine(s)) continue;
@@ -222,9 +224,9 @@ export function findWords(look: PageLook, program: PageProgram, written: readonl
   const phrases = phrasesOf(look, found.filter((f) => f.kind === 'font'));
   // "9:30" is one number for whoever reads it.
   const joined: Found[][] = [];
-  for (const f of found.filter((o) => o.kind === 'digits').sort((a, b) => a.line.line.y - b.line.line.y || a.x0 - b.x0)) {
+  for (const f of found.filter((o) => o.kind === 'digits').sort((a, b) => a.key.localeCompare(b.key) || a.line.line.y - b.line.line.y || a.x0 - b.x0)) {
     const last = joined.at(-1)?.at(-1);
-    if (last !== undefined && last.line === f.line && f.x0 - last.x1 < f.line.line.size * 0.6 && !f.line.line.clusters.some((c) => c.kind === 'space' && c.x0 > last.x0 && c.x1 < f.x1)) joined.at(-1)?.push(f); else joined.push([f]);
+    if (last !== undefined && last.key === f.key && last.line === f.line && f.x0 - last.x1 < f.line.line.size * 0.6 && !f.line.line.clusters.some((c) => c.kind === 'space' && c.x0 > last.x0 && c.x1 < f.x1)) joined.at(-1)?.push(f); else joined.push([f]);
   }
   const holdTogether = (): void => {
     for (const number of joined) if (number.some((f) => possible.get(f) !== true)) for (const f of number) possible.set(f, false);
@@ -272,7 +274,7 @@ export function findWords(look: PageLook, program: PageProgram, written: readonl
       id: first === undefined ? '' : idOf(first), pageIndex: look.pageIndex, kinds: [first?.kind ?? 'font'], text: first?.kind === 'spelling' || first?.kind === 'range' ? first.to : wordsInOrder(list, words),
       box: { x: x0 / width, y: y0 / height, w: (x1 - x0) / width, h: (y1 - y0) / height },
       level: can > 0 ? 'choice' : 'look', reason: can > 0 ? 'your-choice' : crowded.has(first?.key ?? '') ? 'no-space' : 'no-letters',
-      change: { from: first?.kind === 'digits' ? '' : first?.from ?? '', to: first?.kind === 'digits' ? letters.digits ?? '' : first?.to ?? '', can, all: list.length },
+      change: { from: first?.kind === 'digits' ? '' : first?.from ?? '', to: first?.kind === 'digits' ? (first.key === 'n1' ? '123' : '١٢٣') : first?.to ?? '', can, all: list.length },
     };
   });
 
@@ -292,7 +294,9 @@ export function findWords(look: PageLook, program: PageProgram, written: readonl
   });
   const linesFor = (ids: ReadonlySet<string>): readonly BrokenLine[] =>
     broken.filter((b) => ids.has(`${String(look.pageIndex)}-${b.kind === 'broken' ? 'x' : 'g'}`) && isOpen(lettersOf(b.line)) && canWrite(program, look.page, lettersOf(b.line)));
-  return { findings: [...again, ...findings], changesFor, linesFor };
+  // As they come on the page: from the top, and in a line from the right.
+  const inOrder = [...findings].sort((a, b) => (Math.abs(a.box.y - b.box.y) > 0.004 ? a.box.y - b.box.y : b.box.x + b.box.w - a.box.x - a.box.w));
+  return { findings: [...again, ...inOrder], changesFor, linesFor };
 }
 
 /** Words of one font that follow each other in a paragraph, with no word of another font between them. */

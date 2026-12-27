@@ -97,11 +97,14 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(findings.filter((f) => f.level === 'fix').map((f) => f.id)));
   const [markFile, setMarkFile] = useState(true);
   const [allPages, setAllPages] = useState(false);
+  // Digits are offered in both styles. Only the style that was chosen is listed on the pages.
+  const digits = findings.find((f) => f.kinds.includes('digits') && ticked.has(f.id))?.change?.to ?? null;
   const pages = useMemo(() => {
     const byPage = new Map<number, DirectionFinding[]>();
-    for (const f of findings) byPage.set(f.pageIndex, [...(byPage.get(f.pageIndex) ?? []), f]);
+    const canChoose = findings.some((f) => f.kinds.includes('digits') && f.level !== 'look');
+    for (const f of findings) if (!f.kinds.includes('digits') || (canChoose ? f.change?.to === digits : f.change?.to === '123')) byPage.set(f.pageIndex, [...(byPage.get(f.pageIndex) ?? []), f]);
     return [...byPage].sort(([a], [b]) => a - b);
-  }, [findings]);
+  }, [findings, digits]);
   const [openPage, setOpenPage] = useState<number | null>(() => pages.find(([, list]) => list.some((f) => f.level === 'fix'))?.[0] ?? null);
   const sure = findings.filter((f) => f.level === 'fix').length;
   const offers = fileOffers(report, isAr);
@@ -109,9 +112,10 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   const marks = markFile && report.needsMarking;
   const chosen = findings.filter((f) => ticked.has(f.id));
 
-  const tick = (ids: readonly string[], on: boolean): void => {
+  const tick = (ids: readonly string[], on: boolean, instead: readonly string[] = []): void => {
     setTicked((now) => {
       const next = new Set(now);
+      if (on) for (const id of instead) next.delete(id);
       for (const id of ids) if (on) next.add(id); else next.delete(id);
       return next;
     });
@@ -138,6 +142,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
               ? (isAr ? `الاتجاه سليم. تحتاج نظرتك: ${String(open)}` : `The direction is right. ${String(open)} for you to look at`)
               : (isAr ? '✓ لا مشاكل في اتجاه هذا الملف' : '✓ No direction problems in this file')}
         </strong>
+        {offers.some((o) => o.id !== 'layout') && <span>{isAr ? 'وتحت القائمة تغييرات أخرى يمكنك اختيارها.' : 'Below the list there are other changes you can choose.'}</span>}
       </div>
 
       {shown.map(([pageIndex, list]) => {
@@ -195,7 +200,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
             const on = o.ids.filter((id) => ticked.has(id)).length;
             return (
               <label key={o.id} className="checkbox-label">
-                <input type="checkbox" checked={on === o.ids.length} ref={(box) => { if (box !== null) box.indeterminate = on > 0 && on < o.ids.length; }} onChange={(e) => { tick(o.ids, e.target.checked); }} />
+                <input type="checkbox" checked={on === o.ids.length} ref={(box) => { if (box !== null) box.indeterminate = on > 0 && on < o.ids.length; }} onChange={(e) => { tick(o.ids, e.target.checked, o.instead); }} />
                 <span>
                   {o.label}
                   <small className="field-hint direction-hint">{o.hint}</small>

@@ -70,7 +70,8 @@ describe('the rules, with the examples published with them', () => {
     const { findings } = await check(read('direction/chrome-rules.pdf'));
     const lists = [[cases.startsWithEndMark, 'order'], [cases.hasReversedBrackets, 'brackets'], [cases.hasMisplacedNumberSign, 'sign']] as const;
     lists.forEach(([list, kind], page) => {
-      const found = findings.filter((f) => f.pageIndex === page);
+      // Digits and years are offers of their own, with tests of their own.
+      const found = findings.filter((f) => f.pageIndex === page && !f.kinds.some((k) => k === 'digits' || k === 'range'));
       expect(found.every((f) => f.kinds.includes(kind) && f.kinds.length === 1), kind).toBe(true);
       // A line that is mostly English is left alone, whatever is in it.
       expect(found.length, kind).toBe(list.filter(([text, wrong]) => wrong && isArabicParagraph(text)).length);

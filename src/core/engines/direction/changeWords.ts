@@ -52,7 +52,7 @@ function itemsOf({ line, words }: LineChange): readonly Item[] {
     const change = changeOf(c);
     const gap = last === undefined ? 0 : last.x0 - c.x1;
     const spaced = gap > c.size * 0.14;
-    if (last !== undefined && !spaced && last.change === change) { last.clusters.push(c); last.x0 = Math.min(last.x0, c.x0); continue; }
+    if (last !== undefined && last.change === change && (!spaced || change !== null)) { last.clusters.push(c); last.x0 = Math.min(last.x0, c.x0); continue; }
     out.push({ clusters: [c], change, x0: c.x0, x1: c.x1, gap, loose: spaced });
   }
   return out;
