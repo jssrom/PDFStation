@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { asDocumentId, asJobId, type JobId } from '@core/types';
 import type { DirectionFinding, DirectionOperation, DirectionReport } from '@core/types.direction';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
-import { kindName, listOfPages, problemsInArabic, readable, readyList, reasonText } from '@core/utils/directionText';
+import { changeLine, fileOffers, isOffer, kindName, listOfPages, problemsInArabic, readable, readyList, reasonText } from '@core/utils/directionText';
 import { localizeToolboxError } from '@core/utils/errorLocalizer';
 import { buildCleanOutputName } from '@core/utils/securityUtils';
 import { pdfWorkerPool } from '@core/workers/workerPool';
@@ -22,7 +22,7 @@ type State =
 function startJob(docKey: string, buffer: ArrayBuffer, more: Partial<DirectionOperation>, onProgress: (percent: number) => void) {
   const documentId = asDocumentId(docKey);
   const jobId = asJobId(`direction-${docKey}-${String(Date.now())}-${more.mode ?? 'check'}`);
-  const operation: DirectionOperation = { tool: 'fix-arabic-direction', documentId, mode: 'check', ids: [], lean: null, markFile: false, pageIndex: 0, outputFileName: '', ...more };
+  const operation: DirectionOperation = { tool: 'fix-arabic-direction', documentId, mode: 'check', ids: [], lean: null, letters: null, markFile: false, pageIndex: 0, outputFileName: '', ...more };
   return { jobId, result: pdfWorkerPool.execute({ type: 'EXECUTE_OPERATION', jobId, operation, sourceBuffers: { [documentId]: buffer } }, onProgress) };
 }
 
@@ -81,15 +81,14 @@ interface FoundProps extends Omit<DirectionPanelProps, 'docKey'> {
 
 const PAGES_AT_FIRST = 12;
 
-/** Turning the design of a page around is an offer, not something that is wrong with it. */
-const isOffer = (f: DirectionFinding): boolean => f.kinds.includes('layout');
-
 function summary(list: readonly DirectionFinding[], isAr: boolean): string {
   const sure = list.filter((f) => f.level === 'fix').length;
   const open = list.filter((f) => !isOffer(f)).length - sure;
+  const offered = [...new Set(list.filter(isOffer).map((f) => f.kinds[0] ?? 'layout'))].filter((k) => k !== 'layout');
   return [
     sure > 0 ? (isAr ? problemsInArabic(sure) : `${String(sure)} ${sure === 1 ? 'problem' : 'problems'}`) : '',
     open > 0 ? (isAr ? `تحتاج نظرتك: ${String(open)}` : `${String(open)} for you to look at`) : '',
+    ...offered.map((k) => kindName(k, isAr)),
   ].filter((t) => t.length > 0).join(' · ');
 }
 
@@ -105,9 +104,8 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   }, [findings]);
   const [openPage, setOpenPage] = useState<number | null>(() => pages.find(([, list]) => list.some((f) => f.level === 'fix'))?.[0] ?? null);
   const sure = findings.filter((f) => f.level === 'fix').length;
-  const offers = findings.filter(isOffer).map((f) => f.id);
-  const offersOn = offers.filter((id) => ticked.has(id)).length;
-  const open = findings.length - offers.length - sure;
+  const offers = fileOffers(report, isAr);
+  const open = findings.filter((f) => !isOffer(f)).length - sure;
   const marks = markFile && report.needsMarking;
   const chosen = findings.filter((f) => ticked.has(f.id));
 
@@ -119,7 +117,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
     });
   };
 
-  if (report.arabicPages.length === 0) {
+  if (report.arabicPages.length === 0 && findings.length === 0) {
     return (
       <div className="alert-banner alert-banner--notice" role="status">
         <span>{report.picturePages.length > 0
@@ -144,6 +142,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
 
       {shown.map(([pageIndex, list]) => {
         const own = list.filter((f) => f.level !== 'look' && !isOffer(f));
+        const canChange = list.some((f) => f.level !== 'look');
         const on = own.filter((f) => ticked.has(f.id));
         const chosenHere = list.filter((f) => ticked.has(f.id)).map((f) => f.id);
         const isOpen = openPage === pageIndex;
@@ -158,10 +157,10 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
                 </span>
               </label>
               <button type="button" className="btn btn--sm" aria-expanded={isOpen} onClick={() => { setOpenPage(isOpen ? null : pageIndex); }}>
-                {isOpen ? (isAr ? 'أغلق' : 'Close') : own.length > 0 ? (isAr ? 'قبل وبعد' : 'Before and after') : (isAr ? 'اعرض' : 'Show')}
+                {isOpen ? (isAr ? 'أغلق' : 'Close') : canChange ? (isAr ? 'قبل وبعد' : 'Before and after') : (isAr ? 'اعرض' : 'Show')}
               </button>
             </header>
-            {isOpen && own.length > 0 && <BeforeAndAfter docKey={docKey} pageIndex={pageIndex} ids={chosenHere} report={report} loadPdfBuffer={loadPdfBuffer} isAr={isAr} />}
+            {isOpen && canChange && <BeforeAndAfter docKey={docKey} pageIndex={pageIndex} ids={chosenHere} report={report} loadPdfBuffer={loadPdfBuffer} isAr={isAr} />}
             {isOpen && <ul className="direction-findings">
               {list.map((f) => (
                 <li key={f.id} className={`direction-finding direction-finding--${f.level}`}>
@@ -170,11 +169,12 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
                       ? <span className="direction-look" aria-hidden="true">!</span>
                       : <input type="checkbox" checked={ticked.has(f.id)} onChange={(e) => { tick([f.id], e.target.checked); }} />}
                     <span>
-                      {isOffer(f)
+                      {f.kinds.includes('layout')
                         ? <span className="direction-text">{kindName('layout', isAr)}</span>
                         : <><span className="direction-text" dir="rtl" lang="ar">{readable(f.text)}</span>
-                          <small>{f.kinds.map((k) => kindName(k, isAr)).join(' · ')}</small></>}
-                      {f.level !== 'fix' && <small className="direction-reason">{reasonText(f, isAr)}</small>}
+                          <small>{f.kinds.map((k) => kindName(k, isAr)).join(' · ')}</small>
+                          {changeLine(f, isAr) !== null && <small>{changeLine(f, isAr)}</small>}</>}
+                      {(f.level === 'look' || (f.level === 'choice' && (!isOffer(f) || f.kinds.includes('layout')))) && <small className="direction-reason">{reasonText(f, isAr)}</small>}
                     </span>
                   </label>
                 </li>
@@ -189,17 +189,20 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
         </button>
       )}
 
-      {(chosen.length > 0 || report.needsMarking) && (
+      {(chosen.length > 0 || offers.length > 0 || report.needsMarking) && (
         <>
-          {offers.length > 1 && (
-            <label className="checkbox-label">
-              <input type="checkbox" checked={offersOn === offers.length} ref={(box) => { if (box !== null) box.indeterminate = offersOn > 0 && offersOn < offers.length; }} onChange={(e) => { tick(offers, e.target.checked); }} />
-              <span>
-                {isAr ? `اقلب تصميم الصفحات أيضاً (${String(offers.length)})` : `Turn the design of the pages around too (${String(offers.length)})`}
-                <small className="field-hint direction-hint">{isAr ? 'ما على اليسار من صور ومربعات وأسهم وأعمدة ينتقل إلى اليمين.' : 'Pictures, boxes, arrows and columns on the left go to the right.'}</small>
-              </span>
-            </label>
-          )}
+          {offers.map((o) => {
+            const on = o.ids.filter((id) => ticked.has(id)).length;
+            return (
+              <label key={o.id} className="checkbox-label">
+                <input type="checkbox" checked={on === o.ids.length} ref={(box) => { if (box !== null) box.indeterminate = on > 0 && on < o.ids.length; }} onChange={(e) => { tick(o.ids, e.target.checked); }} />
+                <span>
+                  {o.label}
+                  <small className="field-hint direction-hint">{o.hint}</small>
+                </span>
+              </label>
+            );
+          })}
           {report.needsMarking && (
             <label className="checkbox-label">
               <input type="checkbox" checked={markFile} onChange={(e) => { setMarkFile(e.target.checked); }} />
@@ -215,7 +218,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
             className="btn btn--primary page-work__run"
             disabled={busy || (chosen.length === 0 && !marks)}
             onClick={() => {
-              onRunOperation({ tool: 'fix-arabic-direction', documentId: asDocumentId(docKey), mode: 'fix', ids: chosen.map((f) => f.id), lean: report.lean, markFile: marks, pageIndex: 0, outputFileName: buildCleanOutputName(fileName, 'rtl') });
+              onRunOperation({ tool: 'fix-arabic-direction', documentId: asDocumentId(docKey), mode: 'fix', ids: chosen.map((f) => f.id), lean: report.lean, letters: report.letters, markFile: marks, pageIndex: 0, outputFileName: buildCleanOutputName(fileName, 'rtl') });
             }}
           >
             {chosen.length > 0 ? (isAr ? `أصلح المحدد (${String(chosen.length)})` : `Fix what is ticked (${String(chosen.length)})`) : (isAr ? 'سجّل الاتجاه في الملف' : 'Mark the file')}
@@ -229,8 +232,8 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
         <summary>{isAr ? 'ما الذي لا تغيّره هذه الأداة؟' : 'What does this tool leave alone?'}</summary>
         <p className="field-hint">
           {isAr
-            ? 'الكلمات والخطوط والألوان وشكل الأرقام، والفقرات الإنجليزية، والنص في الوسط. الصور والأسهم والمربعات تبقى في مكانها ما لم تختر قلب التصميم. ولا تترجم الأداة شيئاً. وإذا وقف رقم في طرف السطر فقد لا يُعرف هل هو أوله أم آخره: انظر إلى الصورة قبل أن تحفظ.'
-            : 'The words, fonts, colours and the way numbers are written, English paragraphs, and centred text. Pictures, arrows and boxes stay where they are unless you choose to turn the design around. Nothing is translated. When a number stands at the edge of a line, it can be impossible to tell whether it comes first or last: look at the picture before you save.'}
+            ? 'الكلمات والخطوط وشكل الأرقام تبقى كما هي ما لم تضع علامة على تغييرها. وتبقى الألوان، والفقرات الإنجليزية، والنص في الوسط. الصور والأسهم والمربعات تبقى في مكانها ما لم تختر قلب التصميم. قائمة الهمزة فيها الأخطاء المعروفة فقط، وليست مدققاً إملائياً كاملاً. ولا تترجم الأداة شيئاً، ولا يمكنها إعادة نص تحوّل إلى ????. وإذا وقف رقم في طرف السطر فقد لا يُعرف هل هو أوله أم آخره: انظر إلى الصورة قبل أن تحفظ.'
+            : 'Words, fonts and the way numbers are written stay the same unless you tick a change. Colours, English paragraphs and centred text always stay. Pictures, arrows and boxes stay where they are unless you choose to turn the design around. The hamza list holds well-known mistakes only; it is not a full spell checker. Nothing is translated, and text that became ???? cannot be brought back. When a number stands at the edge of a line, it can be impossible to tell whether it comes first or last: look at the picture before you save.'}
         </p>
       </details>
     </>
@@ -266,7 +269,7 @@ function BeforeAndAfter({ docKey, pageIndex, ids, report, loadPdfBuffer, isAr }:
         try {
           const buffer = await load.current();
           if (buffer === null || !isLive()) return;
-          const { jobId, result } = startJob(docKey, buffer, { mode: 'preview', ids: key.length === 0 ? [] : key.split('|'), lean: report.lean, pageIndex }, () => { /* quick enough without */ });
+          const { jobId, result } = startJob(docKey, buffer, { mode: 'preview', ids: key.length === 0 ? [] : key.split('|'), lean: report.lean, letters: report.letters, pageIndex }, () => { /* quick enough without */ });
           run.job = jobId;
           const direction = (await result).direction;
           run.job = null;

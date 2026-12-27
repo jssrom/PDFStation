@@ -2,7 +2,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFString, type PDF
 import { PdfToolboxDomainError } from '../../errors';
 import { PagePicture, type Rect } from '../../inspection/pageCoverScan';
 import type { DocumentId, OutputArtifact } from '../../types';
-import type { DirectionLean, DirectionOperation, DirectionReport, DirectionResult } from '../../types.direction';
+import type { DirectionFinding, DirectionLean, DirectionOperation, DirectionReport, DirectionResult, FileLetters } from '../../types.direction';
 import { savePdfClean } from '../../utils/pdfCleanSave';
 import { readGlyphText } from '../arabic/muPdfGlyphText';
 import { readFormDrawing } from '../everyday/pageLayoutReader';
@@ -10,11 +10,17 @@ import { placeItems } from '../office/officeReader';
 import { findRuledTables } from '../office/tableFinder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
+import { plainLetters } from './arabicForms';
+import { findBroken } from './brokenLines';
+import { expectedLetters, planChanges, planLines, together, type ChangePlan } from './changeWords';
 import { digitsUsed, isArabicLetter, isLatinLetter } from './directionRules';
+import { fontFamily, LetterCollector, textOfWord, wordsOfPage, writtenLetters } from './fileLetters';
 import { canFlip, canMoveDrawings, canMovePictures, canMoveText, canPaintEarlier, moveOnPage, partsToChange, PartCopies, pictureAfter, placeAfter, readProgram, type PageProgram } from './moveInFile';
 import { findOnPage, leanOf, planPage, type PagePlan, type PlannedFinding } from './pageDirection';
 import { readPageLetters, type BracketMemory, type Letter, type MuDirectionDocument, type MuDirectionPage, type MuDirectionRuntime, type PageLetters, type Shape } from './pageLetters';
 import { isArabicLine, lookAt, type PageLook } from './pageLook';
+import { correctSpelling } from './spellingRules';
+import { fileLetters, findWords, mayTurnYears, type PageWords } from './wordFindings';
 
 /**
  * Fix Arabic Direction. What Fixer (https://github.com/jssrom/fixer) does for PowerPoint and Word files,
@@ -81,7 +87,7 @@ function survey(session: Session, pdf: PDFDocument, onProgress: (share: number) 
   const closed = new Set<number>();
   const uses = new UseCount(pdf);
   const findings = looks.map((look, i) => {
-    const found = findOnPage(look, lean);
+    const found = findOnPage(look, lean, new Set(findBroken(look).map((b) => b.line)));
     onProgress(0.8 + ((i + 1) / looks.length) * 0.2);
     if (!found.some((f) => f.level !== 'look')) return found;
     const program = readProgram(pdf, look.pageIndex);
@@ -118,18 +124,137 @@ class UseCount {
   }
 }
 
+// --- Words written anew ------------------------------------------------------------------------------------
+
+const NO_LETTERS: FileLetters = { faces: [], mainFont: '', otherFonts: [], digits: null };
+
+/** Collects the letters of the file, when there is something they could be used for. */
+function studyLetters(session: Session, pdf: PDFDocument, looks: readonly PageLook[], onProgress: (share: number) => void): FileLetters | null {
+  const arabic = looks.filter((l) => isArabicText(l.page.letters) && findBroken(l).length === 0);
+  const fonts = new Set(arabic.flatMap((l) => l.page.letters.filter((o) => o.visible && isArabicLetter(o.char)).map((o) => fontFamily(o.font))));
+  const rare = digitsOf(looks);
+  const misspelled = (look: PageLook): boolean => {
+    const words = wordsOfPage(look).map(textOfWord);
+    return words.some((w, i) => correctSpelling(w, words[i - 1] ?? null) !== null);
+  };
+  if (fonts.size < 2 && rare === null && !arabic.some(misspelled)) return null;
+  const collector = new LetterCollector(pdf);
+  arabic.forEach((look, i) => {
+    const program = readProgram(pdf, look.pageIndex);
+    withPage(session, look.pageIndex, (page) => readPageLetters(session.mupdf, page, session.brackets, (letters, draw) => {
+      if (canMoveText(program, letters)) collector.add({ ...look, page: letters }, writtenLetters(program), draw);
+    }));
+    onProgress((i + 1) / arabic.length);
+  });
+  return fileLetters(collector, rare === null ? null : rare.style === '123' ? '١٢٣' : '123');
+}
+
+function wordsOn(pdf: PDFDocument, look: PageLook, letters: FileLetters, uses: UseCount): { readonly words: PageWords; readonly program: PageProgram } | null {
+  const program = readProgram(pdf, look.pageIndex);
+  if (!canMoveText(program, look.page)) return null;
+  // A part that several pages share can be changed for one of them, unless it is drawn twice or inside another one.
+  const open = program.texts.flatMap(({ form, strings }) => {
+    const mine = form === null || uses.of(form) <= 1 || (program.ownForms.includes(form) && program.forms.filter((o) => o === form).length === 1);
+    return strings.flatMap((s) => s.codes.map(() => mine));
+  });
+  return { program, words: findWords(look, program, writtenLetters(program), letters, (w) => pdf.context.getObjectRef(w.font)?.toString() ?? null, (list) => list.every((i) => open[i] === true)) };
+}
+
+/** Offers for the whole file. */
+function findNewWords(session: Session, pdf: PDFDocument, looks: readonly PageLook[], onProgress: (share: number) => void): { readonly letters: FileLetters | null; readonly findings: readonly DirectionFinding[] } {
+  const letters = studyLetters(session, pdf, looks, onProgress);
+  const uses = new UseCount(pdf);
+  const findings = looks.filter((l) => letters !== null || mayTurnYears(l) || findBroken(l).length > 0).flatMap((look) => wordsOn(pdf, look, letters ?? NO_LETTERS, uses)?.words.findings ?? []);
+  return { letters, findings };
+}
+
+/** The ids of findings about words are told apart by the letter after the page. */
+const isWordFinding = (id: string): boolean => /^\d+-[fnhrxg]/.test(id);
+
+/** Writes the chosen words anew. Works on a finished file, so that what was moved before is already in its place. */
+async function writeWords(brackets: BracketMemory, source: Uint8Array, letters: FileLetters, ids: ReadonlySet<string>, onProgress: (share: number) => void): Promise<Written> {
+  const session: Session = { ...(await openSession(source)), brackets };
+  const failed = new Set<number>();
+  const pages = [...new Set([...ids].map((id) => parseInt(id, 10)))].sort((a, b) => a - b);
+  try {
+    const looks = pages.map((index) => withPage(session, index, (page) => lookAt(index, readPageLetters(session.mupdf, page, brackets), [], [])));
+    onProgress(0.3);
+    for (;;) {
+      const pdf = await loadPdf(source);
+      const uses = new UseCount(pdf);
+      const copies = new PartCopies(pdf);
+      const plans = new Map<PageLook, ChangePlan>();
+      // Lines that are not joined have to be written with another font, because the file has no joined letters.
+      const own = [...ids].some((id) => /-[xg]$/.test(id)) ? await (await import('./appLetters')).AppLetters.forFile(pdf) : null;
+      let done = 0;
+      for (const look of looks) {
+        if (failed.has(look.pageIndex)) continue;
+        const found = wordsOn(pdf, look, letters, uses);
+        if (found === null) { failed.add(look.pageIndex); continue; }
+        const lines = found.words.linesFor(ids);
+        if (lines.length > 0 && own === null) throw new PdfToolboxDomainError('ARABIC_FONT_REQUIRED', 'A font with Arabic letters is needed to write these lines again.');
+        const plan = together(planChanges(look, found.words.changesFor(ids)), planLines(look, own === null ? [] : lines.map((l) => ({ line: l.line, put: own.spell(l.text) }))));
+        if ((plan.writes?.size ?? 0) === 0) continue;
+        let { program } = found;
+        const shared = new Set([...partsToChange(program, look.page, plan)].filter((part) => uses.of(part) > 1));
+        if (shared.size > 0) {
+          copies.giveOwn(look.pageIndex, shared);
+          const again = readProgram(pdf, look.pageIndex);
+          if (!canMoveText(again, look.page)) { failed.add(look.pageIndex); continue; }
+          program = again;
+        }
+        const places = withPage(session, look.pageIndex, (page) => new PagePlaces(page));
+        moveOnPage(program, look.page, plan, (area) => places.storedArea(area));
+        moveAreas(pdf.getPage(look.pageIndex), places, plan);
+        plans.set(look, plan);
+        done += plan.writes?.size ?? 0;
+      }
+      if (plans.size === 0) return { bytes: source, failed, done: 0 };
+      copies.joinEqual();
+      const bytes = await savePdfClean(pdf);
+      onProgress(0.6);
+      const result = await openSession(bytes);
+      let clean = true;
+      try {
+        for (const [look, plan] of plans) {
+          const after = withPage(result, look.pageIndex, (page) => readPageLetters(result.mupdf, page, brackets));
+          const scale = Math.min(1.5, 2000 / Math.max(look.page.width, look.page.height));
+          if (isAsWritten(look, after, plan) && looksRight(lookOf(session, look.pageIndex, scale), lookOf(result, look.pageIndex, scale), scale, { ...plan, shapes: [] }, [])) continue;
+          failed.add(look.pageIndex);
+          clean = false;
+        }
+      } finally {
+        result.doc.destroy();
+      }
+      onProgress(1);
+      if (clean) return { bytes, failed, done };
+    }
+  } finally {
+    session.doc.destroy();
+  }
+}
+
+/** Every letter that stayed is where it should be, and every new sign too. */
+function isAsWritten(look: PageLook, after: PageLetters, plan: ChangePlan): boolean {
+  const expected = expectedLetters(look, plan);
+  return expected.length === after.letters.length && look.page.pictures.length === after.pictures.length && look.page.shapes.length === after.shapes.length && expected.every((e, i) => {
+    const now = after.letters[i];
+    return now !== undefined && (now.char === e.char || (e.plain !== null && plainLetters(now.text) === e.plain)) && Math.abs(now.x - e.x) < 0.3 && Math.abs(now.y - e.y) < 0.15 && Math.abs(now.size - e.size) < 0.05;
+  });
+}
+
 // --- The rest of the report ------------------------------------------------------------------------------
 
-/** "ABCDEF+Cairo-Bold" and "Cairo,Italic" are both Cairo. */
-const fontFamily = (name: string): string => name.replace(/^[A-Z]{6}\+/, '').replace(/[-,_](?:Bold|Italic|Regular|Medium|Light|Semi|Extra|Black|Thin|Book|Oblique|Roman|\d).*$/i, '').replace(/(?:PSMT|PS|MT)$/, '').trim();
+/** Fonts drawn by the file itself come without a name. */
+const NAMELESS_FONT_RX = /^Type3\b/;
 
-function fontsOf(looks: readonly PageLook[]): Pick<DirectionReport, 'mainFont' | 'extraFonts'> {
+function fontsOf(looks: readonly PageLook[], known: FileLetters | null): Pick<DirectionReport, 'mainFont' | 'extraFonts'> {
   const fonts = new Map<string, { letters: number; readonly pages: Set<number> }>();
   for (const look of looks) {
     for (const l of look.page.letters) {
       if (!l.visible || !isArabicLetter(l.char)) continue;
       const name = fontFamily(l.font);
-      if (name.length === 0) continue;
+      if (name.length === 0 || NAMELESS_FONT_RX.test(name)) continue;
       const font = fonts.get(name) ?? { letters: 0, pages: new Set<number>() };
       font.letters += 1;
       font.pages.add(look.pageIndex + 1);
@@ -142,7 +267,7 @@ function fontsOf(looks: readonly PageLook[]): Pick<DirectionReport, 'mainFont' |
   return {
     mainFont: main?.[0] ?? null,
     // A second font on half of the pages is the design, such as a font for titles. In a short file its share of the text tells.
-    extraFonts: others.filter(([, f]) => (arabicPages < 6 ? f.letters < letters * 0.1 : f.pages.size < Math.max(3, arabicPages / 2))).map(([name, f]) => ({ name, pages: [...f.pages].sort((a, b) => a - b) })),
+    extraFonts: others.filter(([name]) => known === null || known.otherFonts.includes(name)).filter(([, f]) => (arabicPages < 6 ? f.letters < letters * 0.1 : f.pages.size < Math.max(3, arabicPages / 2))).map(([name, f]) => ({ name, pages: [...f.pages].sort((a, b) => a - b) })),
   };
 }
 
@@ -189,7 +314,7 @@ function needsMarking(pdf: PDFDocument): boolean {
   return !/^ar/i.test(said) || !(preferences instanceof PDFDict) || preferences.get(N('Direction')) !== N('R2L');
 }
 
-function reportOf(session: Session, pdf: PDFDocument, bytes: Uint8Array, { looks, findings, closed, lean }: Survey): DirectionReport {
+function reportOf(session: Session, pdf: PDFDocument, bytes: Uint8Array, { looks, findings, closed, lean }: Survey, words: { readonly letters: FileLetters | null; readonly findings: readonly DirectionFinding[] }): DirectionReport {
   const isArabicPage = (look: PageLook): boolean => look.lines.some(isArabicLine);
   const pages = (test: (look: PageLook) => boolean): readonly number[] => looks.filter(test).map((l) => l.pageIndex + 1);
   const arabicPages = pages(isArabicPage);
@@ -198,9 +323,10 @@ function reportOf(session: Session, pdf: PDFDocument, bytes: Uint8Array, { looks
   return {
     pageCount: looks.length,
     arabicPages,
-    findings: findings.flat().map(({ id, pageIndex, kinds, text, box, level, reason }) => ({ id, pageIndex, kinds, text, box, level, reason })),
+    findings: [...findings.flat().map(({ id, pageIndex, kinds, text, box, level, reason }) => ({ id, pageIndex, kinds, text, box, level, reason })), ...words.findings],
+    letters: words.letters,
     otherDigits: digitsOf(looks),
-    ...fontsOf(looks),
+    ...fontsOf(looks, words.letters),
     missingFonts: missingFonts(pdf),
     smallTextPages: pages((l) => l.page.width > l.page.height * 1.2 && isArabicPage(l) && l.lines.some((s) => s.line.size < SLIDE_SMALLEST - 0.5 && s.line.clusters.length > 3)),
     englishPages: mostlyArabic ? pages((l) => !isArabicText(l.page.letters) && latinWords(l)) : [],
@@ -238,7 +364,7 @@ class PagePlaces {
 const boxAround = (points: readonly (readonly [number, number])[]): Rect => [Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1])), Math.max(...points.map((p) => p[0])), Math.max(...points.map((p) => p[1]))];
 
 /** Links and highlights lie on the page as places of their own, so they have to follow their words. */
-function moveAreas(page: PDFPage, places: PagePlaces, plan: PagePlan): void {
+function moveAreas(page: PDFPage, places: PagePlaces, plan: Pick<PagePlan, 'areas'>): void {
   const annotations = page.node.lookup(N('Annots'));
   if (!(annotations instanceof PDFArray) || plan.areas.length === 0) return;
   const numbers = (list: unknown): number[] | null => {
@@ -317,7 +443,7 @@ function isAsPlanned(before: PageLetters, after: PageLetters, plan: PagePlan): b
 }
 
 /** Everything beside the moved words looks as before, and the words can be seen where they stand now. */
-function looksRight(before: PagePicture, after: PagePicture, scale: number, plan: PagePlan, pictures: PageLetters['pictures']): boolean {
+function looksRight(before: PagePicture, after: PagePicture, scale: number, plan: Pick<PagePlan, 'areas' | 'shapes' | 'drawings' | 'mirrored' | 'pictures' | 'shadows'>, pictures: PageLetters['pictures']): boolean {
   const pad = 3;
   const around = plan.areas.flatMap(({ from, to }) => [from, to]).map((r): Rect => [(r[0] - pad) * scale, (r[1] - (r[3] - r[1]) * 0.5 - pad) * scale, (r[2] + pad) * scale, (r[3] + (r[3] - r[1]) * 0.5 + pad) * scale]);
   const padded = ([x0, y0, x1, y1]: Rect): Rect => [(x0 - pad) * scale, (y0 - pad) * scale, (x1 + pad) * scale, (y1 + pad) * scale];
@@ -419,27 +545,32 @@ export async function executeDirection(
   const buffer = sourceBuffers[op.documentId];
   if (buffer === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   const source = new Uint8Array(buffer);
-  const empty: DirectionResult = { mode: op.mode, report: null, fixedCount: 0, unchangedPages: [], before: null, after: null };
+  const empty: DirectionResult = { mode: op.mode, report: null, fixedCount: 0, newWords: 0, unchangedPages: [], before: null, after: null };
   onProgress(2, 'opening');
   const pdf = await loadPdf(source);
   const session = await openSession(source);
   try {
-    const share = op.mode === 'check' ? 95 : 50;
-    const ids = new Set(op.mode === 'preview' ? op.ids.filter((id) => id.startsWith(`${String(op.pageIndex)}-`)) : op.ids);
+    const share = op.mode === 'check' ? 70 : 50;
+    const chosen = op.mode === 'preview' ? op.ids.filter((id) => id.startsWith(`${String(op.pageIndex)}-`)) : op.ids;
+    const ids = new Set(chosen.filter((id) => !isWordFinding(id)));
+    const wordIds = new Set(chosen.filter(isWordFinding));
     const only = op.mode === 'check' || op.lean === null ? null : { lean: op.lean, pages: new Set([...ids].map((id) => parseInt(id, 10))) };
     const found = survey(session, pdf, (part) => { onProgress(2 + Math.round(part * share), 'checking-direction'); }, only);
     if (op.mode === 'check') {
-      const report = reportOf(session, pdf, source, found);
+      const words = findNewWords(session, pdf, found.looks, (part) => { onProgress(72 + Math.round(part * 24), 'checking-direction'); });
+      const report = reportOf(session, pdf, source, found, words);
       onProgress(100, 'done');
       return { artifacts: [], direction: { ...empty, report } };
     }
-    if (ids.size === 0 && op.mode === 'fix' && !op.markFile) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Nothing was chosen to fix.');
-    const written = await writeFixed(session, source, found, ids, op.mode === 'fix' && op.markFile, (part) => { onProgress(52 + Math.round(part * 45), 'moving-text'); });
-    const unchangedPages = [...written.failed].map((p) => p + 1).sort((a, b) => a - b);
+    if (chosen.length === 0 && op.mode === 'fix' && !op.markFile) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Nothing was chosen to fix.');
+    const moved = await writeFixed(session, source, found, ids, op.mode === 'fix' && op.markFile, (part) => { onProgress(52 + Math.round(part * 25), 'moving-text'); });
+    const words = wordIds.size === 0 ? null : await writeWords(session.brackets, moved.bytes, op.letters ?? NO_LETTERS, wordIds, (part) => { onProgress(77 + Math.round(part * 20), 'moving-text'); });
+    const written = { bytes: words?.bytes ?? moved.bytes, done: moved.done, anew: words?.done ?? 0 };
+    const unchangedPages = [...new Set([...moved.failed, ...(words?.failed ?? [])])].map((p) => p + 1).sort((a, b) => a - b);
     if (op.mode === 'preview') {
       const result = await openSession(written.bytes);
       try {
-        return { artifacts: [], direction: { ...empty, unchangedPages, fixedCount: written.done, before: pictureOf(session, op.pageIndex), after: pictureOf(result, op.pageIndex) } };
+        return { artifacts: [], direction: { ...empty, unchangedPages, fixedCount: written.done, newWords: written.anew, before: pictureOf(session, op.pageIndex), after: pictureOf(result, op.pageIndex) } };
       } finally {
         result.doc.destroy();
       }
@@ -448,7 +579,7 @@ export async function executeDirection(
     const out = written.bytes.slice();
     return {
       artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: out.byteLength, buffer: out.buffer }],
-      direction: { ...empty, unchangedPages, fixedCount: written.done },
+      direction: { ...empty, unchangedPages, fixedCount: written.done, newWords: written.anew },
     };
   } finally {
     session.doc.destroy();

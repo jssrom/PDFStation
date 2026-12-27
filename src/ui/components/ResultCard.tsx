@@ -367,7 +367,9 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
 
       {result.direction?.mode === 'fix' && (
         <ul className="scan-summary">
-          {result.direction.fixedCount > 0 && <li>{isAr ? `أُصلح في الملف: ${String(result.direction.fixedCount)}. الحروف والخطوط كما هي، ويبقى النص قابلاً للبحث والنسخ.` : `Put right: ${String(result.direction.fixedCount)}. Letters and fonts are the same, and the text can still be searched and copied.`}</li>}
+          {result.direction.fixedCount > 0 && <li>{isAr ? `أُعيد إلى مكانه: ${String(result.direction.fixedCount)}. الحروف والخطوط كما هي.` : `Put back in place: ${String(result.direction.fixedCount)}. Letters and fonts are the same.`}</li>}
+          {result.direction.newWords > 0 && <li>{isAr ? `كلمات أو سطور كُتبت من جديد: ${String(result.direction.newWords)}` : `Words or lines written again: ${String(result.direction.newWords)}`}</li>}
+          {result.direction.fixedCount + result.direction.newWords > 0 && <li>{isAr ? 'يبقى النص قابلاً للبحث والنسخ.' : 'The text can still be searched and copied.'}</li>}
           {result.direction.unchangedPages.length > 0 && <li>{isAr ? 'بقيت كما هي لأن نتيجتها لم تكن مضمونة: الصفحة ' : 'Left as they were, because the result was not certain: page '}{result.direction.unchangedPages.join(isAr ? '، ' : ', ')}</li>}
         </ul>
       )}

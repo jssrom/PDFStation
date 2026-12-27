@@ -18,7 +18,19 @@ export type DirectionKind =
   /** The first column of an Arabic table is on the left. */
   | 'table'
   /** The page was designed from the left: its pictures, boxes and columns can change sides. */
-  | 'layout';
+  | 'layout'
+  /** Arabic words in another font than the rest of the file. */
+  | 'font'
+  /** Numbers written as 123 in a file that uses ١٢٣, or the other way round. */
+  | 'digits'
+  /** A mistake with the hamza, such as "إستخدام". */
+  | 'spelling'
+  /** Letters that are not joined, or run from left to right, or boxes instead of letters. */
+  | 'broken'
+  /** Arabic that was written as Western text: "ãÍãÏ". */
+  | 'garbled'
+  /** "2026-2020": years that count down when they are read as a number. */
+  | 'range';
 
 /** Why something that was found is left to the person. */
 export type DirectionReason =
@@ -33,7 +45,11 @@ export type DirectionReason =
   /** The columns are not equally wide on both sides, so the lines of the table would have to move. */
   | 'uneven-columns'
   /** A lone bracket would face the wrong way. */
-  | 'lone-bracket';
+  | 'lone-bracket'
+  /** The file does not have the letters that would be needed in this font. */
+  | 'no-letters'
+  /** The new words are wider than the old ones, and their lines are full. */
+  | 'no-space';
 
 export interface DirectionFinding {
   readonly id: string;
@@ -45,6 +61,8 @@ export interface DirectionFinding {
   /** fix: done unless the person unticks it. choice: done if the person ticks it. look: only shown. */
   readonly level: 'fix' | 'choice' | 'look';
   readonly reason: DirectionReason | null;
+  /** For words that are written anew: what they change from and to, and how many of all can be changed. */
+  readonly change?: { readonly from: string; readonly to: string; readonly can: number; readonly all: number };
 }
 
 /** How the Arabic lines of a page or a file stand: what most of them do helps to judge a single line. */
@@ -62,6 +80,51 @@ export interface DirectionLean {
   readonly tablesRight: number;
 }
 
+/** One sign of a font, and where it stands: for letters of size 1, from the left end of its shape and above the line. */
+export interface ShapeSign {
+  /** The font in the file, such as "12 0 R", and the number of the sign in it. */
+  readonly font: string;
+  readonly code: string;
+  /** What reading the file gives for it. */
+  readonly text: string;
+  /** What it really is, when the file says something else: a shaped letter (ﺗ), or a wrong one. */
+  readonly plain?: string;
+  readonly x: number;
+  readonly y: number;
+  /** How far the pen moves after it. */
+  readonly width: number;
+}
+export interface LetterShape {
+  readonly signs: readonly ShapeSign[];
+  readonly width: number;
+  readonly count: number;
+  /** The letters it was seen between, two by two. */
+  readonly near: string;
+  /** Where its ink is: left, bottom, right, top. */
+  readonly ink: readonly [number, number, number, number] | null;
+}
+/** All letters that a file has in one font and one weight. */
+export interface FaceLetters {
+  readonly family: string;
+  readonly bold: boolean;
+  readonly italic: boolean;
+  readonly fonts: readonly string[];
+  /** By letter and form, such as "ب|first". */
+  readonly shapes: Readonly<Record<string, readonly LetterShape[]>>;
+  /** Where a vowel mark stands on a letter. */
+  readonly raises: Readonly<Record<string, readonly [number, number]>>;
+}
+
+/** What a file has to write words with, found once for the whole file. */
+export interface FileLetters {
+  readonly faces: readonly FaceLetters[];
+  /** The font of most Arabic words, and the others that look different. */
+  readonly mainFont: string;
+  readonly otherFonts: readonly string[];
+  /** The way in which the file writes most of its numbers, when it uses both. */
+  readonly digits: '123' | '١٢٣' | null;
+}
+
 export interface DirectionReport {
   readonly pageCount: number;
   /** Pages with Arabic text, counted from 1 like every list of pages below. */
@@ -72,6 +135,8 @@ export interface DirectionReport {
   /** Arabic fonts beside the main one that do not look like part of the design. */
   readonly extraFonts: readonly { readonly name: string; readonly pages: readonly number[] }[];
   readonly mainFont: string | null;
+  /** Only read when something can be written anew. It goes back with the operation, so that the file is read once. */
+  readonly letters: FileLetters | null;
   /** Fonts that are not inside the file, so another computer may show other letters. */
   readonly missingFonts: readonly string[];
   /** Slides with letters under 12 points. */
@@ -98,6 +163,7 @@ export interface DirectionOperation {
   readonly ids: readonly string[];
   /** From the report of the check, so that only the pages concerned have to be read again. */
   readonly lean: DirectionLean | null;
+  readonly letters: FileLetters | null;
   /** Say in the file that it is Arabic and read from right to left. */
   readonly markFile: boolean;
   /** mode "preview": which page, counted from 0. */
@@ -110,6 +176,8 @@ export interface DirectionResult {
   readonly report: DirectionReport | null;
   /** How many of the chosen findings were put right. */
   readonly fixedCount: number;
+  /** Words and lines among them that were written anew, with other letters. */
+  readonly newWords: number;
   /** Pages (from 1) that came out different from what was planned, and were left as they were. */
   readonly unchangedPages: readonly number[];
   /** mode "preview": PNG pictures. */

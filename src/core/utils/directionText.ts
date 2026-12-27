@@ -10,6 +10,12 @@ const KINDS: Readonly<Record<DirectionKind, readonly [string, string]>> = {
   brackets: ['أقواس معكوسة', 'Reversed brackets'],
   sign: ['علامة قبل الرقم', 'Sign on the wrong side of a number'],
   table: ['جدول يبدأ من اليسار', 'Table starts on the left'],
+  font: ['خط مختلف', 'Another font'],
+  digits: ['أرقام بشكل آخر', 'Numbers in the other style'],
+  spelling: ['خطأ في الهمزة', 'Hamza mistake'],
+  broken: ['حروف منفصلة أو معكوسة', 'Separated or reversed letters'],
+  garbled: ['رموز بدل العربية', 'Symbols instead of Arabic'],
+  range: ['سنوات معكوسة', 'Years the wrong way round'],
   layout: ['اقلب تصميم الصفحة: ما على اليسار يصير على اليمين', 'Turn the page design around: what is on the left goes to the right'],
 };
 export const kindName = (kind: DirectionKind, isAr: boolean): string => KINDS[kind][isAr ? 0 : 1];
@@ -20,13 +26,65 @@ const REASONS: Readonly<Record<DirectionReason, readonly [string, string]>> = {
   drawing: ['معه خط أو صندوق مرسوم لا يمكن نقله معه.', 'A line or a box is drawn with it that cannot move along.'],
   repeated: ['هذا الجزء مكرر في عدة صفحات من الملف، فلا يُنقل في صفحة وحدها.', 'The file uses this part on several pages, so it cannot be moved on one alone.'],
   'uneven-columns': ['أعمدته غير متساوية، وفيه خط أو نص أو صورة تمتد فوق أكثر من عمود، فلا يمكن قلبه.', 'Its columns are not equally wide, and a line, text or picture in it reaches over several of them, so it cannot be turned.'],
+  'no-letters': ['لا توجد في الملف كل الحروف المطلوبة بهذا الخط.', 'The file does not have all the letters it takes in this font.'],
+  'no-space': ['السطر ممتلئ، ولا مكان للكلمة الجديدة.', 'The line is full, so there is no room for the new word.'],
   'lone-bracket': ['فيه قوس واحد بلا مقابل، وسيظهر معكوساً لو نُقل.', 'It has a single bracket that would face the wrong way.'],
 };
 export function reasonText(finding: DirectionFinding, isAr: boolean): string {
   if (finding.reason === null) return isAr ? 'نص هذه الصفحة محفوظ بطريقة لا تسمح بنقله.' : 'The text of this page is stored in a way that does not allow moving it.';
   if (finding.kinds.includes('layout')) return isAr ? 'تنتقل الصور والمربعات والأسهم والأعمدة إلى الجهة الأخرى. انظر إلى الصورة قبل أن تحفظ.' : 'Pictures, boxes, arrows and columns change sides. Look at the picture before you save.';
+  if (finding.kinds.includes('range')) return isAr ? 'إذا كانت الفترة تبدأ بالسنة الأقدم فاقلبها.' : 'Turn them if the period begins with the earlier year.';
   if (finding.reason === 'your-choice' && finding.level === 'look') return isAr ? 'علامة الترقيم في أول الفقرة، ومكانها آخرها.' : 'The mark stands before the paragraph and belongs at its end.';
   return REASONS[finding.reason][isAr ? 0 : 1];
+}
+
+/** Turning a page around, one font, one kind of digits: offers for the taste of the writer, not something that is wrong with the page. */
+export const isOffer = (f: DirectionFinding): boolean => f.kinds.some((k) => k === 'layout' || k === 'font' || k === 'digits' || k === 'spelling');
+
+/** Two words with an arrow that points from the old one to the new one, whichever way the page runs. */
+const fromTo = (from: string, to: string, isAr: boolean): string => (isAr ? `\u2068${from}\u2069 ← \u2068${to}\u2069` : `\u2068${from}\u2069 → \u2068${to}\u2069`);
+
+/** What happens to the words of a finding, in one line, or null when they only move. */
+export function changeLine(f: DirectionFinding, isAr: boolean): string | null {
+  const { change } = f;
+  const [kind] = f.kinds;
+  if (change === undefined || kind === undefined) return null;
+  const { from, to, can, all } = change;
+  if (kind === 'broken' || kind === 'garbled') return isAr ? 'تُكتب هذه السطور من جديد بحروف متصلة وبخط التطبيق.' : 'These lines are written again with joined letters, in the app’s own font.';
+  const name = kind === 'digits' ? (isAr ? `اكتبها هكذا: ${to}` : `Write them like this: ${to}`) : fromTo(from, to, isAr);
+  if (can === all || can === 0) return name;
+  return isAr ? `${name} (يمكن تغيير ${String(can)} من ${String(all)})` : `${name} (${String(can)} of ${String(all)} can be changed)`;
+}
+
+export interface FileOffer { readonly id: string; readonly ids: readonly string[]; readonly label: string; readonly hint: string }
+
+/** Offers that make sense for the whole file at once. */
+export function fileOffers(report: DirectionReport, isAr: boolean): readonly FileOffer[] {
+  const out: FileOffer[] = [];
+  const of = (kind: DirectionKind): readonly DirectionFinding[] => report.findings.filter((f) => f.kinds[0] === kind && f.level !== 'look');
+  const words = (list: readonly DirectionFinding[]): number => list.reduce((n, f) => n + (f.change?.can ?? 0), 0);
+  for (const font of report.letters?.otherFonts ?? []) {
+    const list = of('font').filter((f) => f.change?.from === font);
+    if (list.length === 0) continue;
+    const all = report.findings.filter((f) => f.kinds[0] === 'font' && f.change?.from === font).reduce((n, f) => n + (f.change?.all ?? 0), 0);
+    const [can, main] = [words(list), report.letters?.mainFont ?? ''];
+    out.push({
+      id: `font-${font}`, ids: list.map((f) => f.id), label: isAr ? `وحّد الخط: ${fromTo(font, main, true)}` : `Use one font: ${fromTo(font, main, false)}`,
+      hint: isAr
+        ? `${String(can)} من ${String(all)} كلمة، بحروف الخط الموجودة في ملفك.${can < all ? ' الباقي يبقى كما هو: حرف منه غير موجود في الملف، أو لا مكان له في السطر.' : ''}`
+        : `${String(can)} of ${String(all)} words, with the letters that are in your file.${can < all ? ' The rest stays: a letter of it is not in the file, or its line has no room.' : ''}`,
+    });
+  }
+  const digits = of('digits');
+  if (digits.length > 0) out.push({ id: 'digits', ids: digits.map((f) => f.id), label: isAr ? `اكتب كل الأرقام هكذا: ${report.letters?.digits ?? ''}` : `Write all numbers like this: ${report.letters?.digits ?? ''}`, hint: isAr ? `أرقام تتغير: ${String(words(digits))}. أرقام الأسماء مثل Office 365 تبقى.` : `${String(words(digits))} to change. Numbers in names such as Office 365 stay.` });
+  const spelling = of('spelling');
+  if (spelling.length > 0) {
+    const pairs = [...new Set(spelling.map((f) => fromTo(f.change?.from ?? '', f.change?.to ?? '', isAr)))];
+    out.push({ id: 'spelling', ids: spelling.map((f) => f.id), label: isAr ? `صحّح أخطاء الهمزة (${String(words(spelling))})` : `Correct hamza mistakes (${String(words(spelling))})`, hint: `${pairs.slice(0, 6).join(isAr ? '، ' : ', ')}${pairs.length > 6 ? '…' : ''}` });
+  }
+  const layout = of('layout');
+  if (layout.length > 1) out.push({ id: 'layout', ids: layout.map((f) => f.id), label: isAr ? `اقلب تصميم الصفحات أيضاً (${String(layout.length)})` : `Turn the design of the pages around too (${String(layout.length)})`, hint: isAr ? 'ما على اليسار من صور ومربعات وأسهم وأعمدة ينتقل إلى اليمين.' : 'Pictures, boxes, arrows and columns on the left go to the right.' });
+  return out;
 }
 
 export const problemsInArabic = (n: number): string => (n === 1 ? 'مشكلة واحدة' : n === 2 ? 'مشكلتان' : n <= 10 ? `${String(n)} مشاكل` : `${String(n)} مشكلة`);
