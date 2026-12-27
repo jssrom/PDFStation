@@ -80,6 +80,16 @@ describe('words written with the letters of the file', () => {
   });
 });
 
+describe('the offers for a whole file', () => {
+  it('leave out a kind of digits that would change only some of the numbers', async () => {
+    const report = await check(fixture('chrome-two-fonts'));
+    const [first] = report.findings.filter(isDigits('123'));
+    if (first?.change === undefined) throw new Error('No digits');
+    const few = { ...report, findings: [{ ...first, change: { ...first.change, can: 1, all: 8 } }] };
+    expect(fileOffers(few, true)).toEqual([]);
+  });
+});
+
 describe('lines nobody could read', () => {
   const SAYS = ['تقرير المبيعات الشهري', 'اسم العميل: محمد أحمد', 'المبلغ المطلوب 250 ريال.', 'يرجى مراجعة الحساب قبل نهاية الشهر'];
 

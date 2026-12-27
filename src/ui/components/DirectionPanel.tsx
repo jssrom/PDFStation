@@ -97,17 +97,16 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(findings.filter((f) => f.level === 'fix').map((f) => f.id)));
   const [markFile, setMarkFile] = useState(true);
   const [allPages, setAllPages] = useState(false);
+  const offers = useMemo(() => fileOffers(report, isAr), [report, isAr]);
   // Digits are offered in both styles. Only the style that was chosen is listed on the pages.
   const digits = findings.find((f) => f.kinds.includes('digits') && ticked.has(f.id))?.change?.to ?? null;
   const pages = useMemo(() => {
     const byPage = new Map<number, DirectionFinding[]>();
-    const canChoose = findings.some((f) => f.kinds.includes('digits') && f.level !== 'look');
-    for (const f of findings) if (!f.kinds.includes('digits') || (canChoose ? f.change?.to === digits : f.change?.to === '123')) byPage.set(f.pageIndex, [...(byPage.get(f.pageIndex) ?? []), f]);
+    for (const f of findings) if (!f.kinds.includes('digits') || f.change?.to === digits) byPage.set(f.pageIndex, [...(byPage.get(f.pageIndex) ?? []), f]);
     return [...byPage].sort(([a], [b]) => a - b);
   }, [findings, digits]);
   const [openPage, setOpenPage] = useState<number | null>(() => pages.find(([, list]) => list.some((f) => f.level === 'fix'))?.[0] ?? null);
   const sure = findings.filter((f) => f.level === 'fix').length;
-  const offers = fileOffers(report, isAr);
   const open = findings.filter((f) => !isOffer(f)).length - sure;
   const marks = markFile && report.needsMarking;
   const chosen = findings.filter((f) => ticked.has(f.id));

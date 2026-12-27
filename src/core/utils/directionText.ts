@@ -77,8 +77,10 @@ export function fileOffers(report: DirectionReport, isAr: boolean): readonly Fil
   }
   for (const style of ['123', '١٢٣']) {
     const digits = of('digits').filter((f) => f.change?.to === style);
-    if (digits.length === 0) continue;
-    const count = String(words(digits));
+    const all = report.findings.filter((f) => f.kinds[0] === 'digits' && f.change?.to === style).reduce((n, f) => n + (f.change?.all ?? 0), 0);
+    // With only some of them changed, the file would be more mixed than before.
+    if (digits.length === 0 || words(digits) < all * 0.9) continue;
+    const count = words(digits) === all ? String(all) : isAr ? `${String(words(digits))} من ${String(all)}` : `${String(words(digits))} of ${String(all)}`;
     out.push({
       id: `digits-${style}`, ids: digits.map((f) => f.id), instead: of('digits').filter((f) => f.change?.to !== style).map((f) => f.id),
       label: isAr ? `اكتب كل الأرقام هكذا: ${style}` : `Write all numbers like this: ${style}`,
