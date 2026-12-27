@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PageReference } from '@core/types';
 import type { WatermarkPosition } from '@core/types.securityAndBatch';
 import { useI18n } from '@i18n/I18nProvider';
@@ -56,7 +56,7 @@ export function WatermarkPreview({ page, renderPage, pageWidthMm, pageHeightMm, 
 
   const pageKey = page === null ? '' : `${page.documentId}:${String(page.sourcePageIndex)}:${String(page.rotation)}`;
   const pageRef = useRef(page);
-  pageRef.current = page;
+  useLayoutEffect(() => { pageRef.current = page; }, [page]);
   useEffect(() => {
     const target = pageRef.current;
     if (target === null || pageKey === '') { setAspect(0); return; }

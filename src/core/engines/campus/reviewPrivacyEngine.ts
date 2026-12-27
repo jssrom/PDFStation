@@ -365,8 +365,8 @@ export async function executeVisualDiff(
   const outDoc = await PDFDocument.create();
   const legendFont = await outDoc.embedFont(StandardFonts.Helvetica);
   const pageSummaries: VisualDiffPageSummary[] = [];
-  let textsA: readonly string[] = [];
-  let textsB: readonly string[] = [];
+  let textsA: readonly string[];
+  let textsB: readonly string[];
 
   try {
     const fpsA: Uint8Array[] = [];

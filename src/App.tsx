@@ -3,6 +3,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -297,6 +298,7 @@ export function App() {
       });
   }, [prefs.enableSessionBackup]);
 
+  const [openingStudio, setOpeningStudio] = useState(() => typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('tool'));
   useEffect(() => {
     const onPopState = (): void => {
       const next = resolveToolFromQueryString(window.location.search, 'merge');
@@ -336,9 +338,10 @@ export function App() {
   const [confirmedFileKey, setConfirmedFileKey] = useState<string | null>(null);
   const [shelfTab, setShelfTab] = useState<'pinned' | 'recent'>('recent');
   const [shelfExpanded, setShelfExpanded] = useState(false);
-  const [openingStudio, setOpeningStudio] = useState(() => typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('tool'));
   const [homeGridOpen, setHomeGridOpen] = useState(false);
   const [fileStart, setFileStart] = useState(false);
+  const wasStudioHomeRef = useRef(false);
+  const prevDocCountRef = useRef(0);
   const [recentSheetOpen, setRecentSheetOpen] = useState(false);
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
   const [progressStageKey, setProgressStageKey] = useState<string>('');
@@ -544,13 +547,16 @@ export function App() {
   const [errorCode, setErrorCode] = useState<PdfToolboxErrorCode | null>(null);
   useEffect(() => { if (errorMsg === null) setErrorCode(null); }, [errorMsg]);
   const jobStartedAtRef = useRef<number>(0);
+  /** How long the job had been running at the last step of its progress. */
+  const [jobElapsedMs, setJobElapsedMs] = useState(0);
   const undoToastTimerRef = useRef<number | null>(null);
   const [desktopBatchProgress, setDesktopBatchProgress] = useState<DesktopBatchProgress | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const globalFontInputRef = useRef<HTMLInputElement | null>(null);
   const docsRef = useRef<readonly LoadedDocument[]>(docs);
-  docsRef.current = docs;
+  // Before any other effect of the same update, so that they all see the new list.
+  useLayoutEffect(() => { docsRef.current = docs; }, [docs]);
 
   const targetDoc = useMemo(() => docs.find((d) => d.id === selectedDocId) ?? docs[0] ?? null, [docs, selectedDocId]);
   const sourceDocBadges = useMemo(() => {
@@ -1385,6 +1391,7 @@ export function App() {
       const jobId = makeJobId();
       setActiveJobId(jobId);
       setProgress(0);
+      setJobElapsedMs(0);
       setEtaSeconds(null);
       jobStartRef.current = performance.now();
 
@@ -1394,6 +1401,7 @@ export function App() {
           (pct, stage) => {
           setProgressStageKey(stage);
             setProgress(pct);
+            setJobElapsedMs(Date.now() - jobStartedAtRef.current);
             if (pct >= 8 && pct < 100) {
               const elapsedSec = (performance.now() - jobStartRef.current) / 1000;
               setEtaSeconds(Math.max(1, Math.round((elapsedSec / pct) * (100 - pct))));
@@ -1595,15 +1603,13 @@ export function App() {
 
   // Design 1 (v5.9): files added from the home screen open "What do you want to do with this
   // file?" (facts + fitting tools) instead of dropping straight into Merge.
-  const wasStudioHomeRef = useRef(false);
-  const prevDocCountRef = useRef(0);
-  if (studioHome) wasStudioHomeRef.current = true;
   useEffect(() => {
     if (prevDocCountRef.current === 0 && docs.length > 0 && wasStudioHomeRef.current) setFileStart(true);
     if (docs.length === 0) setFileStart(false);
     if (docs.length > 0) wasStudioHomeRef.current = false;
     prevDocCountRef.current = docs.length;
-  }, [docs.length]);
+    if (studioHome) wasStudioHomeRef.current = true;
+  }, [docs.length, studioHome]);
   const showFileStart = fileStart && docs.length > 0 && prefs.uiMode === 'simple' && result === null && activeJobId === null;
   const hideDropzone = getToolEntry(activeTool).hideDropzone === true;
 
@@ -3128,7 +3134,7 @@ export function App() {
                       })()}
                       {(() => {
                         const liveEta = estimateRemainingProcessing(
-                          Date.now() - jobStartedAtRef.current,
+                          jobElapsedMs,
                           progress,
                           targetDoc?.report.pageCount ?? workspacePages.length,
                         );

@@ -36,9 +36,9 @@ export function parseExamTimetableRows(rawText: string): readonly ExamScheduleEv
 
     const isoMatch = /(\d{4})[/-](\d{1,2})[/-](\d{1,2})/.exec(line);
     const dmyMatch = /(\d{1,2})[/-](\d{1,2})[/-](\d{4})/.exec(line);
-    let yearNum = 0;
-    let monthNum = 0;
-    let dayNum = 0;
+    let yearNum: number;
+    let monthNum: number;
+    let dayNum: number;
     if (isoMatch !== null) {
       yearNum = Number(isoMatch[1]);
       monthNum = Number(isoMatch[2]);

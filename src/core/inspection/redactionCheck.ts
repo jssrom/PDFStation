@@ -246,7 +246,7 @@ export async function checkRedaction(buffer: ArrayBuffer, onProgress: Progress =
   const pagesWithPictures: number[] = [];
   const unreadablePages: number[] = [];
   const visibleHits = new Map<PersonalDataKind, { count: number; pages: Set<number> }>();
-  let pageCount = 0;
+  let pageCount: number;
 
   try {
     if (doc.needsPassword()) throw new PdfToolboxDomainError('ENCRYPTED_PDF_REQUIRES_PASSWORD', 'This PDF needs its password first.');
