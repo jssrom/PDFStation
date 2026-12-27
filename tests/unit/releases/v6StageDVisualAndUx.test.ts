@@ -86,7 +86,7 @@ describe('v5.1.0 Stage D Visual System, Mobile Hierarchy & UX Suite (R01, R37, R
     expect(contrastRatio('#ff929b', '#090f1d')).toBeGreaterThanOrEqual(8.0);
     expect(contrastRatio('#ffffff', '#00695f')).toBeGreaterThanOrEqual(6.5);
     expect(contrastRatio('#17253c', '#f3f6fa')).toBeGreaterThanOrEqual(13.0);
-    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.9.0');
+    expect(CURRENT_WHATS_NEW_VERSION).toBe('5.10.0');
   });
 
   it('R55, R56, R63: places quick-file-hero before WelcomeRoleCard and hides desktop shortcut hints on coarse touch screens', () => {

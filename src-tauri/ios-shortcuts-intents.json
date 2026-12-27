@@ -1,7 +1,7 @@
 {
   "schema": "apple-app-intents-v1",
   "appBundleId": "org.pdfstation.app",
-  "version": "5.9.0",
+  "version": "5.10.0",
   "ipadMultiWindow": {
     "supportsTwoDocumentWindows": true,
     "dragPagesBetweenWindows": true,

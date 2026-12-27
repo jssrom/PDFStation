@@ -51,7 +51,7 @@ describe('v5.5.0 Batch 5 Testing, Security, CI & Release Polish (#43, #46–#47,
       readonly version: string;
       readonly scripts: Readonly<Record<string, string>>;
     };
-    expect(pkg.version).toBe('5.9.0');
+    expect(pkg.version).toBe('5.10.0');
     expect(pkg.scripts['check:bundle']).toContain('check-bundle-budget.mjs');
     expect(pkg.scripts['bump:version']).toContain('bump-version.mjs');
 
