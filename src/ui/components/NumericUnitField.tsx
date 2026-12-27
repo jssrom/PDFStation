@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { normalizeLocalizedDigits } from '@core/utils/csvUtils';
 import { convertMeasurementUnit, type MeasurementUnit } from '@core/utils/workspaceUxUtils';
 import { useI18n } from '@i18n/I18nProvider';
@@ -80,7 +80,7 @@ export function NumericUnitField({
   const holdIntervalRef = useRef<number | null>(null);
   const didHoldRepeatRef = useRef(false);
   const latestValRef = useRef(value);
-  latestValRef.current = value;
+  useLayoutEffect(() => { latestValRef.current = value; }, [value]);
 
   const stopHoldRepeat = (): void => {
     if (holdTimeoutRef.current !== null) { window.clearTimeout(holdTimeoutRef.current); holdTimeoutRef.current = null; }

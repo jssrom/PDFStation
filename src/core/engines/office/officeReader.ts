@@ -82,7 +82,7 @@ export async function readOfficePages(
   const doc = await openLocalPdfJsDocument(new Uint8Array(buffer));
   const source = createRobustTextSource(buffer);
   const mupdf = await loadMuPdfWasm();
-  let opened: { countPages(): number; loadPage(i: number): unknown; destroy(): void } | null = null;
+  let opened: { countPages(): number; loadPage(i: number): unknown; destroy(): void } | null;
   try {
     opened = mupdf.PDFDocument.openDocument(new Uint8Array(buffer).slice(), 'application/pdf');
     if (opened.countPages() !== doc.numPages) { opened.destroy(); opened = null; }

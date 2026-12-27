@@ -704,7 +704,7 @@ export async function executeExtractPalette(
 ): Promise<{ readonly artifacts: readonly OutputArtifact[]; readonly extractedText: string; readonly swatches: readonly PaletteSwatch[] }> {
   onProgress(15, 'rasterizing-page-for-palette');
   const session = await openMuPdfRasterSession(getBytes(sourceBuffers, op.documentId));
-  let swatches: readonly PaletteSwatch[] = [];
+  let swatches: readonly PaletteSwatch[];
   const safeIdx = Math.max(0, Math.min(session.numPages - 1, op.pageNumber - 1));
 
   try {

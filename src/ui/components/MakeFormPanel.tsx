@@ -21,6 +21,8 @@ const TAP_SIZE: Readonly<Record<FormFieldKind, readonly [number, number]>> = { t
 
 type Search = { readonly kind: 'looking'; readonly percent: number } | { readonly kind: 'done'; readonly found: number; readonly before: number } | { readonly kind: 'error'; readonly message: string };
 
+const newFieldId = (): string => `new-${String(Date.now())}`;
+
 /** Make a Fillable Form: finds the empty places by itself, and lets the person change them. */
 export function MakeFormPanel(props: PagePanelProps<MakeFormOperation>) {
   const { locale } = useI18n();
@@ -89,7 +91,7 @@ function FormMaker({ docKey, fileName, busy, loadPdfBuffer, onRunOperation, isAr
     const [w, h] = TAP_SIZE[kind];
     const small = drawn.w < 0.012 || (kind !== 'checkbox' && drawn.h < 0.005 && drawn.w < 0.03);
     const box = place(small ? { x: from[0], y: from[1] - h / 2, w, h } : { ...drawn, h: Math.max(drawn.h, kind === 'checkbox' ? 0.008 : 0.016) });
-    const id = `new-${String(Date.now())}`;
+    const id = newFieldId();
     const rtl = here.length > 0 ? here.filter((f) => f.rtl).length * 2 >= here.length : isAr;
     setFields((all) => [...all, { id, pageIndex, kind, box, label: '', options: kind === 'choice' ? (isAr ? ['نعم', 'لا'] : ['Yes', 'No']) : [], required: false, rtl, framed: true }]);
     setChosenId(id);

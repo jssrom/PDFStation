@@ -520,9 +520,9 @@ export async function executeExtractVectorRegion(
   const session = await openMuPdfRasterSession(bytes);
   const pIdx = Math.max(0, Math.min(session.numPages - 1, op.regionBox.pageIndex));
 
-  let rawSvg = '';
-  let pageW = 595;
-  let pageH = 842;
+  let rawSvg: string;
+  let pageW: number;
+  let pageH: number;
   try {
     rawSvg = session.renderPageSvg(pIdx);
     const rendered = session.renderPageRgba(pIdx, 0.25);

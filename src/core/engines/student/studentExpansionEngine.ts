@@ -256,8 +256,8 @@ function formatAuthorName(raw: string, style: 'apa' | 'ieee'): string {
   // Arabic names stay whole; Latin names get initials even inside an Arabic reference list.
   if (containsArabicScript(clean)) return clean;
 
-  let last = '';
-  let given = '';
+  let last: string;
+  let given: string;
   if (clean.includes(',')) {
     const [l, ...rest] = clean.split(',');
     last = (l ?? '').trim();

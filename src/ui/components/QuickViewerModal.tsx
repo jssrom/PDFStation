@@ -194,7 +194,7 @@ export function QuickViewerModal({ fileName, buffer, initialPage, onClose }: Qui
     }
     const safePage = Math.min(loadedDoc.numPages, Math.max(1, pageNum));
     const page = await loadedDoc.getPage(safePage);
-    let pageText = '';
+    let pageText: string;
     try {
       const tc = await page.getTextContent();
       pageText = tc.items.map((it) => it.str ?? '').join(' ').replace(/\s+/g, ' ').trim();

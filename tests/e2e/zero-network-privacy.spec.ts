@@ -71,7 +71,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
         }
       });
 
-      let beaconReturnedFalse = false;
+      let beaconReturnedFalse: boolean;
       try {
         const sent = navigator.sendBeacon('https://example.com/leak', 'data');
         beaconReturnedFalse = !sent;
