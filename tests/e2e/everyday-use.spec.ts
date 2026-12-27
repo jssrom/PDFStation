@@ -65,6 +65,20 @@ test('a page that carries its own rotation is shown upright, as every reader sho
   await expect.poll(() => page.locator('.thumb-tile canvas').evaluateAll((all) => all.slice(0, 2).map((c) => (c as HTMLCanvasElement).width > (c as HTMLCanvasElement).height))).toEqual([true, false]);
 });
 
+test('scans are shown, whichever way their pictures are stored', async ({ page }) => {
+  await open(page, 'organize');
+  // JPEG 2000 on the left (yellow in blue), JBIG2 on the right (white in black). Each needs a decoder of its own.
+  await page.locator('input[type="file"][accept*="pdf"]').first().setInputFiles(path.resolve('tests/fixtures/scans/two-kinds-of-picture.pdf'));
+  const canvas = page.locator('.thumb-tile canvas').first();
+  await expect(canvas).toBeVisible();
+  const colourAt = (x: number, y: number): Promise<string> => canvas.evaluate((c, [fx, fy]) => {
+    const own = c as HTMLCanvasElement;
+    const [r = 0, g = 0, b = 0] = own.getContext('2d')?.getImageData(Math.floor(own.width * fx), Math.floor(own.height * fy), 1, 1).data ?? [];
+    return r > 200 && g > 200 && b > 200 ? 'white' : r + g + b < 90 ? 'black' : b > r ? 'blue' : 'yellow';
+  }, [x, y] as const);
+  await expect.poll(async () => [await colourAt(0.1, 0.5), await colourAt(0.25, 0.5), await colourAt(0.6, 0.5), await colourAt(0.75, 0.5)]).toEqual(['blue', 'yellow', 'black', 'white']);
+});
+
 test('Undo after Continue brings back deleted and turned pages as they were', async ({ page }) => {
   await open(page, 'organize');
   await addReport(page);

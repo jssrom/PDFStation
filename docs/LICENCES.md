@@ -28,6 +28,7 @@ MuPDF does the drawing of pages, compression, encryption, redaction and the Chec
 | [mupdf](https://www.npmjs.com/package/mupdf) | AGPL-3.0-or-later |
 | [pdf-lib](https://www.npmjs.com/package/pdf-lib), [@pdf-lib/fontkit](https://www.npmjs.com/package/@pdf-lib/fontkit) | MIT |
 | [pdfjs-dist](https://www.npmjs.com/package/pdfjs-dist) | Apache-2.0 |
+| Its two decoders for scanned pictures, from [OpenJPEG](https://www.openjpeg.org/) and [PDFium](https://pdfium.googlesource.com/pdfium/) | BSD-2-Clause and BSD-3-Clause |
 | [tesseract.js](https://www.npmjs.com/package/tesseract.js), tesseract.js-core and the language files | Apache-2.0 |
 | [react](https://www.npmjs.com/package/react), react-dom, [fflate](https://www.npmjs.com/package/fflate) | MIT |
 | DM Sans and Alexandria fonts | SIL Open Font License 1.1 |

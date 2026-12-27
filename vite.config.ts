@@ -264,7 +264,8 @@ export default defineConfig({
               priority: 50,
             },
             { name: 'engine-structural', test: /node_modules[\\/](pdf-lib|@pdf-lib)[\\/]/, priority: 40 },
-            { name: 'engine-pdfjs', test: /node_modules[\\/]pdfjs-dist[\\/]/, priority: 40 },
+            // Without its worker part: the page loads that as a file of its own, so it would come twice.
+            { name: 'engine-pdfjs', test: /node_modules[\\/]pdfjs-dist[\\/](?!.*pdf\.worker)/, priority: 40 },
             { name: 'engine-zip', test: /node_modules[\\/]fflate[\\/]/, priority: 40 },
             { name: 'engine-ocr', test: /node_modules[\\/]tesseract\.js[\\/]/, priority: 40 },
             // `mupdf` splits naturally from its dynamic import() in wasmLoader.ts.

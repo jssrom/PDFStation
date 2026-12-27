@@ -40,7 +40,7 @@ function loadBundledFontBuffer(): ArrayBuffer {
 const MOCK_VP: PdfJsViewport = {
   width: 595,
   height: 842,
-  convertToViewportRectangle: ([x0, y0, x1, y1]) => [x0, 842 - y1, x1, 842 - y0],
+  convertToViewportPoint: (x, y) => [x, 842 - y],
 };
 
 afterEach(() => {

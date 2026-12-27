@@ -1,4 +1,4 @@
-import { openLocalPdfJsDocument } from '../rendering/pdfjsLoader';
+import { boxOnPage, openLocalPdfJsDocument } from '../rendering/pdfjsLoader';
 
 export interface RatioBox {
   readonly pageIndex: number;
@@ -35,7 +35,7 @@ export async function detectTextSizeUnderBox(pdfBytes: ArrayBuffer, box: RatioBo
         const w = typeof it.width === 'number' && it.width > 0 ? it.width : s.length * size * 0.5;
         const tx = tr[4] ?? 0;
         const ty = tr[5] ?? 0;
-        const [r0, r1, r2, r3] = vp.convertToViewportRectangle([tx, ty - size * 0.25, tx + w, ty + size * 0.8]);
+        const [r0, r1, r2, r3] = boxOnPage(vp, [tx, ty - size * 0.25, tx + w, ty + size * 0.8]);
         const ix = Math.min(bx1, Math.max(r0, r2)) - Math.max(bx0, Math.min(r0, r2));
         const iy = Math.min(by1, Math.max(r1, r3)) - Math.max(by0, Math.min(r1, r3));
         if (ix > 0 && iy > 0) sizes.push(size);
