@@ -39,12 +39,12 @@ export function digitsUsed(text: string): DigitUse {
 
 /** Headings of a first and of a last column, without "ال", and how clearly each one says so. */
 const FIRST_COLUMN: ReadonlyMap<string, number> = new Map([
-  ...['م', 'ت', '#', 'no', 'مسلسل', 'تسلسل', 'اسم', 'بند', 'صنف', 'منتج', 'مشروع', 'نشاط', 'مهمة', 'مدينة', 'مصطلح', 'مرحلة', 'مؤشر', 'معيار', 'عنصر', 'موضوع', 'مجال', 'هدف', 'سؤال'].map((w) => [w, 2] as const),
-  ...['تاريخ', 'وقت', 'يوم', 'شهر', 'سنة', 'عام', 'رقم', 'قسم', 'فرع', 'دولة', 'خدمة'].map((w) => [w, 1] as const),
+  ...['م', 'ت', '#', 'no', 'مسلسل', 'تسلسل', 'اسم', 'بند', 'صنف', 'منتج', 'مشروع', 'نشاط', 'مهمة', 'مدينة', 'مصطلح', 'مرحلة', 'مؤشر', 'معيار', 'عنصر', 'موضوع', 'مجال', 'هدف', 'سؤال', 'بيان'].map((w) => [w, 2] as const),
+  ...['تاريخ', 'وقت', 'يوم', 'شهر', 'سنة', 'عام', 'رقم', 'قسم', 'فرع', 'دولة', 'خدمة', 'مادة', 'معدة', 'نوع'].map((w) => [w, 1] as const),
 ]);
 const LAST_COLUMN: ReadonlyMap<string, number> = new Map([
   ...['ملاحظات', 'ملاحظة', 'إجمالي', 'مجموع', 'نسبة'].map((w) => [w, 2] as const),
-  ...['حالة', 'قيمة', 'سعر', 'مدة', 'درجة', 'تكلفة', 'كمية', 'نتيجة', 'معنى', 'شرح', 'وصف', 'تعليق'].map((w) => [w, 1] as const),
+  ...['حالة', 'قيمة', 'سعر', 'مدة', 'درجة', 'تكلفة', 'كمية', 'نتيجة', 'معنى', 'شرح', 'وصف', 'تعليق', 'عدد'].map((w) => [w, 1] as const),
 ]);
 
 const wordCharacters = (s: string): number => (s.match(/[\p{L}\p{N}]/gu) ?? []).length;
@@ -60,7 +60,7 @@ const isAmount = (s: string): boolean => {
 
 /** How strongly one heading beats the one at the other end. */
 function headingPoints(list: ReadonlyMap<string, number>, here: string, there: string): number {
-  const of = (h: string): number => list.get(h.toLowerCase().replace(/^ال/, '')) ?? 0;
+  const of = (h: string): number => list.get(h.toLowerCase().replace(/\s*\([^)]*\)/g, '').trim().replace(/^ال/, '')) ?? 0;
   const [a, b] = [of(here), of(there)];
   return a === b ? 0 : a > b ? a : -b;
 }
@@ -94,6 +94,9 @@ export function tableStart(rows: readonly (readonly string[])[]): 'left' | 'righ
   const amounts = (column: readonly string[]): boolean => column.length > 0 && column.filter(isAmount).length * 2 >= column.length;
 
   let points = headingPoints(FIRST_COLUMN, leftHead, rightHead) + headingPoints(LAST_COLUMN, rightHead, leftHead);
+  // "الاسم:" stands before what it asks for.
+  const labels = (column: number): boolean => full.length > 1 && full.every((r) => /^[:\uFF1A]|[:\uFF1A]$/.test(r[column] ?? ''));
+  if (width === 2 && labels(0) !== labels(1)) points += labels(0) ? 2 : -2;
   if (isCount(left)) points += 3;
   if (isCount(right)) points -= 3;
   points += 2 * headingsCount(head);

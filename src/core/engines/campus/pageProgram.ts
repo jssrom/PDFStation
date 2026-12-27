@@ -126,8 +126,10 @@ export interface Step {
 export interface PageReader {
   readonly step: (step: Step) => void;
   /** Before and after a reused part of the page, which is read where it is used. */
-  readonly enterForm?: (ref: PDFRef) => void;
+  readonly enterForm?: (ref: PDFRef, step: Step) => void;
   readonly leaveForm?: () => void;
+  /** A picture is drawn here, from the file or written into the program itself. */
+  readonly picture?: (step: Step) => void;
 }
 
 /** Goes through everything a page draws, in order. Changes are kept in the streams until they are written. */
@@ -147,7 +149,10 @@ export function readPageProgram(doc: PDFDocument, page: PDFPage, reader: PageRea
       at = t.to;
       if (t.kind !== 'word' || /^[+\-.\d]/.test(text.charAt(t.from)) || /^(?:true|false|null)$/.test(text.slice(t.from, t.to))) { operands.push(t); continue; }
       const op = text.slice(t.from, t.to);
-      if (op === 'BI') at = skipInlineImage(text, t.to);
+      if (op === 'BI') {
+        at = skipInlineImage(text, t.to);
+        reader.picture?.({ op, at: { ...t, to: at }, operands: [], stream, resources });
+      }
       else if (op === 'Do' && depth < 8) {
         const name = operands.at(-1);
         const forms = resources?.lookup(N('XObject'));
@@ -155,10 +160,10 @@ export function readPageProgram(doc: PDFDocument, page: PDFPage, reader: PageRea
         const form = ref instanceof PDFRef ? doc.context.lookup(ref) : undefined;
         if (ref instanceof PDFRef && form instanceof PDFRawStream && form.dict.get(N('Subtype')) === N('Form')) {
           const own = form.dict.lookup(N('Resources'));
-          reader.enterForm?.(ref);
+          reader.enterForm?.(ref, { op, at: t, operands, stream, resources });
           read([form], own instanceof PDFDict ? own : resources, (changed) => { replaceStream(doc, ref, form, changed); }, depth + 1);
           reader.leaveForm?.();
-        }
+        } else reader.picture?.({ op, at: t, operands, stream, resources });
       } else reader.step({ op, at: t, operands, stream, resources });
       operands = [];
     }

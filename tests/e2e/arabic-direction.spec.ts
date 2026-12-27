@@ -43,3 +43,18 @@ test('the list with pictures passes the accessibility check', async ({ page }) =
   const { violations } = await new AxeBuilder({ page }).include('[data-testid="fix-direction"]').analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
 });
+
+test('offers to turn the design of the pages around, and does it only when asked', async ({ page }) => {
+  await open(page, 'direction/libreoffice-design-from-the-left', 'en');
+  const panel = page.getByTestId('fix-direction');
+  await expect(panel).toContainText('14 problems the button can fix', { timeout: 20_000 });
+  const after = page.getByTestId('direction-pictures').locator('img').nth(1);
+  await expect(after).toBeVisible({ timeout: 20_000 });
+  const plain = await after.getAttribute('src');
+  const offer = panel.getByRole('checkbox', { name: 'Turn the design of the pages around too (3)' });
+  await expect(offer).not.toBeChecked();
+  await offer.check();
+  await expect(after).not.toHaveAttribute('src', plain ?? '', { timeout: 20_000 });
+  await panel.getByRole('button', { name: 'Fix what is ticked (17)' }).click();
+  await expect(page.getByText('Put right: 17.')).toBeVisible({ timeout: 30_000 });
+});

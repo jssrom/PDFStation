@@ -4,6 +4,8 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, degrees } from 'pdf
 import { describe, expect, it } from 'vitest';
 import { executeDirection } from '@core/engines/direction/directionEngine';
 import { digitsUsed, isArabicParagraph, tableStart } from '@core/engines/direction/directionRules';
+import { linesOf } from '@core/engines/direction/lineLayout';
+import type { Letter } from '@core/engines/direction/pageLetters';
 import { asDocumentId } from '@core/types';
 import type { DirectionOperation, DirectionReport } from '@core/types.direction';
 import { readyList } from '@core/utils/directionText';
@@ -82,6 +84,9 @@ describe('fixing a file', () => {
     ['direction/libreoffice-minutes-from-the-left.pdf', 1],
     ['direction/chrome-guide-from-the-left.pdf', 3],
     ['direction/libreoffice-everything-at-once.pdf', 2],
+    ['direction/libreoffice-design-from-the-left.pdf', 3],
+    ['direction/chrome-notes-from-the-left.pdf', 1],
+    ['direction/chrome-right-as-it-is.pdf', 2],
   ])('%s: everything is put right, every letter is still there, and a second check finds nothing', async (path, pages) => {
     const source = read(path);
     const { direction, report, file } = await fix(source);
@@ -89,6 +94,17 @@ describe('fixing a file', () => {
     expect(direction.fixedCount).toBe(sure(report).length);
     for (let page = 0; page < pages; page += 1) expect(sorted(lettersOf(file, page))).toEqual(sorted(lettersOf(source, page)));
     expect(sure(await check(file))).toEqual([]);
+    // Letters of one word and digits of one number are still side by side.
+    for (let page = 0; page < pages; page += 1) {
+      const [before, after] = [lettersOf(source, page), lettersOf(file, page)];
+      const apart = before.filter((l, i) => {
+        const next = before[i + 1];
+        const same = (rx: RegExp): boolean => next !== undefined && rx.test(l.char) && rx.test(next.char);
+        if (next === undefined || !(same(/\p{N}/u) || same(/\p{L}/u)) || Math.abs(l.y - next.y) > 1 || Math.abs(l.x - next.x) > 9) return false;
+        return Math.abs((after[i]?.x ?? 0) - l.x - ((after[i + 1]?.x ?? 0) - next.x)) > 0.3;
+      });
+      expect(apart.map((l) => l.char)).toEqual([]);
+    }
   });
 
   it('puts the full stop at the left end, keeps English names and brackets whole, and shows the words as they will read', async () => {
@@ -111,6 +127,8 @@ describe('fixing a file', () => {
       for (let y = 145; y < 165; y += 1) for (let x = 830; x < 890; x += 1) if ((px[y * stride + x * 3] ?? 0) > 180) n += 1;
       return n;
     };
+    const price = lettersOf(file, 3).filter((l) => /[٠-٩]/.test(l.char)).sort((a, b) => a.x - b.x).map((l) => l.char).join('');
+    expect(price).toBe('٤٥٠٠');
     expect(lightDots(read('direction/libreoffice-slides-from-the-left.pdf'))).toBe(0);
     expect(lightDots(file)).toBeGreaterThan(20);
   });
@@ -179,9 +197,17 @@ describe('leaving right things alone', () => {
     expect(arabic.every((l) => l.y < 120)).toBe(true);
   });
 
-  it('says that a table with uneven columns needs a person', async () => {
-    const { findings } = await check(read('direction/chrome-guide-from-the-left.pdf'));
-    expect(findings.find((f) => f.kinds.includes('table') && f.level === 'look')?.reason).toBe('uneven-columns');
+  it('keeps numbered headings, a contents list, English names and percentages as they are', async () => {
+    const report = await check(read('direction/chrome-right-as-it-is.pdf'));
+    expect(report.findings.filter((f) => f.pageIndex === 0)).toEqual([]);
+  });
+
+  it('keeps an English paragraph that begins with an Arabic word', async () => {
+    const source = read('direction/chrome-notes-from-the-left.pdf');
+    const [before, after] = [lettersOf(source), lettersOf((await fix(source)).file)];
+    const english = (list: readonly Seen[]): readonly Seen[] => list.filter((l) => /[a-z]/.test(l.char));
+    expect(english(before).length).toBeGreaterThan(100);
+    expect(english(after).map((l) => l.x)).toEqual(english(before).map((l) => l.x));
   });
 
   it('tells a scan from a page without problems', async () => {
@@ -213,10 +239,126 @@ describe('pages that are put together from parts', () => {
     }
   });
 
-  it('does not touch a part that several pages share', async () => {
-    const { findings } = await check(await framed(2, false));
+  it('gives pages their own copy of a part they share, and keeps one copy where they come out the same', async () => {
+    const { direction, file } = await fix(await framed(3, false));
+    expect(direction.fixedCount).toBe(21);
+    expect(direction.unchangedPages).toEqual([]);
+    expect(sure(await check(file))).toEqual([]);
+    const out = await PDFDocument.load(file.slice(0));
+    const parts = out.getPages().map((p) => p.node.Resources()?.lookup(PDFName.of('XObject'), PDFDict).values().map(String));
+    expect(new Set(parts.flat()).size).toBe(1);
+  });
+
+  it('changes a shared part on the chosen page only', async () => {
+    const source = await framed(2, false);
+    const report = await check(source);
+    const { artifacts } = await run(source, { mode: 'fix', ids: sure(report).filter((f) => f.startsWith('1-')), lean: report.lean });
+    const file = artifacts[0]?.buffer ?? new ArrayBuffer(0);
+    expect(lettersOf(file, 0)).toEqual(lettersOf(source, 0));
+    expect(lettersOf(file, 1)).not.toEqual(lettersOf(source, 1));
+  });
+
+  it('does not touch a part that one page draws twice', async () => {
+    const out = await PDFDocument.create();
+    const [part] = await out.embedPdf(read('direction/libreoffice-minutes-from-the-left.pdf'));
+    if (part === undefined) throw new Error('No page');
+    const page = out.addPage([part.width * 2, part.height]);
+    page.drawPage(part);
+    page.drawPage(part, { x: part.width, y: 0 });
+    const { findings } = await check(new Uint8Array(await out.save()).buffer);
     expect(findings.length).toBeGreaterThan(5);
     expect(findings.every((f) => f.level === 'look' && f.reason === 'repeated')).toBe(true);
+  });
+});
+
+describe('brackets, tables and pages that take more than moving words', () => {
+  /** What is written at a height, from left to right, with brackets as they are seen. */
+  const seenAt = (bytes: ArrayBuffer, page: number, y: number): string => {
+    const doc = mupdf.Document.openDocument(bytes.slice(0), 'application/pdf');
+    const out: { x: number; char: string }[] = [];
+    const device = new mupdf.Device({ fillText: (text, ctm) => {
+      text.walk({ showGlyph: (_font: mupdf.Font, trm: mupdf.Matrix, gid: number, code: number) => {
+        const m = mupdf.Matrix.concat(trm, ctm);
+        if (gid < 0 || code <= 32 || Math.abs(m[5] - y) > 3) return;
+        const char = String.fromCodePoint(code);
+        // In a mirror a letter is drawn from its right side.
+        out.push({ x: m[0] > 0 ? m[4] : m[4] - 1, char: m[0] > 0 ? char : char === ')' ? '(' : char === '(' ? ')' : char });
+      } });
+    } });
+    doc.loadPage(page).run(device, mupdf.Matrix.identity);
+    device.close();
+    return out.sort((a, b) => a.x - b.x).map((l) => l.char).join('');
+  };
+
+  it('puts the number of a heading on the right, with its bracket facing the title', async () => {
+    const source = read('direction/chrome-right-as-it-is.pdf');
+    const { file, report } = await fix(source);
+    expect(report.findings.filter((f) => f.level === 'fix').map((f) => f.text)).toEqual(['1) ملخص تنفيذي', '2) نطاق العمل والمكونات']);
+    const heading = lettersOf(source, 1).find((l) => l.char === ')');
+    expect(seenAt(source, 1, heading?.y ?? 0).startsWith('1)')).toBe(true);
+    expect(seenAt(file, 1, heading?.y ?? 0).endsWith('(1')).toBe(true);
+  });
+
+  it('turns a table with uneven columns, with its lines and colours', async () => {
+    const source = read('direction/chrome-notes-from-the-left.pdf');
+    const { file, report } = await fix(source);
+    expect(report.findings.filter((f) => f.kinds.includes('table')).map((f) => [f.text, f.level])).toEqual([['م · البند · القيمة', 'fix'], ['اليوم: · السبت', 'fix']]);
+    const rules = (bytes: ArrayBuffer): readonly number[] => {
+      const page = mupdf.Document.openDocument(bytes.slice(0), 'application/pdf').loadPage(0);
+      const picture = page.toPixmap(mupdf.Matrix.scale(2, 2), mupdf.ColorSpace.DeviceRGB, false, true);
+      const [px, stride] = [picture.getPixels(), picture.getStride()];
+      // Dark dots in a white row of the table (its first row of names).
+      const y = 340;
+      const xs: number[] = [];
+      for (let x = 60; x < 1000; x += 1) if ((px[y * stride + x * 3] ?? 255) < 110 && (px[(y + 4) * stride + x * 3] ?? 255) < 110 && (px[(y - 4) * stride + x * 3] ?? 255) < 110) xs.push(Math.round(x / 2));
+      return [...new Set(xs)];
+    };
+    const [before, after] = [rules(source), rules(file)];
+    expect(before.length).toBeGreaterThan(3);
+    const [left = 0, right = 0] = [before[0], before.at(-1)];
+    const mirrored = before.map((x) => left + right - x).sort((a, b) => a - b);
+    expect(after.length).toBe(before.length);
+    after.forEach((x, i) => { expect(Math.abs(x - (mirrored[i] ?? 0))).toBeLessThanOrEqual(1); });
+  });
+
+  it('turns the design of a page around only when asked: the picture goes to the right and arrows point to the left', async () => {
+    const source = read('direction/libreoffice-design-from-the-left.pdf');
+    const report = await check(source);
+    const offers = report.findings.filter((f) => f.kinds.includes('layout'));
+    expect(offers.map((f) => [f.pageIndex, f.level])).toEqual([[0, 'choice'], [1, 'choice'], [2, 'choice']]);
+    const { artifacts, direction } = await run(source, { mode: 'fix', ids: [...sure(report), ...offers.map((f) => f.id)], lean: report.lean });
+    expect(direction.unchangedPages).toEqual([]);
+    const file = artifacts[0]?.buffer ?? new ArrayBuffer(0);
+    const plain = (await fix(source)).file;
+    const pictureOf = (bytes: ArrayBuffer, page: number) => {
+      const p = mupdf.Document.openDocument(bytes.slice(0), 'application/pdf').loadPage(page).toPixmap(mupdf.Matrix.identity, mupdf.ColorSpace.DeviceRGB, false, true);
+      const [px, stride] = [p.getPixels(), p.getStride()];
+      return (x: number, y: number): readonly number[] => [0, 1, 2].map((k) => px[y * stride + x * 3 + k] ?? 0);
+    };
+    const isBlue = ([r = 0, , b = 0]: readonly number[]): boolean => r < 80 && b > 120;
+    expect(isBlue(pictureOf(plain, 0)(60, 350))).toBe(true);
+    expect(isBlue(pictureOf(file, 0)(60, 350))).toBe(false);
+    expect(isBlue(pictureOf(file, 0)(605, 350))).toBe(true);
+    // The arrow between the first two boxes: its thick end is where it comes from.
+    const height = (bytes: ArrayBuffer, x: number): number => { const at = pictureOf(bytes, 1); let n = 0; for (let y = 205; y < 270; y += 1) { const [r = 0, , b = 0] = at(x, y); if (r > 200 && b < 120) n += 1; } return n; };
+    expect(height(source, 316)).toBeGreaterThan(height(source, 285));
+    expect(height(file, 960 - 316)).toBeGreaterThan(height(file, 960 - 285));
+    // Words in a frame that cuts them off take the frame along.
+    const notes = read('direction/chrome-notes-from-the-left.pdf');
+    const found = await check(notes);
+    const turned = await run(notes, { mode: 'fix', ids: [...sure(found), '0-l'], lean: found.lean });
+    expect(turned.direction.unchangedPages).toEqual([]);
+  });
+});
+
+describe('vowel marks that are letters of their own', () => {
+  const letter = (index: number, char: string, x: number, y: number, width: number): Letter => ({ index, char, x, y, width, size: 20, unit: 20, level: true, font: 'F', painted: index, visible: true, bracket: null, outline: null, frame: [0, 600] });
+  it('ride on the letter below them and are no line', () => {
+    const word = [letter(0, 'ب', 100, 200, 12), letter(1, 'ا', 112, 200, 6), letter(2, 'ب', 118, 200, 12)];
+    const marks = [letter(3, '\u064E', 103, 178, 6), letter(4, '\u0650', 121, 214, 6)];
+    const lines = linesOf([...word, ...marks], []);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.clusters.map((c) => c.letters)).toEqual([[0, 3], [1], [2, 4]]);
   });
 });
 

@@ -45,8 +45,8 @@ const END_MARK_RX = /^[.,:;!?\u060C\u061B\u061F\u06D4\u2026]$/;
 const CLOSING_QUOTE_RX = /^["'\u201D\u2019\u201C]$/;
 const BULLET_RX = /^[\u2022\u00B7\u25CF\u25CB\u25E6\u25AA\u25AB\u25A0\u25A1\u2023\u2043\u25BA\u25B6\u25C6\u2756\u27A2\u27A4\u2192\u2713\u2714\u00A7\uE000-\uF8FF\uFFFD]$/;
 /** Symbol fonts often name their bullets with a code that means nothing. */
-const isBullet = (c: Cluster): boolean => BULLET_RX.test(c.char) || (c.kind === 'mark' && (c.char.codePointAt(0) ?? 32) < 32);
-const DASH_RX = /^[-*\u2013\u2014]$/;
+const isBullet = (c: Cluster): boolean => c.bracket === null && (BULLET_RX.test(c.char) || (c.kind === 'mark' && (c.char.codePointAt(0) ?? 32) < 32));
+export const DASH_RX = /^[-*\u2013\u2014]$/;
 const PERCENT_RX = /^[%\u066A\u2030]$/;
 const SIGN_RX = /^[%\u066A\u2030+\-\u2212\u00B1]$/;
 const PLUS_MINUS_RX = /^[+\-\u2212\u00B1]$/;
@@ -113,8 +113,10 @@ function fontsWithoutWidth(letters: readonly Letter[]): ReadonlySet<string> {
   return new Set([...count].filter(([, c]) => c.none > c.all * 0.6).map(([font]) => font));
 }
 
-function clustersOf(row: readonly Letter[], noWidth: ReadonlySet<string>): Cluster[] {
-  interface Growing { letters: number[]; x0: number; x1: number; readonly main: Letter; kind: Kind }
+type OpenCluster = Omit<Cluster, 'letters'> & { readonly letters: number[] };
+
+function clustersOf(row: readonly Letter[], noWidth: ReadonlySet<string>): OpenCluster[] {
+  interface Growing { readonly letters: number[]; x0: number; x1: number; readonly main: Letter; kind: Kind }
   const hasRoom = (l: Letter): boolean => l.width >= l.size * 0.01 || (noWidth.has(l.font) && !ARABIC_MARK_RX.test(l.char));
   const out: Growing[] = [];
   const inRow = [...row].sort((a, b) => a.x - b.x || b.width - a.width || a.index - b.index);
@@ -136,13 +138,34 @@ function clustersOf(row: readonly Letter[], noWidth: ReadonlySet<string>): Clust
     }
     if (best !== undefined && away <= l.size) best.letters.push(l.index);
   }
-  const done = out.map((c): Cluster => ({ letters: c.letters, x0: c.x0, x1: c.x1, y: c.main.y, size: c.main.size, kind: c.kind, char: c.main.char, bracket: c.main.bracket }));
+  const done = out.map((c): OpenCluster => ({ letters: c.letters, x0: c.x0, x1: c.x1, y: c.main.y, size: c.main.size, kind: c.kind, char: c.main.char, bracket: c.main.bracket }));
   // A letter the file has no name for is of the kind of the letters it touches.
   return done.map((c, i) => {
-    if (c.kind !== 'mark' || !/[\uFFFD\uE000-\uF8FF]/.test(c.char)) return c;
+    if (c.kind !== 'mark' || c.bracket !== null || !/[\uFFFD\uE000-\uF8FF]/.test(c.char)) return c;
     const touching = [done[i - 1], done[i + 1]].find((o) => o !== undefined && (o.kind === 'arabic' || o.kind === 'latin') && Math.max(o.x0 - c.x1, c.x0 - o.x1) < c.size * 0.12);
     return touching === undefined ? c : { ...c, kind: touching.kind };
   });
+}
+
+/** Vowel marks, also as signs of their own. Word gives them a width and sets them high above or below the line. */
+const VOWEL_RX = /[\p{M}\uFE70-\uFE7F]/u;
+
+function attachVowels(rows: readonly (readonly OpenCluster[])[], vowels: readonly Letter[]): void {
+  for (const v of vowels) {
+    const middle = v.x + v.width / 2;
+    let [best, cost] = [undefined as OpenCluster | undefined, Infinity];
+    for (const row of rows) {
+      const [first] = row;
+      if (first === undefined || Math.abs(first.y - v.y) > Math.max(first.size, v.size) * 1.6) continue;
+      for (const c of row) {
+        if (c.kind === 'space') continue;
+        const beside = Math.max(c.x0 - middle, middle - c.x1, 0);
+        const away = beside + Math.abs(c.y - v.y) * 0.3 + (c.letters.some((l) => Math.abs(l - v.index) <= 2) ? 0 : v.size * 0.08);
+        if (beside <= v.size * 0.8 && away < cost) [best, cost] = [c, away];
+      }
+    }
+    best?.letters.push(v.index);
+  }
 }
 
 const gap = (a: Cluster, b: Cluster): number => b.x0 - a.x1;
@@ -161,7 +184,8 @@ function markerLength(fromSide: readonly Cluster[], side: 'left' | 'right'): num
   if ((isBullet(first) || DASH_RX.test(first.char) || (first.char === 'o' && fromSide.find((c, i) => i > 0 && c.kind !== 'space')?.kind === 'arabic')) && free(1)) return 1;
   const text = fromSide.slice(0, 5).map((c) => (c.bracket !== null ? ')' : c.char)).join('');
   // From the left: "1." and "أ)". From the right the same looks like ".1" on the page, so it reads "1." again from there.
-  const number = /^(?:[0-9]{1,3}|[\u0660-\u0669\u06F0-\u06F9]{1,3}|\p{L})[.)\-:](?!\S)/u.exec(text) ?? /^(?:[0-9]{1,3}|[\u0660-\u0669\u06F0-\u06F9]{1,3}|\p{L})[.)\-:]/u.exec(text);
+  // "U-" is no number of a list: it is the first half of "U-Net".
+  const number = /^(?:[0-9]{1,3}[.)\-:]|[\u0660-\u0669\u06F0-\u06F9]{1,3}[.)\-:]|\p{Script=Arabic}[.)-]|\p{Script=Latin}[.)])/u.exec(text);
   return number !== null && free(number[0].length) ? number[0].length : 0;
 }
 
@@ -170,8 +194,9 @@ export interface Wall { readonly x: number; readonly y0: number; readonly y1: nu
 export function linesOf(letters: readonly Letter[], walls: readonly Wall[]): readonly TextLine[] {
   const usable = letters.filter((l) => l.level && l.visible && l.size >= 2);
   const noWidth = fontsWithoutWidth(usable);
-  return rowsOf(usable).flatMap((row) => {
-    const clusters = clustersOf(row, noWidth);
+  const rows = rowsOf(usable.filter((l) => !VOWEL_RX.test(l.char))).map((row) => clustersOf(row, noWidth));
+  attachVowels(rows, usable.filter((l) => VOWEL_RX.test(l.char)));
+  return rows.flatMap((clusters) => {
     const parts: Cluster[][] = [];
     const words: Cluster[] = [];
     for (const c of clusters) {
@@ -183,7 +208,9 @@ export function linesOf(letters: readonly Letter[], walls: readonly Wall[]): rea
       if (part === undefined || walled || (last !== undefined && c.x0 - last.x1 > Math.max(last.size, c.size) * 2)) {
         // A bullet may stand far from its text.
         const before = part?.filter((o) => o.kind !== 'space') ?? [];
-        const bulletBefore = !walled && before.length > 0 && before.length <= 4 && last !== undefined && c.x0 - last.x1 < c.size * 6 && markerLength([...before, c], 'left') === before.length;
+        // A dash far away is an empty cell, not a bullet.
+        const dash = before.length === 1 && DASH_RX.test(before[0]?.char ?? '');
+        const bulletBefore = !walled && !dash && before.length > 0 && before.length <= 4 && last !== undefined && c.x0 - last.x1 < c.size * 6 && markerLength([...before, c], 'left') === before.length;
         const bulletHere = !walled && last !== undefined && before.length > 1 && c.x0 - last.x1 < c.size * 6 && isBullet(c);
         if (part === undefined || !(bulletBefore || bulletHere)) { parts.push([c]); words.push(c); continue; }
       }
@@ -199,10 +226,12 @@ export function linesOf(letters: readonly Letter[], walls: readonly Wall[]): rea
       const sizes = own.map((c) => c.size).sort((a, b) => a - b);
       const size = sizes[Math.floor(sizes.length / 2)] ?? first.size;
       const ys = own.map((c) => c.y).sort((a, b) => a - b);
-      const markerLeft = markerLength(own, 'left');
+      const [fromLeft, fromRight] = [markerLength(own, 'left'), markerLength([...own].reverse(), 'right')];
+      // "١. قواعد العمل —" has its number on the right, so the dash is where the line ends.
+      const markerLeft = fromRight > 1 && DASH_RX.test(first.char) ? 0 : fromLeft;
       return [{
         clusters: own, loose: [...part.slice(0, from), ...part.slice(to + 1)], x0: first.x0, x1: Math.max(...own.map((c) => c.x1)), y: ys[Math.floor(ys.length / 2)] ?? first.y, size,
-        markerLeft, markerRight: markerLeft > 0 ? 0 : markerLength([...own].reverse(), 'right'),
+        markerLeft, markerRight: markerLeft > 0 ? 0 : fromRight,
       }];
     });
   });
@@ -228,6 +257,8 @@ export interface LineSigns {
   readonly closedLeft: boolean;
   /** "Heading ....... 5" with the page number on the right. */
   readonly leader: boolean;
+  /** A line of a table of contents reaches from side to side, whichever way it runs. */
+  readonly dotted: boolean;
 }
 
 export function signsOf(line: TextLine): LineSigns {
@@ -243,9 +274,19 @@ export function signsOf(line: TextLine): LineSigns {
     if (end === at + 1 && from[end]?.kind === 'space') return isLetterOrDigit(from.slice(end).find((c) => c.kind !== 'space'));
     const touching = from[end];
     if (last === undefined || touching === undefined || touching.kind === 'space' || Math.max(gap(last, touching), gap(touching, last)) > touching.size * 0.3) return false;
+    // "![picture](address)" is the way of some plain texts to name a picture.
+    if (mark.char === '!' && touching.char === '[') return false;
     return isLetterOrDigit(touching) || touching.bracket !== null || CLOSING_QUOTE_RX.test(touching.char) || PERCENT_RX.test(touching.char);
   };
   const text = body.map((c) => c.char).join('');
+  /** ".2 النقطة": the full stop at the right end belongs to a number that stands first. */
+  const numbered = (): boolean => {
+    const back = [...body].reverse();
+    const at = back.findIndex((c) => c.kind === 'digit');
+    if (at < 1 || at > 3 || back.slice(0, at).some((c) => c.kind !== 'mark')) return false;
+    const end = back.findIndex((c, i) => i > at && c.kind !== 'digit');
+    return end > 0 && end - at <= 3 && back.slice(end).find((c) => c.kind === 'arabic' || c.kind === 'latin')?.kind === 'arabic';
+  };
   const words = body.filter((c) => c.kind === 'arabic' || c.kind === 'latin');
   const [leftEnd, rightEnd] = [words[0]?.kind, words.at(-1)?.kind];
   const dots = /[.\u2026\u00B7_]{5,}|(?:[.\u00B7]\s){5,}/.exec(text);
@@ -254,8 +295,9 @@ export function signsOf(line: TextLine): LineSigns {
     latin: body.filter((c) => c.kind === 'latin').length,
     natural: leftEnd === rightEnd ? null : leftEnd === 'arabic' ? 'left' : 'right',
     // ".NET" at the start of an Arabic line looks the same.
-    closedRight: closes([...body].reverse()) && !/(?:^|[^A-Za-z])NET\.$/.test(text),
+    closedRight: closes([...body].reverse()) && !numbered() && !/(?:^|[^A-Za-z])NET\.$/.test(text),
     closedLeft: closes(body),
+    dotted: dots !== null,
     leader: dots !== null && /^\s*[0-9\u0660-\u0669\u06F0-\u06F9]{1,4}$/.test(text.slice(dots.index + dots[0].length)) && body.slice(0, dots.index).some((c) => c.kind === 'arabic'),
   };
 }
@@ -365,6 +407,17 @@ function partsOf(row: readonly Cluster[], nodes: readonly Node[]): readonly Part
       while (from > 0 && owner[from - 1] === -1 && touches(from - 1, from) && NAME_SIGN_RX.test(charAt(from - 1))) { from -= 1; owner[from] = run; }
     }
   }
+  // A number that belongs to no word stays in one piece too.
+  nodes.forEach((n, i) => {
+    if (n.kind !== 'digit' || owner[i] !== -1) return;
+    let last = i;
+    for (let j = i + 1; owner[j] === -1; j += 1) {
+      if (nodes[j]?.kind === 'digit') last = j;
+      else if (!NUMBER_JOINER_RX.test(row[nodes[j]?.from ?? -1]?.char ?? '')) break;
+    }
+    owner.fill(runs, i, last + 1);
+    runs += 1;
+  });
   const parts: Part[] = [];
   nodes.forEach((n, i) => {
     const last = parts.at(-1);
@@ -434,6 +487,11 @@ export function misplacedSigns(line: TextLine): readonly SignPlace[] {
     if (before?.kind === 'digit') continue;
     const strong = row.slice(i + 1).find((c) => c.kind === 'arabic' || c.kind === 'latin');
     if (strong?.kind !== 'arabic') continue;
+    // "(Uptime 99%)" is English inside Arabic.
+    const opened = row.slice(0, i).findLastIndex((c) => c.bracket === 'opens-right');
+    const closed = row.slice(0, i).findLastIndex((c) => c.bracket === 'opens-left');
+    const beside = row.slice(Math.max(opened, 0), i).findLast((c) => c.kind === 'arabic' || c.kind === 'latin');
+    if (opened > closed && beside?.kind === 'latin') continue;
     let from = i - 1;
     while (row[from - 1]?.kind === 'digit' || (NUMBER_JOINER_RX.test(row[from - 1]?.char ?? '') && row[from - 2]?.kind === 'digit' && gapless(row, from - 1))) from -= 1;
     if (row[from - 1]?.kind === 'latin' && gapless(row, from - 1)) continue;
@@ -455,6 +513,12 @@ export function misplacedSigns(line: TextLine): readonly SignPlace[] {
   }
   return out;
 }
+/** On which side of their numbers the percent signs of a line stand. */
+export function percentsOf(line: TextLine): { readonly left: number; readonly right: number } {
+  const beside = (step: 1 | -1): number => line.clusters.filter((c, i) => PERCENT_RX.test(c.char) && line.clusters[i + step]?.kind === 'digit').length;
+  return { left: beside(1), right: beside(-1) };
+}
+
 const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, k) => from + k);
 
 export interface LinePlan {
@@ -470,8 +534,8 @@ export interface LinePlan {
 export interface LineMove {
   /** How far every letter moves to the right, by its number on the page. */
   readonly moves: ReadonlyMap<number, number>;
-  /** False when a lone bracket would face the wrong way. */
-  readonly clean: boolean;
+  /** Lone brackets that have to face the other way at their new place. */
+  readonly flipped: readonly number[];
   /** Whether the parts of the line change places at all. */
   readonly reordered: boolean;
 }
@@ -513,7 +577,7 @@ export function layOut(line: TextLine, plan: LinePlan): LineMove {
     }
   }
 
-  let clean = true;
+  const flipped: number[] = [];
   let reordered = false;
   const body = order.slice(line.markerLeft, order.length - line.markerRight);
   while (row[body[0] ?? -1]?.kind === 'space') body.shift();
@@ -524,7 +588,7 @@ export function layOut(line: TextLine, plan: LinePlan): LineMove {
       // The places as they are after the first corrections.
       const now = keys.flatMap((k): Cluster[] => { const c = row[k]; return c === undefined ? [] : [{ ...c, x0: c.x0 + (shift[k] ?? 0), x1: c.x1 + (shift[k] ?? 0) }]; });
       const parts = partsOf(now, nodesOf(now, pairsIn(now.map((c) => c.bracket)), 0, now.length - 1));
-      if (parts.some((p) => p.sided)) clean = false;
+      for (const p of parts) if (p.sided) flipped.push(...(row[keys[p.from] ?? -1]?.letters ?? []));
       const turned = [...parts].reverse();
       if (parts.length > 1) {
         reordered = true;
@@ -552,7 +616,10 @@ export function layOut(line: TextLine, plan: LinePlan): LineMove {
       const [mFrom, mTo] = edges(marker);
       // "1." stands on the right as ".1".
       const [mark] = marker.slice(-1);
-      if (marker.length > 1 && mark !== undefined && row[mark]?.bracket === null) rearrange([[mark], marker.slice(0, -1)]);
+      if (marker.length > 1 && mark !== undefined) {
+        rearrange([[mark], marker.slice(0, -1)]);
+        if (row[mark]?.bracket !== null) flipped.push(...(row[mark]?.letters ?? []));
+      }
       move(marker, place(mFrom) - mTo);
     }
   }
@@ -567,7 +634,7 @@ export function layOut(line: TextLine, plan: LinePlan): LineMove {
     const [left] = edges(all.filter((k) => row[k]?.kind !== 'space'));
     for (const c of [...line.loose, ...(plan.rightEdge !== null || marker.length > 0 ? spare.flatMap((k) => row[k] ?? []) : [])]) for (const l of c.letters) moves.set(l, left - c.x1);
   }
-  return { moves, clean, reordered };
+  return { moves, flipped, reordered };
 }
 
 /** Whether turning the line around would change anything a person can see. */

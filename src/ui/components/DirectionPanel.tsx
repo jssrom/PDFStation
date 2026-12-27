@@ -81,9 +81,12 @@ interface FoundProps extends Omit<DirectionPanelProps, 'docKey'> {
 
 const PAGES_AT_FIRST = 12;
 
+/** Turning the design of a page around is an offer, not something that is wrong with it. */
+const isOffer = (f: DirectionFinding): boolean => f.kinds.includes('layout');
+
 function summary(list: readonly DirectionFinding[], isAr: boolean): string {
   const sure = list.filter((f) => f.level === 'fix').length;
-  const open = list.length - sure;
+  const open = list.filter((f) => !isOffer(f)).length - sure;
   return [
     sure > 0 ? (isAr ? problemsInArabic(sure) : `${String(sure)} ${sure === 1 ? 'problem' : 'problems'}`) : '',
     open > 0 ? (isAr ? `تحتاج نظرتك: ${String(open)}` : `${String(open)} for you to look at`) : '',
@@ -102,7 +105,9 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   }, [findings]);
   const [openPage, setOpenPage] = useState<number | null>(() => pages.find(([, list]) => list.some((f) => f.level === 'fix'))?.[0] ?? null);
   const sure = findings.filter((f) => f.level === 'fix').length;
-  const open = findings.length - sure;
+  const offers = findings.filter(isOffer).map((f) => f.id);
+  const offersOn = offers.filter((id) => ticked.has(id)).length;
+  const open = findings.length - offers.length - sure;
   const marks = markFile && report.needsMarking;
   const chosen = findings.filter((f) => ticked.has(f.id));
 
@@ -138,8 +143,9 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
       </div>
 
       {shown.map(([pageIndex, list]) => {
-        const own = list.filter((f) => f.level !== 'look');
+        const own = list.filter((f) => f.level !== 'look' && !isOffer(f));
         const on = own.filter((f) => ticked.has(f.id));
+        const chosenHere = list.filter((f) => ticked.has(f.id)).map((f) => f.id);
         const isOpen = openPage === pageIndex;
         return (
           <section key={pageIndex} className="direction-page" aria-label={isAr ? `الصفحة ${String(pageIndex + 1)}` : `Page ${String(pageIndex + 1)}`}>
@@ -155,7 +161,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
                 {isOpen ? (isAr ? 'أغلق' : 'Close') : own.length > 0 ? (isAr ? 'قبل وبعد' : 'Before and after') : (isAr ? 'اعرض' : 'Show')}
               </button>
             </header>
-            {isOpen && own.length > 0 && <BeforeAndAfter docKey={docKey} pageIndex={pageIndex} ids={on.map((f) => f.id)} report={report} loadPdfBuffer={loadPdfBuffer} isAr={isAr} />}
+            {isOpen && own.length > 0 && <BeforeAndAfter docKey={docKey} pageIndex={pageIndex} ids={chosenHere} report={report} loadPdfBuffer={loadPdfBuffer} isAr={isAr} />}
             {isOpen && <ul className="direction-findings">
               {list.map((f) => (
                 <li key={f.id} className={`direction-finding direction-finding--${f.level}`}>
@@ -164,8 +170,10 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
                       ? <span className="direction-look" aria-hidden="true">!</span>
                       : <input type="checkbox" checked={ticked.has(f.id)} onChange={(e) => { tick([f.id], e.target.checked); }} />}
                     <span>
-                      <span className="direction-text" dir="rtl" lang="ar">{readable(f.text)}</span>
-                      <small>{f.kinds.map((k) => kindName(k, isAr)).join(' · ')}</small>
+                      {isOffer(f)
+                        ? <span className="direction-text">{kindName('layout', isAr)}</span>
+                        : <><span className="direction-text" dir="rtl" lang="ar">{readable(f.text)}</span>
+                          <small>{f.kinds.map((k) => kindName(k, isAr)).join(' · ')}</small></>}
                       {f.level !== 'fix' && <small className="direction-reason">{reasonText(f, isAr)}</small>}
                     </span>
                   </label>
@@ -183,6 +191,15 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
 
       {(chosen.length > 0 || report.needsMarking) && (
         <>
+          {offers.length > 1 && (
+            <label className="checkbox-label">
+              <input type="checkbox" checked={offersOn === offers.length} ref={(box) => { if (box !== null) box.indeterminate = offersOn > 0 && offersOn < offers.length; }} onChange={(e) => { tick(offers, e.target.checked); }} />
+              <span>
+                {isAr ? `اقلب تصميم الصفحات أيضاً (${String(offers.length)})` : `Turn the design of the pages around too (${String(offers.length)})`}
+                <small className="field-hint direction-hint">{isAr ? 'ما على اليسار من صور ومربعات وأسهم وأعمدة ينتقل إلى اليمين.' : 'Pictures, boxes, arrows and columns on the left go to the right.'}</small>
+              </span>
+            </label>
+          )}
           {report.needsMarking && (
             <label className="checkbox-label">
               <input type="checkbox" checked={markFile} onChange={(e) => { setMarkFile(e.target.checked); }} />
@@ -212,8 +229,8 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
         <summary>{isAr ? 'ما الذي لا تغيّره هذه الأداة؟' : 'What does this tool leave alone?'}</summary>
         <p className="field-hint">
           {isAr
-            ? 'الكلمات والخطوط والألوان، والفقرات الإنجليزية، والنص في الوسط. الصور والأسهم والمربعات المرسومة تبقى في مكانها، فلا تنعكس خطوات مرسومة من اليسار إلى اليمين. وإذا وقف رقم في طرف السطر فقد لا يُعرف هل هو أوله أم آخره: انظر إلى الصورة قبل أن تحفظ.'
-            : 'The words, fonts and colours, English paragraphs, and centred text. Pictures, arrows and drawn boxes stay where they are, so steps drawn from left to right are not turned around. When a number stands at the edge of a line, it can be impossible to tell whether it comes first or last: look at the picture before you save.'}
+            ? 'الكلمات والخطوط والألوان وشكل الأرقام، والفقرات الإنجليزية، والنص في الوسط. الصور والأسهم والمربعات تبقى في مكانها ما لم تختر قلب التصميم. ولا تترجم الأداة شيئاً. وإذا وقف رقم في طرف السطر فقد لا يُعرف هل هو أوله أم آخره: انظر إلى الصورة قبل أن تحفظ.'
+            : 'The words, fonts, colours and the way numbers are written, English paragraphs, and centred text. Pictures, arrows and boxes stay where they are unless you choose to turn the design around. Nothing is translated. When a number stands at the edge of a line, it can be impossible to tell whether it comes first or last: look at the picture before you save.'}
         </p>
       </details>
     </>
