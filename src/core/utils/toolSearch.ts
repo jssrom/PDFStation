@@ -22,7 +22,7 @@ const EVERYDAY_WORDS: readonly (readonly [words: string, tools: readonly ActiveW
   ['اجمع|جمع|ضم|لصق ملفات|ادمج|combine|join|put together|attach files', ['merge']],
   ['قسم|قص الملف|تجزئه|فصل|افصل|break up|separate', ['split']],
   // Size
-  ['صغر|اصغر|تصغير|تقليل|خفف|حجم|كبير|ما ينرفع|يرفض الرفع|ثقيل|smaller|reduce|too big|too large|shrink|size|whatsapp|واتس|واتساب', ['compress', 'compress-target-size', 'split-by-size']],
+  ['صغر|اصغر|تصغير|تقليل|خفف|حجم|كبير|ما ينرفع|يرفض الرفع|ثقيل|smaller|reduce|too big|too large|shrink|size|whatsapp|واتس|واتساب|ايميل|بريد|جيميل|ارسل بالبريد|email|mail|gmail', ['compress', 'compress-target-size', 'split-by-size']],
   // Reading text out
   ['تفريغ|فرغ|استخراج النص|استخراج نص|استخراج الكلام|نسخ النص|نسخ الكلام|انسخ|اقرا|قراءه النص|transcribe|copy text|extract text|read text|get text|scan to text|ocr', ['offline-ocr', 'photo-to-text', 'arabic-text-fixer', 'pdf-to-word']],
   ['وورد|ورد|word|doc|docx|قابل للتعديل|editable', ['pdf-to-word', 'office-to-pdf']],
@@ -65,7 +65,7 @@ const EVERYDAY_WORDS: readonly (readonly [words: string, tools: readonly ActiveW
   ['عدد الكلمات|كم كلمه|word count|count words', ['chapter-word-count']],
   ['درجات|تصحيح اوراق|علامات الطلاب|grades|marking', ['tap-to-grade', 'grade-report-pdf', 'bubble-answer-sheet']],
   ['حضور|غياب|attendance', ['signin-sheet-generator', 'attendance-from-scan']],
-  ['اتجاه|من اليسار|من اليمين|محاذاه|النقطه في البدايه|اقواس معكوسه|جدول معكوس|مصلح الاتجاه|direction|right to left|rtl|starts from the left|wrong side|reversed brackets|align right|حروف منفصله|حروف مقطعه|توحيد الخط|توحيد الارقام|اخطاء الهمزه|separated letters|one arabic font|hamza', ['fix-arabic-direction']],
+  ['اتجاه|من اليسار|من اليمين|محاذاه|النقطه في البدايه|اقواس معكوسه|جدول معكوس|مصلح الاتجاه|direction|right to left|rtl|starts from the left|wrong side|reversed brackets|align right|حروف منفصله|حروف مقطعه|حروف متقطعه|حروف مفككه|متقطعه|متقطع|حروف مقلوبه|رموز غريبه|كلام غريب|الخط|خط|توحيد الخط|تغيير الخط|توحيد الارقام|الارقام|اخطاء الهمزه|همزه|همزات|املاء|اخطاء املائيه|separated letters|one arabic font|font|arabic font|strange symbols|hamza|arabic', ['fix-arabic-direction', 'bayan-arabic-studio']],
   ['عربي مقطع|حروف مقطعه|نص معكوس|عربي معكوس|broken arabic|reversed arabic', ['bayan-arabic-studio', 'arabic-text-fixer']],
 ];
 
