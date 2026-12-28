@@ -1,5 +1,8 @@
 import type { Matrix, Rect } from '../../inspection/pageCoverScan';
 import { letGoOfShade } from '../office/pageArt';
+import { SHAPED_LETTERS, type ShapedLetter } from './arabicForms';
+import { isArabicLetter } from './directionRules';
+import { PICTURE, pictureOf, type LetterPicture } from './letterPictures';
 
 /**
  * Reads what a page draws, in the order it is drawn: every letter with its exact place and width, and
@@ -7,7 +10,7 @@ import { letGoOfShade } from '../office/pageArt';
  * again by counting when they are moved in the file.
  */
 
-interface MuFont { getName(): string; advanceGlyph(gid: number, wmode?: number): number; destroy(): void }
+interface MuFont { getName(): string; advanceGlyph(gid: number, wmode?: number): number; encodeCharacter(unicode: number): number; destroy(): void }
 interface MuText { walk(walker: object): void; showGlyph(font: MuFont, trm: Matrix, gid: number, unicode: number, wmode?: number): void; destroy(): void }
 interface MuPath { walk(walker: object): void; destroy(): void }
 interface MuStroke { getLineWidth(): number; destroy(): void }
@@ -52,6 +55,15 @@ export interface Letter {
   /** Runs level from left to right, as nearly all text does. */
   readonly level: boolean;
   readonly char: string;
+  /** All that it stands for: some fonts have one sign for two letters (لا). */
+  readonly text: string;
+  /**
+   * What the font itself has this sign for, or null when it does not say. Word sometimes names a letter
+   * wrongly in the file ("لا" for أ), which nobody sees until the text is copied.
+   */
+  readonly own: SignMeaning | null;
+  /** The number of the sign in its font. 0 is the empty box that stands for a letter the font does not have. */
+  readonly glyph: number;
   readonly font: string;
   /** Counts everything that is painted, so it can be told what lies on top of what. */
   readonly painted: number;
@@ -195,8 +207,39 @@ function facing(mupdf: MuDirectionRuntime, font: MuFont, gid: number, code: numb
 }
 
 export type BracketMemory = Map<string, Letter['bracket']>;
+/** The letter and the forms a sign is used for, or a space, a digit or a vowel mark. */
+export type SignMeaning =
+  | { readonly kind: 'letter'; readonly shapes: readonly ShapedLetter[] }
+  | { readonly kind: 'space' }
+  | { readonly kind: 'unknown' }
+  | { readonly kind: 'digit' | 'mark'; readonly char: string };
 
-export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage, known: BracketMemory): PageLetters {
+/** What each sign of a font is for, from the list that the font brings along. */
+function meaningsOf(font: MuFont): ReadonlyMap<number, SignMeaning> {
+  const shapes = new Map<number, ShapedLetter[]>();
+  for (const [code, shaped] of SHAPED_LETTERS) {
+    const gid = font.encodeCharacter(code);
+    if (gid > 0) shapes.set(gid, [...(shapes.get(gid) ?? []), shaped]);
+  }
+  const out = new Map<number, SignMeaning>();
+  // Without shaped letters the list tells nothing about Arabic, and is not needed for anything else.
+  if (shapes.size === 0) return out;
+  for (const [gid, list] of shapes) out.set(gid, { kind: 'letter', shapes: list });
+  const add = (code: number, meaning: SignMeaning): void => { const gid = font.encodeCharacter(code); if (gid > 0 && !out.has(gid)) out.set(gid, meaning); };
+  add(0x20, { kind: 'space' });
+  for (let code = 0x621; code <= 0x64a; code += 1) add(code, code < 0x63b || code > 0x640 ? { kind: 'letter', shapes: [{ letters: String.fromCodePoint(code), form: 'alone' }] } : { kind: 'unknown' });
+  for (const sign of '،؛؟.:!()/-') add(sign.charCodeAt(0), { kind: 'unknown' });
+  for (const zero of [0x30, 0x660]) for (let i = 0; i < 10; i += 1) add(zero + i, { kind: 'digit', char: String.fromCodePoint(zero + i) });
+  for (let code = 0x64b; code <= 0x652; code += 1) add(code, { kind: 'mark', char: String.fromCodePoint(code) });
+  return out;
+}
+
+interface Drawn { readonly font: MuFont; readonly gid: number; readonly code: number }
+/** Draws some letters of the page together, as they stand to each other. */
+export type DrawLetters = (letters: readonly Letter[]) => LetterPicture | null;
+
+/** `look` can draw letters of the page while their fonts are at hand. */
+export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage, known: BracketMemory, look?: (page: PageLetters, draw: DrawLetters) => void): PageLetters {
   const [x0 = 0, y0 = 0, x1 = 1, y1 = 1] = page.getBounds();
   const toPage: Matrix = [1, 0, 0, 1, -x0, -y0];
   const paper: Rect = [0, 0, x1 - x0, y1 - y0];
@@ -205,7 +248,8 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
   const pictures: Picture[] = [];
   const fills: Rect[] = [];
   const clips: Rect[] = [];
-  const unseen = new Map<string, { readonly font: MuFont; readonly gid: number; readonly code: number }>();
+  const drawn: Drawn[] = [];
+  const unseen = new Map<string, Drawn>();
   /** The library hands over the same object for letters of the same font, so they are let go at the end. */
   const fonts = new Set<MuFont>();
   let steps = 0;
@@ -217,13 +261,18 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
   const clip = (): Rect => clips.at(-1) ?? paper;
 
   const addText = (text: MuText, ctm: Matrix, visible: boolean): void => {
-    const fresh: typeof letters = [];
+    const fresh: { -readonly [K in keyof (typeof letters)[number]]: (typeof letters)[number][K] }[] = [];
+    const freshDrawn: Drawn[] = [];
     painted += 1;
     text.walk({
       showGlyph: (font: MuFont, trm: Matrix, gid: number, unicode: number, wmode: number) => {
-        // A glyph without a number is the second letter of the one before it (لا).
         fonts.add(font);
-        if (gid < 0) return;
+        // A glyph without a number is the second letter of the one before it (لا).
+        if (gid < 0) {
+          const before = fresh.at(-1);
+          if (before !== undefined && unicode > 0) before.text += String.fromCodePoint(unicode);
+          return;
+        }
         const m = times(trm, ctm);
         const char = unicode > 0 ? String.fromCodePoint(unicode) : '\uFFFD';
         const name = font.getName();
@@ -232,7 +281,8 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
         const mirrored = m[0] < -0.01 && BRACKET_RX.test(char);
         const level = wmode === 0 && (m[0] > 0.01 || mirrored) && Math.abs(m[1]) < Math.abs(m[0]) * 0.01;
         const width = font.advanceGlyph(gid, wmode) * m[0];
-        fresh.push({ index: 0, x: mirrored ? m[4] + width : m[4], y: m[5], width: mirrored ? -width : width, size: Math.hypot(m[2], m[3]), unit: m[0], level, char, font: name, painted, visible, key, outline: null, frame: [clip()[0], clip()[2]] });
+        fresh.push({ index: 0, x: mirrored ? m[4] + width : m[4], y: m[5], width: mirrored ? -width : width, size: Math.hypot(m[2], m[3]), unit: m[0], level, char, text: char, own: null, glyph: gid, font: name, painted, visible, key, outline: null, frame: [clip()[0], clip()[2]] });
+        freshDrawn.push({ font, gid, code: Math.max(0, unicode) });
         if (key !== null && !known.has(key) && !unseen.has(key)) unseen.set(key, { font, gid, code: Math.max(0, unicode) });
       },
     });
@@ -245,6 +295,7 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
     const outline = visible ? null : outlineOf(fresh, lastDrawing);
     lastDrawing = null;
     for (const l of fresh) letters.push({ ...l, index: letters.length, outline, visible: visible || outline !== null });
+    drawn.push(...freshDrawn);
   };
   const addPath = (path: MuPath, ctm: Matrix, grow: number, colour: string): void => {
     lastText = '';
@@ -306,12 +357,61 @@ export function readPageLetters(mupdf: MuDirectionRuntime, page: MuDirectionPage
     device.destroy();
   }
   for (const [key, { font, gid, code }] of unseen) known.set(key, facing(mupdf, font, gid, code, !NAMELESS_RX.test(key.slice(-1))));
-  for (const font of fonts) font.destroy();
-  return {
+  const meanings = new Map<MuFont, ReadonlyMap<number, SignMeaning>>();
+  const ownMeaning = (i: number): SignMeaning | null => {
+    const d = drawn[i];
+    if (d === undefined) return null;
+    const known = meanings.get(d.font) ?? meaningsOf(d.font);
+    meanings.set(d.font, known);
+    return known.get(d.gid) ?? null;
+  };
+  // A font that lists nearly all of its Arabic signs would list this one too, if it were what the file says.
+  const arabicFonts = new Map<MuFont, { all: number; listed: number }>();
+  letters.forEach((l, i) => {
+    const font = drawn[i]?.font;
+    if (font === undefined || !isArabicLetter(l.char)) return;
+    const n = arabicFonts.get(font) ?? { all: 0, listed: 0 };
+    arabicFonts.set(font, { all: n.all + 1, listed: n.listed + (ownMeaning(i) === null ? 0 : 1) });
+  });
+  const meaningIn = (i: number, char: string): SignMeaning | null => {
+    const font = drawn[i]?.font;
+    const n = font === undefined ? undefined : arabicFonts.get(font);
+    if (n === undefined) return null;
+    return ownMeaning(i) ?? (n.listed > n.all * 0.7 && isArabicLetter(char) ? { kind: 'unknown' } : null);
+  };
+  const read: PageLetters = {
     width: paper[2], height: paper[3], steps, shapes, pictures, fills, fromFile: times(sixOf(page.getTransform()), toPage),
-    letters: letters.map(({ key, ...l }) => {
+    letters: letters.map(({ key, ...l }, i) => {
       const face = key === null ? null : known.get(key) ?? null;
-      return { ...l, bracket: l.unit > 0 || face === null ? face : face === 'opens-left' ? 'opens-right' : 'opens-left' };
+      return { ...l, own: meaningIn(i, l.char), bracket: l.unit > 0 || face === null ? face : face === 'opens-left' ? 'opens-right' : 'opens-left' };
     }),
   };
+  look?.(read, (chosen) => drawTogether(mupdf, chosen, drawn));
+  for (const font of fonts) font.destroy();
+  return read;
+}
+
+function drawTogether(mupdf: MuDirectionRuntime, letters: readonly Letter[], drawn: readonly Drawn[]): LetterPicture | null {
+  const [first] = letters;
+  if (first === undefined) return null;
+  const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceGray, [0, 0, PICTURE.width, PICTURE.height], false);
+  const text = new mupdf.Text();
+  try {
+    pixmap.clear(255);
+    const em = PICTURE.em;
+    for (const l of letters) {
+      const d = drawn[l.index];
+      if (d === undefined) return null;
+      // Without the stretch of the page: letters are compared as their font draws them.
+      text.showGlyph(d.font, [em, 0, 0, -em, PICTURE.x + ((l.x - first.x) / first.unit) * em, PICTURE.y + ((l.y - first.y) / first.size) * em], d.gid, d.code, 0);
+    }
+    const device = new mupdf.DrawDevice([1, 0, 0, 1, 0, 0], pixmap);
+    device.fillText(text, [1, 0, 0, 1, 0, 0], mupdf.ColorSpace.DeviceGray, [0], 1);
+    device.close();
+    device.destroy();
+    return pictureOf(pixmap.getPixels(), pixmap.getStride());
+  } finally {
+    text.destroy();
+    pixmap.destroy();
+  }
 }

@@ -29,21 +29,31 @@ function bytesPerLetter(font: PDFDict): number | null {
   }
 }
 
+interface FontInUse {
+  readonly size: number | null;
+  readonly dict: PDFDict | null;
+  /** What the page calls it, or null when a graphics state brought it. */
+  readonly name: string | null;
+}
+const NO_FONT: FontInUse = { size: null, dict: null, name: null };
+
 /** Follows which font is in use, to know how many bytes make one letter at every step of a page. */
 export class LetterSize {
-  /** null: it differs from letter to letter, or no font has been chosen yet. */
-  now: number | null = null;
+  font: FontInUse = NO_FONT;
   private readonly known = new Map<PDFDict, number | null>();
-  private readonly kept: (number | null)[] = [];
-  private readonly outer: { readonly size: number | null; readonly kept: number }[] = [];
+  private readonly kept: FontInUse[] = [];
+  private readonly outer: { readonly font: FontInUse; readonly kept: number }[] = [];
 
-  enterForm(): void { this.outer.push({ size: this.now, kept: this.kept.length }); }
-  leaveForm(): void { const back = this.outer.pop(); this.now = back?.size ?? null; this.kept.length = back?.kept ?? 0; }
+  /** null: it differs from letter to letter, or no font has been chosen yet. */
+  get now(): number | null { return this.font.size; }
+
+  enterForm(): void { this.outer.push({ font: this.font, kept: this.kept.length }); }
+  leaveForm(): void { const back = this.outer.pop(); this.font = back?.font ?? NO_FONT; this.kept.length = back?.kept ?? 0; }
 
   /** Takes in one step. True when the step was about fonts or the saved state, and nothing else is to be done with it. */
   follow({ op, operands, stream, resources }: Step): boolean {
-    if (op === 'q') { this.kept.push(this.now); return true; }
-    if (op === 'Q') { if (this.kept.length > (this.outer.at(-1)?.kept ?? 0)) this.now = this.kept.pop() ?? null; return true; }
+    if (op === 'q') { this.kept.push(this.font); return true; }
+    if (op === 'Q') { if (this.kept.length > (this.outer.at(-1)?.kept ?? 0)) this.font = this.kept.pop() ?? NO_FONT; return true; }
     if (op !== 'Tf' && op !== 'gs') return false;
     // A graphics state can bring its own font.
     const lists = resources?.lookup(N(op === 'Tf' ? 'Font' : 'ExtGState'));
@@ -52,9 +62,9 @@ export class LetterSize {
     const own = op === 'gs' && entry instanceof PDFDict ? entry.lookup(N('Font')) : undefined;
     if (op === 'gs' && own === undefined) return true;
     const font = own instanceof PDFArray ? own.lookup(0) : entry;
-    if (!(font instanceof PDFDict)) { this.now = null; return true; }
+    if (!(font instanceof PDFDict)) { this.font = NO_FONT; return true; }
     if (!this.known.has(font)) this.known.set(font, bytesPerLetter(font));
-    this.now = this.known.get(font) ?? null;
+    this.font = { size: this.known.get(font) ?? null, dict: font, name: op === 'Tf' ? name : null };
     return true;
   }
 }

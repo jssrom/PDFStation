@@ -2,6 +2,7 @@ import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRawStream, type PDFDocument, 
 import { readPageProgram, storedLetters, type ContentStream, type Step, type Token } from '../campus/pageProgram';
 import { LetterSize } from '../campus/singleLetters';
 import type { Rect } from '../../inspection/pageCoverScan';
+import { widthOfCode } from './fontWidths';
 import type { Matrix6, PageLetters } from './pageLetters';
 
 /**
@@ -10,7 +11,7 @@ import type { Matrix6, PageLetters } from './pageLetters';
  */
 
 /** Text written by one step of the page: which letters, and where that is written. */
-interface TextStep {
+export interface TextStep {
   readonly step: Step;
   readonly place: PaintStep;
   readonly strings: readonly { readonly token: Token; readonly codes: readonly string[] }[];
@@ -18,10 +19,13 @@ interface TextStep {
   readonly form: PDFRef | null;
   /** Where its block of text begins, and how that place is stretched and turned. */
   readonly block: { readonly at: number; readonly matrix: Matrix6 } | null;
-  /** The size of the letters, the space after each of them, and how far they are stretched (100: not at all). */
+  /** The size of the letters, the space after each of them, how far they are stretched (100: not at all) and raised. */
   readonly pen: Pen;
+  readonly font: LetterSize['font'];
+  /** Where the file says in so many words what the letters of this step are read as. */
+  readonly says: readonly { readonly stream: ContentStream; readonly token: Token }[];
 }
-interface Pen { readonly size: number; readonly spacing: number; readonly stretch: number }
+interface Pen { readonly size: number; readonly spacing: number; readonly stretch: number; readonly rise: number }
 /** Steps between "keep the settings" and "take them back", or a reused part of the file at the place where it is drawn. */
 interface Group {
   readonly stream: ContentStream;
@@ -103,9 +107,10 @@ export function readProgram(doc: PDFDocument, pageIndex: number): PageProgram | 
   let state = { settings: '', space: '', colour: '0 g ' };
   const kept: (typeof state)[] = [];
   let block: TextStep['block'] = null;
-  let pen: Pen = { size: 0, spacing: 0, stretch: 100 };
+  let pen: Pen = { size: 0, spacing: 0, stretch: 100, rise: 0 };
   const pens: Pen[] = [];
   const outside: { readonly pen: Pen; readonly pens: number; readonly ctm: Matrix6; readonly kepts: number; readonly groups: number }[] = [];
+  const says: (TextStep['says'][number] | null)[] = [];
   const paint = (stream: ContentStream, from: number, to: number): PaintStep => {
     const step: PaintStep = { stream, from, to, form: inForms.at(-1) ?? null, matrix: ctm, groups: [...groups] };
     for (const g of groups) g.holds.push(step);
@@ -153,7 +158,13 @@ export function readProgram(doc: PDFDocument, pageIndex: number): PageProgram | 
       else if (op === 'Tf') pen = { ...pen, size: number(-1) };
       else if (op === 'Tc') pen = { ...pen, spacing: number(-1) };
       else if (op === 'Tz') pen = { ...pen, stretch: number(-1) };
+      else if (op === 'Ts') pen = { ...pen, rise: number(-1) };
       else if (op === '"') pen = { ...pen, spacing: number(-2) };
+      else if (op === 'BMC') says.push(null);
+      else if (op === 'BDC') {
+        const token = operands.at(-1);
+        says.push(token?.kind === 'dict' && stream.text.slice(token.from, token.to).includes('/ActualText') ? { stream, token } : null);
+      } else if (op === 'EMC') says.pop();
       if (form === null) {
         const text = stream.text.slice(operands[0]?.from ?? at.from, at.to);
         if (op === 'q') kept.push(state);
@@ -178,7 +189,7 @@ export function readProgram(doc: PDFDocument, pageIndex: number): PageProgram | 
       const size = letterSize.now;
       if (size === null) { unread.found = true; return; }
       const strings = (op === 'TJ' ? operands : operands.slice(-1)).filter((t) => t.kind === 'string');
-      texts.push({ step, place, form, pen, block: form === null ? block : null, strings: strings.map((token) => ({ token, codes: storedLetters(stream.text.slice(token.from, token.to)).match(new RegExp(`.{1,${String(size * 2)}}`, 'g')) ?? [] })) });
+      texts.push({ step, place, form, pen, font: letterSize.font, says: says.filter((o) => o !== null), block: form === null ? block : null, strings: strings.map((token) => ({ token, codes: storedLetters(stream.text.slice(token.from, token.to)).match(new RegExp(`.{1,${String(size * 2)}}`, 'g')) ?? [] })) });
     },
   });
   return unread.found ? null : { texts, draws, pictures, streams, forms, ownForms };
@@ -209,6 +220,20 @@ export interface PageMoves {
    * table. They have to be painted before it: the drawing step, with the letter it goes under.
    */
   readonly earlier: ReadonlyMap<number, number>;
+  /** Words that are written anew, each at the first of the letters it takes the place of. */
+  readonly writes?: ReadonlyMap<number, NewWord>;
+  /** The other letters that are taken out. */
+  readonly removed?: ReadonlySet<number>;
+}
+
+/** One sign that is drawn: which font of the file, its number there, and its place on the page. */
+export interface NewSign { readonly font: PDFRef; readonly code: string; readonly text: string; readonly plain: string | null; readonly x: number; readonly y: number; readonly width: number }
+export interface NewWord {
+  /** From left to right. */
+  readonly signs: readonly NewSign[];
+  /** How large the letters are beside the old ones, and how far they are stretched to the side. */
+  readonly scale: number;
+  readonly stretch: number;
 }
 
 /** Where a drawing is seen afterwards. */
@@ -334,7 +359,7 @@ export function partsToChange(program: PageProgram, page: PageLetters, moves: Pa
   for (const { form, place, strings } of program.texts) {
     const own = (i: number): number => (moves.letters.get(i) ?? 0) - (together.has(place) ? moves.carried.get(i) ?? 0 : 0);
     const count = strings.reduce((n, t) => n + t.codes.length, 0);
-    if (form !== null && !parts.has(form)) for (let i = index; i < index + count; i += 1) if (Math.abs(own(i)) > 0.0005 || moves.flipped.has(i)) { parts.add(form); break; }
+    if (form !== null && !parts.has(form)) for (let i = index; i < index + count; i += 1) if (Math.abs(own(i)) > 0.0005 || moves.flipped.has(i) || moves.writes?.has(i) === true || moves.removed?.has(i) === true) { parts.add(form); break; }
     index += count;
   }
   for (const { form } of changes) if (form !== null) parts.add(form);
@@ -343,13 +368,70 @@ export function partsToChange(program: PageProgram, page: PageLetters, moves: Pa
 
 const written = (n: number): string => String(Math.round(n * 1000) / 1000);
 
+/** The words a file gives for some letters, taken out of what it says about them. */
+const withoutActualText = (dict: string): string => dict.replace(/\/ActualText\s*(?:<[^>]*>|\((?:\\[\s\S]|[^\\)])*\))/, '');
+
+/** Letters can only be taken out, and others written, where the size and the name of the font are known. */
+export function canWrite(program: PageProgram, page: PageLetters, letters: readonly number[]): boolean {
+  let index = 0;
+  const wanted = new Set(letters);
+  for (const { font, pen, step, strings } of program.texts) {
+    for (let n = strings.reduce((sum, s) => sum + s.codes.length, 0); n > 0; n -= 1) {
+      if (wanted.has(index)) {
+        const letter = page.letters[index];
+        if (letter === undefined || font.dict === null || font.name === null || !(pen.size !== 0 && pen.stretch > 0 && letter.unit > 0) || step.resources === undefined) return false;
+      }
+      index += 1;
+    }
+  }
+  return true;
+}
+
+/** The name under which a page knows a font. It is added to the list of the page when it is not there yet. */
+function nameOfFont(resources: PDFDict, ref: PDFRef): string {
+  const known = resources.lookup(PDFName.of('Font'));
+  const fonts = known instanceof PDFDict ? known : PDFDict.withContext(resources.context);
+  if (fonts !== known) resources.set(PDFName.of('Font'), fonts);
+  for (const [name, value] of fonts.entries()) if (value === ref) return name.toString();
+  const name = `PS${String(ref.objectNumber)}`;
+  fonts.set(PDFName.of(name), ref);
+  return `/${name}`;
+}
+
+/**
+ * What to write for a new word in the middle of a line of text. The pen stands at `pen` and has to stand at
+ * `back` afterwards, both in points on the page, and all settings are as before.
+ */
+function wordAt(word: NewWord, letter: { readonly unit: number; readonly size: number; readonly y: number }, text: TextStep, from: number, back: number): string {
+  const { pen, font, step: { resources } } = text;
+  if (resources === undefined) return '';
+  const unit = letter.unit * word.scale * word.stretch;
+  let [at, name, rise] = [from, '', pen.rise];
+  let out = `]TJ ${written(pen.stretch * word.stretch)} Tz 0 Tc `;
+  for (const s of word.signs) {
+    const own = nameOfFont(resources, s.font);
+    if (own !== name) { out += `${own} ${written(pen.size * word.scale)} Tf `; name = own; }
+    const up = pen.rise + ((letter.y - s.y) / letter.size) * pen.size;
+    if (Math.abs(up - rise) > 0.001) { out += `${written(up)} Ts `; rise = up; }
+    const by = ((at - s.x) * 1000) / unit;
+    const draw = `[${Math.abs(by) < 0.001 ? '' : `${written(by)} `}<${s.code}>]TJ `;
+    // Said letter by letter: a reader that gets a whole word would turn it around once more.
+    out += s.plain === null ? draw : `/Span <</ActualText <FEFF${Array.from({ length: s.plain.length }, (_, i) => (s.plain ?? '').charCodeAt(i).toString(16).padStart(4, '0')).join('')}>>> BDC ${draw}EMC `;
+    at = s.x + s.width * unit;
+  }
+  if (rise !== pen.rise) out += `${written(pen.rise)} Ts `;
+  return `${out}/${font.name ?? ''} ${written(pen.size)} Tf ${written(pen.stretch)} Tz ${written(pen.spacing)} Tc [ ${written(((at - back) * 1000) / letter.unit)} `;
+}
+
 /** Writes the moves into the page. `toStored` turns a place on the page into one in the file. The document still has to be saved. */
 export function moveOnPage(program: PageProgram, page: PageLetters, moves: PageMoves, toStored: (area: Rect) => Rect): void {
   const { changes, together } = changesOf(program, page, moves);
   let index = 0;
-  for (const { step: { op, at, operands, stream }, place, strings, pen } of program.texts) {
+  for (const text of program.texts) {
+    const { step: { op, at, operands, stream }, place, strings, pen, font } = text;
     let shifted = 0;
     let unit = 0;
+    const anew: true[] = [];
     const words = strings.map(({ token, codes }) => {
       let out = '';
       let run = '';
@@ -358,6 +440,19 @@ export function moveOnPage(program: PageProgram, page: PageLetters, moves: PageM
         const letter = page.letters[index];
         const by = (moves.letters.get(index) ?? 0) - (together.has(place) ? moves.carried.get(index) ?? 0 : 0);
         const flip = moves.flipped.has(index);
+        const word = moves.writes?.get(index);
+        if (letter !== undefined && font.dict !== null && (word !== undefined || moves.removed?.has(index) === true)) {
+          index += 1;
+          if (run.length > 0) out += `<${run}>`;
+          run = '';
+          const advance = (widthOfCode(font.dict, code) ?? letter.width / letter.unit) + pen.spacing / pen.size;
+          const pens = letter.x + shifted;
+          out += word === undefined ? ` ${written(-advance * 1000)} ` : wordAt(word, letter, text, pens, pens + advance * letter.unit);
+          unit = letter.unit;
+          changed = true;
+          anew.push(true);
+          continue;
+        }
         index += 1;
         if (letter !== undefined && Math.abs(by - shifted) > 0.0005) {
           if (run.length > 0) out += `<${run}>`;
@@ -382,6 +477,8 @@ export function moveOnPage(program: PageProgram, page: PageLetters, moves: PageM
       return { token, changed, text: `${out}${run.length > 0 || out.length === 0 ? `<${run}>` : ''}` };
     });
     if (!words.some((w) => w.changed)) continue;
+    // What the file says about the old letters is not true of the new ones.
+    if (anew.length > 0) for (const { stream: own, token } of text.says) own.changes.push({ from: token.from, to: token.to, put: withoutActualText(own.text.slice(token.from, token.to)) });
     // What comes after counts on the pen being where it was.
     const back = shifted === 0 ? '' : ` ${written((shifted * 1000) / unit)}`;
     if (op === 'TJ') {

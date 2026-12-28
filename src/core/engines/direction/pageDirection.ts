@@ -208,8 +208,8 @@ function mirrorOf(look: PageLook, room: Room): number {
   return room.right - Math.min(start, 24) + start;
 }
 
-/** Everything that is wrong on a page. `whole` says how the rest of the file leans. */
-export function findOnPage(look: PageLook, whole: DirectionLean): readonly PlannedFinding[] {
+/** Everything that is wrong on a page. `whole` says how the rest of the file leans. Lines that are written anew are left out. */
+export function findOnPage(look: PageLook, whole: DirectionLean, anew: ReadonlySet<SeenLine> = new Set()): readonly PlannedFinding[] {
   const drafts: Draft[] = [];
   const pageLean = leanOf([look]);
   const mirrors = new Map<string, number>();
@@ -224,7 +224,7 @@ export function findOnPage(look: PageLook, whole: DirectionLean): readonly Plann
   paragraphsOf(look.lines).forEach((paragraph, number) => {
     const [first] = paragraph;
     const last = paragraph.at(-1);
-    if (first === undefined || last === undefined) return;
+    if (first === undefined || last === undefined || paragraph.some((s) => anew.has(s))) return;
     const arabic = paragraph.filter(isArabicLine);
     if (arabic.length * 2 <= paragraph.length) return;
 
@@ -233,7 +233,10 @@ export function findOnPage(look: PageLook, whole: DirectionLean): readonly Plann
     const wrongEnd = last.signs.closedRight && !last.signs.closedLeft;
     const rightEnd = last.signs.closedLeft && !last.signs.closedRight;
     const leader = paragraph.some((s) => s.signs.leader);
-    let turn = listItem || wrongEnd || leader;
+    // "?حمد" at the start of a line may be about the sign itself. In a file whose lines end as they should, a person has to say.
+    const endMark = last.line.clusters.at(-1)?.char ?? '';
+    const aboutSign = wrongEnd && /[?,;!]/.test(endMark) && last.rightMates > last.leftMates && whole.rightEnds >= 5 && whole.rightEnds > whole.wrongEnds * 5;
+    let turn = listItem || (wrongEnd && !aboutSign) || leader;
 
     // --- does it start on the left?
     const size = first.line.size;
@@ -279,7 +282,7 @@ export function findOnPage(look: PageLook, whole: DirectionLean): readonly Plann
     if (side === 'yes' && !listItem && (startsEnglish || (amongEnglish && whole.right >= whole.left))) { side = 'maybe'; turn = false; }
 
     const mixed = paragraph.some((s) => turnsDifferently(s.line));
-    let unsureTurn = false;
+    let unsureTurn = aboutSign && !turn && mixed;
     if (!turn && !rightEnd && mixed && side === 'yes') {
       const votes = pageLean.wrongEnds + pageLean.rightEnds > 0 ? pageLean : whole;
       const natural = (way: 'left' | 'right'): number => paragraph.filter((s) => s.signs.natural === way).length;

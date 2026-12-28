@@ -14,7 +14,7 @@ const id = asDocumentId('d');
 const quiet = (): void => { /* no progress shown */ };
 const read = (path: string): ArrayBuffer => new Uint8Array(readFileSync(`tests/fixtures/${path}`)).buffer;
 const run = (source: ArrayBuffer, more: Partial<DirectionOperation>) =>
-  executeDirection({ tool: 'fix-arabic-direction', documentId: id, mode: 'check', ids: [], lean: null, markFile: false, pageIndex: 0, outputFileName: 'out.pdf', ...more }, { [id]: source.slice(0) }, quiet);
+  executeDirection({ tool: 'fix-arabic-direction', documentId: id, mode: 'check', ids: [], lean: null, letters: null, markFile: false, pageIndex: 0, outputFileName: 'out.pdf', ...more }, { [id]: source.slice(0) }, quiet);
 async function check(source: ArrayBuffer): Promise<DirectionReport> {
   const { report } = (await run(source, {})).direction;
   if (report === null) throw new Error('No report');
@@ -70,7 +70,8 @@ describe('the rules, with the examples published with them', () => {
     const { findings } = await check(read('direction/chrome-rules.pdf'));
     const lists = [[cases.startsWithEndMark, 'order'], [cases.hasReversedBrackets, 'brackets'], [cases.hasMisplacedNumberSign, 'sign']] as const;
     lists.forEach(([list, kind], page) => {
-      const found = findings.filter((f) => f.pageIndex === page);
+      // Digits and years are offers of their own, with tests of their own.
+      const found = findings.filter((f) => f.pageIndex === page && !f.kinds.some((k) => k === 'digits' || k === 'range'));
       expect(found.every((f) => f.kinds.includes(kind) && f.kinds.length === 1), kind).toBe(true);
       // A line that is mostly English is left alone, whatever is in it.
       expect(found.length, kind).toBe(list.filter(([text, wrong]) => wrong && isArabicParagraph(text)).length);
@@ -352,7 +353,7 @@ describe('brackets, tables and pages that take more than moving words', () => {
 });
 
 describe('vowel marks that are letters of their own', () => {
-  const letter = (index: number, char: string, x: number, y: number, width: number): Letter => ({ index, char, x, y, width, size: 20, unit: 20, level: true, font: 'F', painted: index, visible: true, bracket: null, outline: null, frame: [0, 600] });
+  const letter = (index: number, char: string, x: number, y: number, width: number): Letter => ({ index, char, text: char, own: null, glyph: 1, x, y, width, size: 20, unit: 20, level: true, font: 'F', painted: index, visible: true, bracket: null, outline: null, frame: [0, 600] });
   it('ride on the letter below them and are no line', () => {
     const word = [letter(0, 'ب', 100, 200, 12), letter(1, 'ا', 112, 200, 6), letter(2, 'ب', 118, 200, 12)];
     const marks = [letter(3, '\u064E', 103, 178, 6), letter(4, '\u0650', 121, 214, 6)];
