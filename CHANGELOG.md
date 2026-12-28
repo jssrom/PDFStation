@@ -5,7 +5,7 @@
 ### New
 
 - Open any file from the start page, see how its Arabic is doing, and fix it with one button
-- Choose what the file is for, and see a size you can count on
+- Compress asks what the file is for, and shows a size you can count on
 - Plain names for the tools, and a search that knows everyday words
 
 ---
