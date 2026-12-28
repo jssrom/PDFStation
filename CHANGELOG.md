@@ -5,7 +5,6 @@
 ### New
 
 - One font, one kind of digits, hamza mistakes, and letters nobody could read
-- One font, one kind of digits, hamza mistakes, and letters that nobody could read
 
 ### Fixes
 
