@@ -55,9 +55,9 @@ export const enDictionary: I18nDictionary = {
     pdfToImages: 'Export PDF Pages as Images',
   },
   compression: {
-    webPreset: 'Web (96 DPI — Smallest)',
-    balancedPreset: 'Balanced (150 DPI — Recommended)',
-    printPreset: 'Print (300 DPI — Highest Quality)',
+    webPreset: 'For WhatsApp and email (smallest)',
+    balancedPreset: 'For reading on a screen (recommended)',
+    printPreset: 'For printing (best quality)',
     keptOriginalNotice: 'Kept your original file because compression produced no meaningful savings.',
     noSavingsNotice: 'Kept your original file because compression produced no meaningful savings.',
   },

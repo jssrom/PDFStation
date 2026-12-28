@@ -113,7 +113,7 @@ export function CompressionProofModal({
           <div className="bayan-split-grid">
             <div className="card" style={{ padding: '0.7rem' }}>
               <div className="unified-frame-title-row">
-                <strong>{isAr ? 'أصغر حجم (Web 96 DPI)' : 'Smallest (Web 96 DPI)'}</strong>
+                <strong>{isAr ? 'لواتساب والبريد (الأصغر)' : 'For WhatsApp and email (smallest)'}</strong>
                 <span className="badge-pill">{fmtEstTotal(webCand.pageBytes)}</span>
               </div>
               <div style={{ overflow: 'hidden', maxBlockSize: zoomMode === 'full' ? 'none' : '240px', marginBlock: '0.5rem', borderRadius: '4px', border: '1px solid var(--border-subtle)' }}>
@@ -125,7 +125,7 @@ export function CompressionProofModal({
             </div>
             <div className="card" style={{ padding: '0.7rem' }}>
               <div className="unified-frame-title-row">
-                <strong>{isAr ? 'متوازن (Balanced 150 DPI)' : 'Balanced (150 DPI)'}</strong>
+                <strong>{isAr ? 'للقراءة على الشاشة' : 'For reading on a screen'}</strong>
                 <span className="badge-pill">{fmtEstTotal(balCand.pageBytes)}</span>
               </div>
               <div style={{ overflow: 'hidden', maxBlockSize: zoomMode === 'full' ? 'none' : '240px', marginBlock: '0.5rem', borderRadius: '4px', border: '1px solid var(--border-subtle)' }}>

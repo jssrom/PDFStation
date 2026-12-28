@@ -43,6 +43,8 @@ export type InspectionWarningCode =
   | 'PARTIAL_CORRUPTION_DETECTED'
   | 'LARGE_FILE_OPFS_RECOMMENDED';
 
+export interface PictureInFile { readonly bytes: number; readonly width: number; readonly height: number }
+
 export interface PdfInspectionReport {
   readonly documentId: DocumentId;
   readonly fileName: string;
@@ -60,6 +62,10 @@ export interface PdfInspectionReport {
   readonly unverifiedScriptByteTokens?: readonly ('/JS' | '/JavaScript' | '/OpenAction' | '/AA')[];
   readonly hasFormFields: boolean;
   readonly estimatedHasTextLayer?: boolean;
+  /** A font in the file draws Arabic letters. */
+  readonly hasArabicText?: boolean;
+  /** The pictures that Compress can make smaller, biggest first. */
+  readonly pictures?: readonly PictureInFile[];
   readonly attachmentCount?: number;
   readonly attachmentNames?: readonly string[];
   readonly firstPageGeometryMm?: {

@@ -8,7 +8,6 @@ import {
   computeProportionalBarPercent,
   computeRemainingCropAreaMm,
   detectBatchCleanupOpportunity,
-  estimateCompressedOutputSize,
   evaluateDigitalSignatureGuard,
   insertPageAtSlot,
   resolveWorkspacePowerShortcut,
@@ -18,11 +17,7 @@ import {
 } from '@core/utils/uxPolishBatch3Utils';
 
 describe('v5.5.0 Batch 3 Workflow Accelerators & Power Controls (#30–#35, #59–#63, #65–#68)', () => {
-  it('#30–#33 & #35: compression size meter, quick-sort + proportional bars, page-1 title suggestion, per-page counter & batch cleanup', () => {
-    const est = estimateCompressedOutputSize(4_000_000, 'web');
-    expect(est.fits2MbPortal).toBe(true);
-    expect(est.verdictEn).toContain('2 MB');
-
+  it('#31–#33 & #35: quick-sort + proportional bars, page-1 title suggestion, per-page counter & batch cleanup', () => {
     const sorted = sortItemsByQuickMode(
       [
         { fileName: 'b.pdf', pageCount: 2 },

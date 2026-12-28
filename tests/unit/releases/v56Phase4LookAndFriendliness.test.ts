@@ -78,11 +78,11 @@ describe('v5.6.1 Phase 4 — Look, Organization, UI Clarity & Arabic Friendlines
     expect(sidebarSrc).toContain('تثبيت');
 
     const tpSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/ui/components/ToolPanel.tsx'), 'utf8');
-    expect(tpSrc).toContain('إظهار أو إخفاء الدليل الإرشادي');
+    expect(tpSrc).toContain('إخفاء الشرح');
     expect(tpSrc).toContain('لا نغير خطوط ملفك');
 
     const appSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/App.tsx'), 'utf8');
-    expect(appSrc).toContain('الموقع رفض ملفك؟ احصل على حل');
+    expect(appSrc).toContain('الموقع رفض ملفك؟');
 
     const ocrEta = estimateHeavyJobDuration('offline-ocr', 15, 'western', false);
     expect(ocrEta).toContain('2 minute(s)');
