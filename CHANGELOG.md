@@ -1,5 +1,15 @@
 # Changelog
 
+## [5.12.0] — 2026-12-28
+
+### New
+
+- Open any file from the start page, see how its Arabic is doing, and fix it with one button
+- Compress asks what the file is for, and shows a size you can count on
+- Plain names for the tools, and a search that knows everyday words
+
+---
+
 ## [5.11.0] — 2026-12-28
 
 ### New
