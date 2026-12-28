@@ -1,3 +1,4 @@
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
 import { zipSync, type Zippable } from 'fflate';
 import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
@@ -21,7 +22,6 @@ import { classifyRichBlackStream } from '../../utils/printShopUtils';
 import {
   getLocalIsoDate,
   sanitizeFileName,
-  sanitizeForWinAnsi,
   sanitizeZipEntryName,
 } from '../../utils/securityUtils';
 import { escapeCsvCell } from '../campus/extractionEngine';
@@ -897,14 +897,15 @@ export async function executePortfolioBuilder(
   }
 
   const totalSheets = Math.ceil(tiles.length / perPage);
+  const typed = await createAnyTextWriter(outDoc, [op.title, op.subtitle, ...tiles.map((t) => t.caption)]);
   for (let s = 0; s < totalSheets; s += 1) {
     const page = outDoc.addPage(pageDims);
     const { width, height } = page.getSize();
     const headerH = 44;
 
-    page.drawText(sanitizeForWinAnsi(op.title.trim() || 'Design Portfolio'), { x: margin, y: height - 34, size: 15, font: bold, color: rgb(0.08, 0.14, 0.24) });
+    typed.write(page, op.title.trim() || 'Design Portfolio', { x: margin, right: width - margin - 40, y: height - 34, size: 15, font: bold, color: rgb(0.08, 0.14, 0.24) });
     if (op.subtitle.trim().length > 0) {
-      page.drawText(sanitizeForWinAnsi(op.subtitle.trim()), { x: margin, y: height - 48, size: 9.5, font, color: rgb(0.38, 0.44, 0.54) });
+      typed.write(page, op.subtitle.trim(), { x: margin, right: width - margin - 40, y: height - 48, size: 9.5, font, color: rgb(0.38, 0.44, 0.54) });
     }
     page.drawText(`${String(s + 1)} / ${String(totalSheets)}`, { x: width - margin - 28, y: height - 34, size: 9.5, font, color: rgb(0.4, 0.46, 0.56) });
 
@@ -922,7 +923,7 @@ export async function executePortfolioBuilder(
       const y = height - margin - headerH - (r + 1) * cellH - r * gap;
       page.drawRectangle({ x, y: y + captionH, width: cellW, height: cellH - captionH, color: rgb(0.97, 0.98, 0.99), borderColor: rgb(0.82, 0.86, 0.9), borderWidth: 0.6 });
       tile.draw(page, x + 6, y + captionH + 6, cellW - 12, cellH - captionH - 12);
-      page.drawText(sanitizeForWinAnsi(tile.caption).slice(0, 42), { x, y: y + 5, size: 9, font, color: rgb(0.2, 0.25, 0.34) });
+      typed.write(page, tile.caption, { x, right: x + cellW, y: y + 5, size: 9, font, color: rgb(0.2, 0.25, 0.34) });
     });
     onProgress(20 + Math.round(((s + 1) / totalSheets) * 75), 'laying-out-portfolio');
   }
@@ -959,6 +960,7 @@ export async function executeClientProofSheet(
   const rows = 2;
   const perPage = 4;
   const totalSheets = Math.ceil(embedded.length / perPage);
+  const typed = await createAnyTextWriter(outDoc, [op.projectTitle, op.clientName, op.jobCode]);
 
   for (let s = 0; s < totalSheets; s += 1) {
     const page = outDoc.addPage([PageSizes.A4[1], PageSizes.A4[0]]); // Landscape A4 proof sheet
@@ -967,9 +969,10 @@ export async function executeClientProofSheet(
 
     // Header bar
     page.drawRectangle({ x: margin, y: height - 66, width: width - margin * 2, height: 38, color: rgb(0.95, 0.97, 0.99), borderColor: rgb(0.7, 0.76, 0.84), borderWidth: 0.7 });
-    page.drawText(sanitizeForWinAnsi(`PRINT PROOF SHEET — ${op.projectTitle || 'Artwork Proof'}`), { x: margin + 12, y: height - 45, size: 13, font: bold, color: rgb(0.06, 0.16, 0.34) });
-    page.drawText(
-      sanitizeForWinAnsi(`Client: ${op.clientName || '—'}   |   Job: ${op.jobCode || 'PROOF-01'}   |   Date: ${getLocalIsoDate()}   |   Sheet ${String(s + 1)}/${String(totalSheets)}`),
+    typed.write(page, `PRINT PROOF SHEET — ${op.projectTitle || 'Artwork Proof'}`, { x: margin + 12, y: height - 45, size: 13, font: bold, color: rgb(0.06, 0.16, 0.34) });
+    typed.write(
+      page,
+      `Client: ${op.clientName || '—'}   |   Job: ${op.jobCode || 'PROOF-01'}   |   Date: ${getLocalIsoDate()}   |   Sheet ${String(s + 1)}/${String(totalSheets)}`,
       { x: margin + 12, y: height - 59, size: 8.5, font, color: rgb(0.32, 0.38, 0.48) },
     );
 

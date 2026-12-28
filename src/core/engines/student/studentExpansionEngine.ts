@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import {
   PDFArray,
   PDFDict,

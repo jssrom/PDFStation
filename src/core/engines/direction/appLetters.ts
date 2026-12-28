@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import type { PDFDocument, PDFFont } from 'pdf-lib';
 import { splitBiDiVisualRuns } from '../../utils/bidiPdfDraw';
 import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';

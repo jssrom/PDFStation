@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { type OutputArtifact } from '../../types';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';

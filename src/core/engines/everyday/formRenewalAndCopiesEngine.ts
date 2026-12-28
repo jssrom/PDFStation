@@ -1,3 +1,4 @@
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
 import {
   PDFArray,
   PDFCheckBox,
@@ -25,7 +26,7 @@ import {
   type FormEditionField,
   type FormRenewalComparison,
 } from '../../utils/everydayAndClassroomUtils';
-import { sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { sanitizeFileName } from '../../utils/securityUtils';
 import { savePdfClean } from '../../utils/pdfCleanSave';
 
 const MM_TO_PT = 72 / 25.4;
@@ -182,6 +183,7 @@ export async function executeWalletCardCopy(
   const page = outDoc.addPage([cardW, cardH]);
   const bold = await outDoc.embedFont(StandardFonts.HelveticaBold);
   const reg = await outDoc.embedFont(StandardFonts.Helvetica);
+  const typed = await createAnyTextWriter(outDoc, [input.cardTitle, input.originalFileName]);
 
   // Header strip
   page.drawRectangle({
@@ -191,8 +193,9 @@ export async function executeWalletCardCopy(
     height: headerH,
     color: rgb(0.06, 0.08, 0.17),
   });
-  page.drawText(sanitizeForWinAnsi(input.cardTitle || 'Mobile Wallet Pass').slice(0, 38), {
+  typed.write(page, input.cardTitle || 'Mobile Wallet Pass', {
     x: 10,
+    right: cardW - 10,
     y: cardH - 17,
     size: 9.5,
     font: bold,
@@ -235,11 +238,9 @@ export async function executeWalletCardCopy(
     thickness: 0.5,
     color: rgb(0.82, 0.85, 0.92),
   });
-  const refLine = sanitizeForWinAnsi(
-    `Original: ${input.originalFileName} (p.${String(pageIdx0 + 1)})`,
-  );
-  page.drawText(refLine.slice(0, 44), {
+  typed.write(page, `Original: ${input.originalFileName} (p.${String(pageIdx0 + 1)})`, {
     x: 10,
+    maxWidth: cardW - 20,
     y: 15,
     size: 7,
     font: bold,

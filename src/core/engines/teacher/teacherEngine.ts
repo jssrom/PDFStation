@@ -1,4 +1,5 @@
-import fontkit from '@pdf-lib/fontkit';
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
+import fontkit from '../../utils/arabicFontkit';
 import { zipSync, type Zippable } from 'fflate';
 import {
   PDFDocument,
@@ -301,8 +302,10 @@ export async function executeExamBuilder(
   const keyBold = await keyDoc.embedFont(StandardFonts.HelveticaBold);
   const keyPage = keyDoc.addPage(PageSizes.A4);
   const { height: kh } = keyPage.getSize();
-  keyPage.drawText(sanitizeForWinAnsi(`${op.examTitle || 'Exam'} — Version A / B Answer Key Map`), {
+  const typed = await createAnyTextWriter(keyDoc, [op.examTitle]);
+  typed.write(keyPage, `${op.examTitle || 'Exam'} — Version A / B Answer Key Map`, {
     x: 48,
+    right: keyPage.getWidth() - 48,
     y: kh - 64,
     size: 16,
     font: keyBold,

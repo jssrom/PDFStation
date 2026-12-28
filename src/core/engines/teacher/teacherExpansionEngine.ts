@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import { zipSync, type Zippable } from 'fflate';
 import { PDFDocument, PDFName, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
@@ -608,7 +608,7 @@ export async function executeExamRoomLabels(
       planPage.drawRectangle({ x, y, width: cellW, height: cellH, borderColor: rgb(0.45, 0.55, 0.7), borderWidth: 0.8, color: rgb(0.98, 0.99, 1) });
       planPage.drawText(seatCode, { x: x + 5, y: y + cellH - 13, size: 8.5, font: bold, color: rgb(0.06, 0.35, 0.65) });
       drawBiDiText(planPage, fmt(student.name).slice(0, 20), { x: x + 5, y: y + cellH - 27, size: 8.5, font: regular, color: rgb(0.1, 0.14, 0.22), baseDir: dir });
-      planPage.drawText(sanitizeForWinAnsi(student.id).slice(0, 16), { x: x + 5, y: y + 6, size: 7.5, font: regular, color: rgb(0.35, 0.42, 0.5) });
+      drawBiDiText(planPage, fmt(student.id).slice(0, 16), { x: x + 5, y: y + 6, size: 7.5, font: regular, color: rgb(0.35, 0.42, 0.5) });
     });
   }
 
