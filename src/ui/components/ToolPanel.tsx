@@ -1,15 +1,16 @@
-import { lazy, Suspense, useState, type ChangeEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type ChangeEvent } from 'react';
 
 import type { ThumbnailLruCache } from '@core/memory/thumbnailLruCache';
-import { asDocumentId, type CompressionPreset, type DocumentId, type PageOrientation, type PageReference, type PaperSize, type SplitMode } from '@core/types';
+import { asDocumentId, type CompressionPreset, type DocumentId, type PageOrientation, type PageReference, type PaperSize, type PictureInFile, type SplitMode } from '@core/types';
 import type { SavedPipeline, ScannerFilter, ScannerImageFrame } from '@core/types.campus';
 import type { PortfolioImageItem } from '@core/types.designer';
 import type { AttachmentUploadItem, ReceiptEntryInput } from '@core/types.everyday';
 import type { SourceDocBadge } from '@core/utils/docIdentity';
 import type { DesktopBatchProgress, PageNumberFormat, PdfPermissions, WatermarkPosition } from '@core/types.securityAndBatch';
-import type { ActiveWorkspaceTool, PanelOperation } from '@core/types.unified';
+import { isPanelOnlyTool, type ActiveWorkspaceTool, type PanelOperation } from '@core/types.unified';
 import { isTauriDesktopRuntime } from '@core/desktop/tauriBatchBridge';
 import { TOOL_MICRO_GUIDES } from '@core/utils/toolMicroGuides';
+import { expectedSize, hardlyShrinks } from '@core/utils/expectedSize';
 import { formatBytes } from '@core/utils/formatBytes';
 import { formatDisplayDigits } from '@core/utils/toolHintsUtils';
 import { useI18n } from '@i18n/I18nProvider';
@@ -38,7 +39,6 @@ import {
   type VisualRangePresetKind,
 } from '@core/utils/uxPolishBatch2Utils';
 import {
-  estimateCompressedOutputSize,
   suggestDocumentTitleFromPageText,
   type SuggestedTitleResult,
 } from '@core/utils/uxPolishBatch3Utils';
@@ -177,6 +177,10 @@ export interface ToolPanelProps {
   readonly sourceDocBadges?: Readonly<Record<string, SourceDocBadge>>;
   readonly defaultDigits?: PreferredDigitStyle;
   readonly hasRescuedPhoto?: boolean;
+  /** A photo from the start page, for the tool that straightens it. */
+  readonly startPhoto?: File | null;
+  /** The file is there and nothing else has to be filled in or marked first. */
+  readonly readyToRun?: boolean;
   readonly onRectifiedPhotoReady?: (buf: ArrayBuffer, fileName: string) => void;
   readonly onSelectOfficeFile?: (file: File) => void;
   readonly onSelectPassportPhoto?: (file: File) => void;
@@ -197,6 +201,7 @@ export interface ToolPanelProps {
   readonly onSwitchToolMode: (tool: ActiveWorkspaceTool) => void;
   readonly isDesktopRuntime: boolean;
   readonly activeDocSizeBytes: number;
+  readonly activeDocPictures?: readonly PictureInFile[];
   readonly activeDocPageCount: number;
   readonly workspaceResetCount?: number;
   readonly typedTextResetCount?: number;
@@ -335,7 +340,11 @@ export function ToolPanel(props: ToolPanelProps) {
   const { activeTool, isPinned, onTogglePin, options, onChange } = props;
   const { locale, dict } = useI18n();
   const isAr = locale === 'ar';
-  const [showGuide, setShowGuide] = useState(true);
+  // The help is there until the file is there. Tools that still need something marked or typed keep it.
+  const helped = props.hasDocs && (props.readyToRun === true || isPanelOnlyTool(activeTool));
+  const [guideChoice, setGuideChoice] = useState<boolean | null>(null);
+  useEffect(() => { setGuideChoice(null); }, [activeTool, helped]);
+  const showGuide = guideChoice ?? !helped;
   const [splitChipPageWindow, setSplitChipPageWindow] = useState(0);
   const [showPasswords, setShowPasswords] = useState(false);
   const [compProofOpen, setCompProofOpen] = useState(false);
@@ -499,6 +508,7 @@ export function ToolPanel(props: ToolPanelProps) {
           hasSavedSignature={props.hasSignaturePng}
           loadedDocsMeta={props.loadedDocsMeta}
           {...(props.hasRescuedPhoto !== undefined ? { hasRescuedPhoto: props.hasRescuedPhoto } : {})}
+          startPhoto={props.startPhoto ?? null}
           {...(props.onRectifiedPhotoReady !== undefined ? { onRectifiedPhotoReady: props.onRectifiedPhotoReady } : {})}
         />
       );
@@ -810,14 +820,18 @@ export function ToolPanel(props: ToolPanelProps) {
     }
 
     if (activeTool === 'compress') {
-      const fmtEst = (ratio: number): string => {
-        if (props.activeDocSizeBytes <= 0) return '';
-        return `~${formatBytes(props.activeDocSizeBytes * ratio)}`;
+      const size = props.activeDocSizeBytes;
+      const sizeWith = (preset: CompressionPreset): number => expectedSize(size, props.activeDocPictures ?? [], preset);
+      const describe = (preset: CompressionPreset): string => {
+        if (size <= 0) return '';
+        const after = sizeWith(preset);
+        if (hardlyShrinks(size, after)) return isAr ? 'قد لا يصغر كثيراً' : 'May not get much smaller';
+        return isAr ? `نحو ${formatBytes(after)} أو أقل` : `About ${formatBytes(after)} or less`;
       };
       const presets: readonly { readonly id: CompressionPreset; readonly label: string; readonly est: string }[] = [
-        { id: 'web', label: dict.compression.webPreset, est: fmtEst(0.32) },
-        { id: 'balanced', label: dict.compression.balancedPreset, est: fmtEst(0.55) },
-        { id: 'print', label: dict.compression.printPreset, est: fmtEst(0.82) },
+        { id: 'web', label: dict.compression.webPreset, est: describe('web') },
+        { id: 'balanced', label: dict.compression.balancedPreset, est: describe('balanced') },
+        { id: 'print', label: dict.compression.printPreset, est: describe('print') },
       ];
       return (
         <div className="tool-panel">
@@ -832,18 +846,23 @@ export function ToolPanel(props: ToolPanelProps) {
             {presets.map((p) => (
               <button key={p.id} type="button" role="radio" aria-checked={options.compressionPreset === p.id} className={options.compressionPreset === p.id ? 'preset-card preset-card--selected' : 'preset-card'} onClick={() => { onChange('compressionPreset', p.id); }}>
                 <span>{p.label}</span>
-                {p.est !== '' && <small className="field-hint" style={{ display: 'block', marginBlockStart: '0.25rem' }}>{isAr ? `الحجم المتوقع: ${p.est}` : `Est. output: ${p.est}`}</small>}
+                {p.est !== '' && <small className="field-hint" style={{ display: 'block', marginBlockStart: '0.25rem' }}>{p.est}</small>}
               </button>
             ))}
           </div>
-          {props.activeDocSizeBytes > 0 && !estimateCompressedOutputSize(props.activeDocSizeBytes, options.compressionPreset).fits2MbPortal && (
+          {size > 0 && hardlyShrinks(size, sizeWith('web')) && (
             <p className="field-hint" role="status" style={{ margin: 0 }}>
-              {isAr ? 'قد يبقى الملف أكبر من 2 MB. للبوابات التي تضع حداً، اختر «حسب الحجم» أعلاه.' : 'This may still be over 2 MB. For websites with a limit, choose “By Target Size” above.'}
+              {isAr ? 'ليس في هذا الملف صور كبيرة، وهي ما يجعل الملفات تصغر.' : 'There are no big pictures in this file, and those are what makes files smaller.'}
+            </p>
+          )}
+          {sizeWith(options.compressionPreset) > 2_000_000 && (
+            <p className="field-hint" role="status" style={{ margin: 0 }}>
+              {isAr ? 'قد يبقى الملف أكبر من 2 MB. للمواقع التي تضع حداً، اختر «إلى حجم تختاره» أعلاه.' : 'This may still be over 2 MB. For websites with a limit, choose “To a Size You Choose” above.'}
             </p>
           )}
           <MoreSettings>
           <div className="actions-row" style={{ marginBlockStart: 0, justifyContent: 'space-between' }}>
-            <GlossaryTerm term="dpi" />
+            <span className="field-hint" style={{ margin: 0 }}>{isAr ? 'دقة الصور بالترتيب: 96 و150 و300' : 'Picture quality in this order: 96, 150 and 300'} <GlossaryTerm term="dpi" /></span>
             {props.hasDocs && (
               <button type="button" className="btn btn--sm" onClick={() => { setCompProofOpen(true); }}>
                 ⚖ {isAr ? 'قارن إعدادين على الصفحة 1 قبل الضغط' : 'Compare 2 settings on Page 1 first'}
@@ -1131,11 +1150,12 @@ export function ToolPanel(props: ToolPanelProps) {
         <div className="micro-guide-bar">
           <button
             type="button"
-            className="icon-btn"
-            aria-label={isAr ? 'إظهار أو إخفاء الدليل الإرشادي' : 'Toggle help guide'}
-            onClick={() => { setShowGuide((s) => !s); }}
+            className={showGuide ? 'icon-btn' : 'btn btn--sm micro-guide-open'}
+            aria-expanded={showGuide}
+            {...(showGuide ? { 'aria-label': isAr ? 'إخفاء الشرح' : 'Hide the help' } : {})}
+            onClick={() => { setGuideChoice(!showGuide); }}
           >
-            <Icon name="help" size={16} />
+            <Icon name="help" size={16} />{!showGuide && <span>{isAr ? 'كيف تعمل؟' : 'How does it work?'}</span>}
           </button>
           {showGuide && <span className="micro-guide-text">{isAr ? guide.ar : guide.en}</span>}
         </div>

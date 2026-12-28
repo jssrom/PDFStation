@@ -1,55 +1,5 @@
-import type { CompressionPreset, OutputArtifact, PageReference, PdfInspectionReport } from '../types';
+import type { OutputArtifact, PageReference, PdfInspectionReport } from '../types';
 import { getLocalIsoDate, sanitizeFileName } from './securityUtils';
-import { formatBytes } from './formatBytes';
-
-/* ============================================================================
- * #30: Live Estimated Output Size Meter Before Running Compress
- * ============================================================================ */
-
-export interface CompressionSizeEstimate {
-  readonly estimatedBytes: number;
-  readonly estimatedLabel: string;
-  readonly fits2MbPortal: boolean;
-  readonly fits5MbPortal: boolean;
-  readonly fitsWhatsApp: boolean;
-  readonly verdictEn: string;
-  readonly verdictAr: string;
-}
-
-export function estimateCompressedOutputSize(
-  originalBytes: number,
-  preset: CompressionPreset,
-): CompressionSizeEstimate {
-  const ratio = preset === 'web' ? 0.32 : preset === 'balanced' ? 0.55 : 0.82;
-  const est = Math.max(4_096, Math.round(Math.max(0, originalBytes) * ratio));
-  const fits2MbPortal = est <= 2_000_000;
-  const fits5MbPortal = est <= 5_000_000;
-  const fitsWhatsApp = est <= 100_000_000;
-  const label = `~${formatBytes(est)}`;
-  const verdictEn = fits2MbPortal
-    ? `${label} — Fits 2 MB portals & WhatsApp`
-    : fits5MbPortal
-      ? `${label} — Fits 5 MB portals & WhatsApp`
-      : fitsWhatsApp
-        ? `${label} — Fits WhatsApp (consider Target Size for 2 MB portals)`
-        : `${label} — Large file (use Auto-Split by Size if needed)`;
-  const verdictAr = fits2MbPortal
-    ? `${label} — مناسب لبوابات 2 ميجابايت وواتساب`
-    : fits5MbPortal
-      ? `${label} — مناسب لبوابات 5 ميجابايت وواتساب`
-      : fitsWhatsApp
-        ? `${label} — مناسب لواتساب (استخدم الضغط لحجم محدد لبوابات 2 ميجا)`
-        : `${label} — ملف كبير (يُنصح بالتقسيم حسب الحجم عند الحاجة)`;
-  return {
-    estimatedBytes: est,
-    estimatedLabel: label,
-    fits2MbPortal,
-    fits5MbPortal,
-    fitsWhatsApp,
-    verdictEn,
-    verdictAr,
-  };
-}
 
 /* ============================================================================
  * #31: Proportional File-Stack Bars & Quick-Sort for Multi-File Jobs

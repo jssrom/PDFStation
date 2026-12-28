@@ -23,6 +23,8 @@ export interface CommandPaletteProps {
   readonly onClose: () => void;
 }
 
+const INSTEAD: readonly ActiveWorkspaceTool[] = ['merge', 'compress', 'pdf-to-word', 'sign-handwritten', 'fix-arabic-direction'];
+
 export function CommandPalette({ open, items, onSelectToolById, onSetup, onClose }: CommandPaletteProps) {
   const { locale } = useI18n();
   const isAr = locale === 'ar';
@@ -51,6 +53,11 @@ export function CommandPalette({ open, items, onSelectToolById, onSetup, onClose
     };
     return [ready, ...found];
   }, [isAr, items, onSetup, query]);
+  /** Nothing found: the tools most people need, so that the search never ends at a wall. */
+  const instead = useMemo(() => (filtered.length > 0 ? [] : INSTEAD.flatMap((id) => items.filter((i) => i.id === `tool-${id}`))), [filtered, items]);
+  const listed = filtered.length > 0 ? filtered : instead;
+  // Enter never opens a tool that was not searched for.
+  const isChosen = (index: number): boolean => filtered.length > 0 && index === activeIndex;
   /** Only for a tool the list below does not already show near the top. */
   const questionSuggestions = useMemo(() => {
     const top = new Set(filtered.slice(0, 5).map((item) => item.id));
@@ -120,17 +127,6 @@ export function CommandPalette({ open, items, onSelectToolById, onSetup, onClose
           </div>
         )}
 
-        {(() => {
-          const subModesCount = items.filter((i) => i.pathHint !== undefined).length;
-          const primaryCount = items.length - subModesCount;
-          return (
-            <div className="field-hint" style={{ margin: '0 0 0.35rem', fontSize: 'var(--text-xs)' }}>
-              {isAr
-                ? `يشمل البحث ${String(primaryCount)} أداة رئيسية + ${String(subModesCount)} وضعاً فرعياً (موسومة باسم الأداة الأم).`
-                : `Searching ${String(primaryCount)} primary tools + ${String(subModesCount)} sub-modes (tagged with parent tool).`}
-            </div>
-          );
-        })()}
         {otherKeyboard !== null && (
           <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.5rem' }} role="status">
             <span>⌨ {isAr ? 'يبدو أن لوحة المفاتيح على لغة أخرى.' : 'Your keyboard seems to be set to another language.'}</span>
@@ -139,12 +135,17 @@ export function CommandPalette({ open, items, onSelectToolById, onSetup, onClose
             </button>
           </div>
         )}
+        {filtered.length === 0 && questionSuggestions.length === 0 && (
+          <p className="field-hint" role="status" style={{ padding: '0.4rem 0.75rem', margin: 0 }}>
+            {isAr ? `لا توجد أداة بهذه الكلمات. جرّب كلمة أقصر، أو اختر من الأكثر استخداماً:` : 'No tool with these words. Try a shorter word, or choose one of the most used:'}
+          </p>
+        )}
         <ul className="command-list" role="listbox">
-          {filtered.map((item, idx) => (
-            <li key={item.id} role="option" aria-selected={idx === activeIndex}>
+          {listed.map((item, idx) => (
+            <li key={item.id} role="option" aria-selected={isChosen(idx)}>
               <button
                 type="button"
-                className={idx === activeIndex ? 'command-item command-item--active' : 'command-item'}
+                className={isChosen(idx) ? 'command-item command-item--active' : 'command-item'}
                 onMouseEnter={() => { setActiveIndex(idx); }}
                 onClick={() => { item.onSelect(); onClose(); }}
               >
@@ -160,11 +161,6 @@ export function CommandPalette({ open, items, onSelectToolById, onSetup, onClose
               </button>
             </li>
           ))}
-          {filtered.length === 0 && questionSuggestions.length === 0 && (
-            <li className="field-hint" style={{ padding: '0.75rem' }}>
-              {isAr ? 'لا توجد نتائج مطابقة.' : 'No matching tools found.'}
-            </li>
-          )}
         </ul>
       </div>
     </div>

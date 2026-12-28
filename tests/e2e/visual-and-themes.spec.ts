@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { menuButton } from './menu';
 
 async function assertDesignTokensLoaded(page: Page, expectedTheme: 'dark' | 'light'): Promise<void> {
   const styles = await page.evaluate(() => {
@@ -20,14 +21,14 @@ async function assertDesignTokensLoaded(page: Page, expectedTheme: 'dark' | 'lig
 }
 
 async function setThemeViaSettingsMenu(page: Page, mode: 'light' | 'dark'): Promise<void> {
-  const menuBtn = page.getByTestId('header-menu-button');
+  const menuBtn = menuButton(page);
   await menuBtn.click();
   await page.getByRole('combobox', { name: /Theme mode|المظهر/i }).selectOption(mode);
   await menuBtn.click();
 }
 
 async function switchLanguageViaMenu(page: Page): Promise<void> {
-  const menuBtn = page.getByTestId('header-menu-button');
+  const menuBtn = menuButton(page);
   await menuBtn.click();
   const language = page.getByRole('combobox', { name: /Language|اللغة/i });
   await language.selectOption((await language.inputValue()) === 'ar' ? 'en' : 'ar');
@@ -46,11 +47,11 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
     // The privacy badge lives in the header menu.
-    await page.getByTestId('header-menu-button').click();
+    await menuButton(page).click();
     await page.getByRole('tab', { name: 'الخصوصية' }).click();
     await expect(page.getByTestId('privacy-badge')).toBeVisible();
     await page.getByRole('tab', { name: 'المظهر' }).click();
-    await page.getByTestId('header-menu-button').click();
+    await menuButton(page).click();
 
     await assertDesignTokensLoaded(page, 'dark');
     await page.screenshot({ path: 'test-results/visual-snapshots/home-ar-dark.png', fullPage: true });
@@ -103,7 +104,7 @@ test.describe('Dual-Theme, Bilingual RTL/LTR & Visual Token Regression Suite', (
         for (const vp of viewports) {
           await page.setViewportSize(vp);
           await page.goto('/');
-          await expect(page.getByTestId('header-menu-button')).toBeVisible();
+          await expect(menuButton(page)).toBeVisible();
           const overflow = await page.evaluate(() => ({
             scrollWidth: document.documentElement.scrollWidth,
             clientWidth: document.documentElement.clientWidth,

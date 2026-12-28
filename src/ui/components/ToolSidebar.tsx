@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   getPrimaryToolFor,
   getVisibleSidebarTools,
   TOOL_JOB_GROUPS,
   type ToolAudienceFilter,
   type ToolJobGroupId,
+  type ToolRegistryEntry,
 } from '@core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import type { PreferredDigitStyle, SidebarDensity } from '@core/utils/preferencesStore';
@@ -29,6 +30,12 @@ export interface ToolSidebarProps {
   readonly density: SidebarDensity;
   readonly digitStyle?: PreferredDigitStyle;
 }
+
+/** What most people come for. The rest waits in the groups below. */
+const MOST_USED: readonly ActiveWorkspaceTool[] = [
+  'merge', 'split', 'organize', 'compress', 'pdf-to-word', 'images-to-pdf', 'office-to-pdf', 'sign-handwritten',
+  'type-and-fill', 'mark-pdf', 'fix-arabic-direction', 'offline-ocr', 'fix-scan', 'encrypt', 'true-redaction',
+];
 
 /** When a role filter leaves this many tools or fewer, every group is shown open. */
 const SHORT_LIST_SIZE = 20;
@@ -56,13 +63,14 @@ export function ToolSidebar({
   const activePrimaryId = getPrimaryToolFor(activeTool).id;
   const visibleTools = getVisibleSidebarTools(audienceFilter, isDesktopRuntime);
   const shortList = visibleTools.length <= SHORT_LIST_SIZE;
+  const mostUsed = audienceFilter === 'all' || audienceFilter === 'everyday' ? MOST_USED.flatMap((id) => visibleTools.filter((t) => t.id === id)) : [];
 
   const isGroupOpen = (groupId: ToolJobGroupId, hasActive: boolean): boolean => {
     const choice = groupChoice.get(groupId);
     if (choice !== undefined) return choice;
     // The Designer filter exists to show the print-shop tools, so never hide them there.
     if (audienceFilter === 'designer' && groupId === 'print-studio') return true;
-    return hasActive || shortList;
+    return (hasActive && !mostUsed.some((t) => t.id === activePrimaryId)) || shortList;
   };
 
   const toggleGroup = (groupId: ToolJobGroupId, open: boolean): void => {
@@ -78,6 +86,39 @@ export function ToolSidebar({
   ];
   const label = (tool: ActiveWorkspaceTool): string => toolLabel?.(tool) ?? tool;
   const recentShortcuts = recentTools.filter((t) => !pinnedTools.includes(t)).slice(0, 4);
+
+  const row = (item: ToolRegistryEntry): ReactNode => {
+    const isPinned = pinnedTools.includes(item.id);
+    const isActive = activePrimaryId === item.id;
+    return (
+      <div key={item.id} className="sidebar-item-row">
+        <button
+          type="button"
+          className={isActive ? 'tool-tab tool-tab--active' : 'tool-tab'}
+          aria-current={isActive ? 'page' : undefined}
+          onClick={() => { onSelectTool(item.id); }}
+        >
+          <span className="tool-tab-name" title={isAr ? item.nameAr : item.nameEn}>{isAr ? item.nameAr : item.nameEn}</span>
+          {/* The badge only when the result is not a PDF (Word, Excel, images, a report): nearly every tool is PDF → PDF. */}
+          {getToolIoFlowBadge(item.id, isAr) !== 'PDF → PDF' && (
+            <span className="tool-io-badge" aria-hidden="true">{getToolIoFlowBadge(item.id, isAr)}</span>
+          )}
+        </button>
+        <button
+          type="button"
+          className={isPinned ? 'pin-btn pin-btn--active' : 'pin-btn'}
+          aria-label={
+            isAr
+              ? isPinned ? `إلغاء تثبيت ${item.nameAr}` : `تثبيت ${item.nameAr}`
+              : isPinned ? `Unpin ${item.nameEn}` : `Pin ${item.nameEn}`
+          }
+          onClick={() => { onTogglePin(item.id); }}
+        >
+          <Icon name={isPinned ? 'star-filled' : 'star'} size={14} />
+        </button>
+      </div>
+    );
+  };
 
   return (
     <aside className={density === "compact" ? "tool-sidebar tool-sidebar--compact" : "tool-sidebar"} aria-label={isAr ? 'قائمة الأدوات المصنّفة حسب المهمة' : 'Tools by Job'}>
@@ -133,6 +174,13 @@ export function ToolSidebar({
         </div>
       )}
 
+      {mostUsed.length > 0 && (
+        <div className="sidebar-group sidebar-most-used" role="group" aria-label={isAr ? 'الأكثر استخداماً' : 'Most used'}>
+          <strong className="sidebar-heading">{isAr ? 'الأكثر استخداماً' : 'Most used'}</strong>
+          {mostUsed.map(row)}
+          <strong className="sidebar-heading">{isAr ? 'كل الأدوات حسب النوع' : 'All tools by kind'}</strong>
+        </div>
+      )}
       {TOOL_JOB_GROUPS.map((group) => {
         // Tools for everyday use come first in each group.
         const items = visibleTools.filter((t) => t.group === group.id).sort((a, b) => Number(b.audiences.includes('everyday')) - Number(a.audiences.includes('everyday')));
@@ -154,38 +202,7 @@ export function ToolSidebar({
             </button>
 
             {!isCollapsed &&
-              items.map((item) => {
-                const isPinned = pinnedTools.includes(item.id);
-                const isActive = activePrimaryId === item.id;
-                return (
-                  <div key={item.id} className="sidebar-item-row">
-                    <button
-                      type="button"
-                      className={isActive ? 'tool-tab tool-tab--active' : 'tool-tab'}
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => { onSelectTool(item.id); }}
-                    >
-                      <span className="tool-tab-name" title={isAr ? item.nameAr : item.nameEn}>{isAr ? item.nameAr : item.nameEn}</span>
-                      {/* The badge only when the result is not a PDF (Word, Excel, images, a report): nearly every tool is PDF → PDF. */}
-                      {getToolIoFlowBadge(item.id, isAr) !== 'PDF → PDF' && (
-                        <span className="tool-io-badge" aria-hidden="true">{getToolIoFlowBadge(item.id, isAr)}</span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className={isPinned ? 'pin-btn pin-btn--active' : 'pin-btn'}
-                      aria-label={
-                        isAr
-                          ? isPinned ? `إلغاء تثبيت ${item.nameAr}` : `تثبيت ${item.nameAr}`
-                          : isPinned ? `Unpin ${item.nameEn}` : `Pin ${item.nameEn}`
-                      }
-                      onClick={() => { onTogglePin(item.id); }}
-                    >
-                      <Icon name={isPinned ? 'star-filled' : 'star'} size={14} />
-                    </button>
-                  </div>
-                );
-              })}
+              items.map(row)}
           </div>
         );
       })}

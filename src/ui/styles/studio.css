@@ -433,3 +433,38 @@ button,input,select,textarea,optgroup{font-family:inherit}
 .direction-ready ul{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:8px}
 .direction-ready li{padding-inline-start:12px;border-inline-start:3px solid var(--status-safe);line-height:1.5;overflow-wrap:anywhere}
 .direction-ready li.is-open{border-inline-start-color:var(--status-warn)}
+
+/* The start page and the "what do you want to do" pages stand alone: no tool underneath. */
+.workspace-layout[hidden]{display:none}
+
+/* The Arabic in a file that was just opened. */
+.file-start__arabic{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;min-block-size:66px;margin-block-start:12px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--brand) 40%,var(--border-subtle));border-radius:var(--radius-md);background:color-mix(in srgb,var(--brand) 6%,var(--surface-card))}
+.file-start__arabic>svg{flex:none;color:var(--brand)}
+.file-start__arabic>span{flex:1 1 190px;min-inline-size:0}
+.file-start__arabic strong,.file-start__arabic small{display:block}
+.file-start__arabic small{color:var(--text-secondary);font-size:var(--text-sm)}
+.file-start__arabic--fine{border-color:var(--border-subtle);background:var(--surface-card)}
+.file-start__arabic--fine>svg{color:var(--status-safe)}
+.file-start__grid--first{margin-block-start:16px}
+
+.direction-all{display:grid;gap:4px}
+.direction-all .btn{inline-size:100%;min-block-size:52px;justify-content:center;font-size:var(--text-base)}
+.direction-all .field-hint{margin:0;max-inline-size:none;text-align:center}
+
+.micro-guide-open{color:var(--accent-primary)}
+.sidebar-heading{display:block;padding:10px 8px 6px;font-size:var(--text-sm);color:var(--text-secondary)}
+.sidebar-most-used .sidebar-heading:last-child{margin-block-start:8px;border-block-start:1px solid var(--border-subtle);padding-block-start:14px}
+
+@media(max-width:700px){
+ /* Search and Settings live in the bar at the bottom, within reach of the thumb, and Settings opens right above it. */
+ .app-header .header-search-btn,.app-header .privacy-widget>.icon-btn{display:none}
+ .privacy-popover{position:fixed;inset-block:auto calc(70px + env(safe-area-inset-bottom));inset-inline:12px;inline-size:auto;max-block-size:72dvh}
+ .app-header{padding-block-end:10px}
+ .phone-bottom-bar button{position:relative}
+ .phone-bottom-bar .menu-dot{inset-block-start:4px;inset-inline-end:calc(50% - 18px)}
+ /* A shorter start page. */
+ .draft-art{height:clamp(110px,31vw,150px)}
+ .studio-content{padding-block:4px 16px}
+ /* Once the file is there, what was found in it matters more than what the tool is for. */
+ .tool-intro[data-has-file=true]>.field-hint{display:none}
+}

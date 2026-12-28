@@ -55,9 +55,9 @@ export const arDictionary: I18nDictionary = {
     pdfToImages: 'تحويل PDF إلى صور',
   },
   compression: {
-    webPreset: 'للويب (96 DPI — أصغر حجم)',
-    balancedPreset: 'متوازن (150 DPI — موصى به)',
-    printPreset: 'للطباعة (300 DPI — أعلى جودة)',
+    webPreset: 'لواتساب والبريد (الأصغر)',
+    balancedPreset: 'للقراءة على الشاشة (موصى به)',
+    printPreset: 'للطباعة (أعلى جودة)',
     keptOriginalNotice: 'حافظنا على ملفك الأصلي لأن الضغط لم يحقق توفيراً إضافياً.',
     noSavingsNotice: 'حافظنا على ملفك الأصلي لأن الضغط لم يقلل الحجم بشكل ملموس.',
   },

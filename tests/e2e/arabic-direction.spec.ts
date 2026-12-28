@@ -18,7 +18,7 @@ async function open(page: Page, name: string, locale: 'en' | 'ar'): Promise<void
 test('checks a file, shows a page before and after, and makes the new file', async ({ page }) => {
   await open(page, 'direction/libreoffice-slides-from-the-left', 'en');
   const panel = page.getByTestId('fix-direction');
-  await expect(panel).toContainText('12 problems the button can fix, and 1 for you to look at', { timeout: 20_000 });
+  await expect(panel).toContainText('12 problems found, and 1 for you to look at', { timeout: 20_000 });
   await expect(page.getByTestId('direction-pictures').locator('img')).toHaveCount(2, { timeout: 20_000 });
 
   await panel.getByRole('checkbox', { name: 'Page 1' }).uncheck();
@@ -47,7 +47,7 @@ test('the list with pictures passes the accessibility check', async ({ page }) =
 test('offers to turn the design of the pages around, and does it only when asked', async ({ page }) => {
   await open(page, 'direction/libreoffice-design-from-the-left', 'en');
   const panel = page.getByTestId('fix-direction');
-  await expect(panel).toContainText('14 problems the button can fix', { timeout: 20_000 });
+  await expect(panel).toContainText('14 problems found', { timeout: 20_000 });
   const after = page.getByTestId('direction-pictures').locator('img').nth(1);
   await expect(after).toBeVisible({ timeout: 20_000 });
   const plain = await after.getAttribute('src');

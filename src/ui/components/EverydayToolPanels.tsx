@@ -152,6 +152,7 @@ export interface EverydayToolPanelsProps {
   readonly hasSavedSignature?: boolean;
   readonly loadedDocsMeta?: readonly { readonly id: string; readonly fileName: string }[];
   readonly hasRescuedPhoto?: boolean;
+  readonly startPhoto?: File | null;
   readonly onRectifiedPhotoReady?: (buf: ArrayBuffer, fileName: string) => void;
 }
 
@@ -180,6 +181,7 @@ export function EverydayToolPanels({
   hasSavedSignature = false,
   loadedDocsMeta = [],
   hasRescuedPhoto = false,
+  startPhoto = null,
   onRectifiedPhotoReady,
 }: EverydayToolPanelsProps) {
   const { locale } = useI18n();
@@ -1573,6 +1575,7 @@ export function EverydayToolPanels({
     return (
       <PhonePhotoRescuePanel
         hasRectifiedReady={hasRescuedPhoto}
+        startPhoto={startPhoto}
         onRectifiedBuffer={(buf, name) => { onRectifiedPhotoReady?.(buf, name); }}
       />
     );
@@ -1681,7 +1684,7 @@ export function EverydayToolPanels({
         </label>
         {!hasSavedSignature && (
           <p className="field-hint text-warn" style={{ margin: 0 }}>
-            {isAr ? 'ارسم توقيعك في تبويب "توقيع صفحة محددة" أولاً قبل الختم.' : 'Draw your session-only signature in the "Single Page Sign" tab before stamping.'}
+            {isAr ? 'ارسم توقيعك في تبويب «موضع واحد» أولاً.' : 'Draw your session-only signature under “One Place” first.'}
           </p>
         )}
       </div>

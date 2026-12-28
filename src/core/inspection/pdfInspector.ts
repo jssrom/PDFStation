@@ -1,11 +1,13 @@
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFString } from 'pdf-lib';
 import { extractRootOutlines } from '../engines/structural/outlineBuilder';
 import { getVisualPageGeometry } from '../utils/pageGeometry';
+import { hasArabicText as findArabic, picturesInside } from './whatIsInside';
 import type {
   DocumentId,
   InspectionWarningCode,
   PdfInspectionReport,
   PdfMetadata,
+  PictureInFile,
 } from '../types';
 
 type ScriptToken = '/JS' | '/JavaScript' | '/OpenAction' | '/AA';
@@ -162,6 +164,8 @@ export async function inspectPdfBuffer(
   let isCorrupted = false;
   let hasFormFields = false;
   let estimatedHasTextLayer = true;
+  let hasArabicText = false;
+  let pictures: readonly PictureInFile[] = [];
   let metadata: PdfMetadata = createEmptyMetadata();
   let existingBookmarks: readonly { readonly title: string; readonly pageNumber: number }[] = [];
   const attachmentNames: string[] = [];
@@ -345,6 +349,12 @@ export async function inspectPdfBuffer(
     }
 
     try {
+      if (!isEncrypted) { hasArabicText = findArabic(pdfDoc); pictures = picturesInside(pdfDoc); }
+    } catch {
+      // Without these the app only knows less about the file
+    }
+
+    try {
       hasFormFields = pdfDoc.getForm().getFields().length > 0;
     } catch {
       hasFormFields = containsBytePattern(bytes, '/AcroForm');
@@ -408,6 +418,8 @@ export async function inspectPdfBuffer(
     ...(unverifiedScriptByteTokens.length > 0 ? { unverifiedScriptByteTokens } : {}),
     hasFormFields,
     estimatedHasTextLayer,
+    hasArabicText,
+    pictures,
     ...(attachmentNames.length > 0 ? { attachmentCount: attachmentNames.length, attachmentNames: attachmentNames.slice(0, 20) } : { attachmentCount: 0 }),
     ...(firstPageGeometryMm !== undefined ? { firstPageGeometryMm } : {}),
     metadata,

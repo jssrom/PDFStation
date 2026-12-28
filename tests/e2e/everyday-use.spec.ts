@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
+import { menuButton } from './menu';
 
 /** Audit of December 2026: steps people take every day that unit tests cannot see. */
 const REPORT = path.resolve('tests/fixtures/arabic/libreoffice-report-3-pages.pdf');
@@ -103,10 +104,10 @@ test('auto-clear empties typed text when its time is up', async ({ page }) => {
   await open(page, 'letter-templates');
   const field = page.locator('.tool-panel input[type="text"]').first();
   await field.fill('Aisha Private');
-  await page.getByTestId('header-menu-button').click();
+  await menuButton(page).click();
   await page.getByRole('tab', { name: 'Privacy' }).click();
   await page.locator('select').filter({ has: page.locator('option[value="10"]') }).first().selectOption('10');
-  await page.getByTestId('header-menu-button').click();
+  await menuButton(page).click();
   await page.clock.runFor(11 * 60_000);
   await expect.poll(() => page.locator('input[type="text"], textarea').evaluateAll((all) => all.map((e) => (e as HTMLInputElement).value).filter((v) => v.includes('Private')).length)).toBe(0);
 });
@@ -210,7 +211,7 @@ test('phones show two pages in a row, with buttons on the page that was tapped',
 
 test('the menu has three short parts', async ({ page }) => {
   await open(page, 'merge');
-  await page.getByTestId('header-menu-button').click();
+  await menuButton(page).click();
   await expect(page.locator('.menu-tabs').getByRole('tab')).toHaveText(['Appearance', 'Privacy', 'About'], { useInnerText: true });
   await expect(page.getByRole('combobox', { name: 'Language' })).toBeVisible();
   await page.getByRole('tab', { name: 'Appearance' }).press('ArrowRight');
@@ -288,7 +289,7 @@ test('Arabic typed into the boxes of a form is in the saved file', async ({ page
   await page.getByLabel('City', { exact: true }).fill('مسقط Muscat 113');
   await page.getByRole('button', { name: 'Editable copy' }).or(page.getByRole('radio', { name: 'Editable copy' })).first().click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('محمد بن أحمد');
-  await page.getByRole('button', { name: 'Fill Real AcroForm Fields', exact: true }).last().click();
+  await page.getByRole('button', { name: 'Fill In a PDF Form', exact: true }).last().click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download', exact: true }).click()]);
   const saved = await PDFDocument.load(fs.readFileSync(await download.path()));
   expect(saved.getForm().getTextField('Name').getText()).toBe('محمد بن أحمد');

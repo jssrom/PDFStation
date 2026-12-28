@@ -193,13 +193,14 @@ import { ShortcutsModal } from '@ui/components/ShortcutsModal';
 import { StyleGuideView } from '@ui/components/StyleGuideView';
 import { WelcomeRoleCard } from '@ui/components/WelcomeRoleCard';
 import { IntentHome } from '@ui/components/IntentHome';
-import { FileStartPanel } from '@ui/components/FileStartPanel';
+import { FileStartPanel, PictureStartPanel, type PictureTool } from '@ui/components/FileStartPanel';
 import { MenuTabs, type MenuTab } from '@ui/components/MenuTabs';
 import { MoreSettings } from '@ui/components/MoreSettings';
 import { LightboxModal } from '@ui/components/LightboxModal';
 import { PanicClearButton } from '@ui/components/PanicClearButton';
 import { PrivacyBadge } from '@ui/components/PrivacyBadge';
 import { QuickViewerModal } from '@ui/components/QuickViewerModal';
+import { forgetCheckedFile } from '@ui/utils/directionCheck';
 import { downloadBlob, triggerArtifactDownload } from '@ui/utils/safeDownload';
 import { ToolPanel, type ToolOptionsState } from '@ui/components/ToolPanel';
 import { useFileKeeping } from '@ui/hooks/useFileKeeping';
@@ -264,6 +265,8 @@ function WhenThere({ run }: { readonly run: () => void }) {
 }
 
 const loadResultCard = () => import('@ui/components/ResultCard');
+const PICTURES = 'image/jpeg,image/png,image/webp';
+const isOfficeFile = (name: string): boolean => /\.(?:docx|xlsx|pptx)$/i.test(name);
 const ResultCard = lazy(() => loadResultCard().then((m) => ({ default: m.ResultCard })));
 
 export function App() {
@@ -317,6 +320,17 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [reportRequests, setReportRequests] = useState(0);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  // A tap beside the menu or Escape closes it.
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const onPointer = (e: globalThis.PointerEvent): void => {
+      if (e.target instanceof Element && e.target.closest('.privacy-widget, .phone-bottom-bar') === null) setHeaderMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') setHeaderMenuOpen(false); };
+    window.addEventListener('pointerdown', onPointer);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('pointerdown', onPointer); window.removeEventListener('keydown', onKey); };
+  }, [headerMenuOpen]);
   const resultRef = useRef<HTMLDivElement | null>(null);
   // Set only by Run: opening an earlier result again (Undo) must not move the page.
   const [jumpToResult, setJumpToResult] = useState(false);
@@ -429,6 +443,7 @@ export function App() {
   const [photoForOcr, setPhotoForOcr] = useState<{ readonly mimeType: SupportedImageMime; readonly buffer: ArrayBuffer } | null>(null);
   const [attachmentUploads, setAttachmentUploads] = useState<readonly AttachmentUploadItem[]>([]);
   const [portfolioImages, setPortfolioImages] = useState<readonly PortfolioImageItem[]>([]);
+  const [startPhoto, setStartPhoto] = useState<File | null>(null);
   const [rescuedPhoto, setRescuedPhoto] = useState<{ readonly buffer: ArrayBuffer; readonly fileName: string } | null>(null);
   // Everyday 08: Local Auto-Clear Timer for shared computers (0 = off, else minutes)
   const [autoClearMinutes, setAutoClearMinutes] = useState<0 | 10 | 30>(0);
@@ -685,6 +700,7 @@ export function App() {
   const selectTool = useCallback((tool: ActiveWorkspaceTool) => {
     setOpeningStudio(false);
     setHomeGridOpen(false);
+    setFileStart(false);
     setActiveTool(tool);
     setResult(null);
     setHasUndownloadedOutput(false);
@@ -817,7 +833,9 @@ export function App() {
             newlyBackedUp.push({ id: asDocumentId(id), fileName: file.name, blob: new Blob([buffer], { type: imgMime }), alreadyInOpfs: false });
             setImages((prev) => [...prev, { id, fileName: file.name, mimeType: imgMime, buffer }]);
           } else {
-            setErrorMsg(isAr ? `صيغة الملف "${file.name}" غير مدعومة. استخدم PDF أو صور JPG / PNG / WebP.` : `Unsupported file format "${file.name}". Please use PDF, JPEG, PNG, or WebP.`);
+            setErrorMsg(/\.(?:doc|xls|ppt)$/i.test(file.name)
+              ? (isAr ? `الملف "${file.name}" بصيغة Office القديمة. افتحه واحفظه بصيغة docx أو xlsx أو pptx ثم أعد المحاولة.` : `“${file.name}” is in the old Office format. Open it, save it as docx, xlsx or pptx, and try again.`)
+              : (isAr ? `لا يمكن فتح "${file.name}". افتح ملف PDF، أو صورة JPG أو PNG أو WebP، أو ملف Word أو Excel أو PowerPoint.` : `“${file.name}” cannot be opened. Open a PDF, a JPG, PNG or WebP picture, or a Word, Excel or PowerPoint file.`));
           }
         }
       }
@@ -840,11 +858,31 @@ export function App() {
     [capabilities.opfsThresholdBytes, isAr, locale, pagesHistory, prefs.documentDirection, prefs.enableSessionBackup],
   );
 
+  /** True while the start page is open and nothing has been chosen yet. */
+  const atStartRef = useRef(false);
+  /** Files from the picker, a drop, the clipboard or another app. Word, Excel and PowerPoint files go to the tool that turns them into a PDF. */
+  const takeFiles = useCallback((files: readonly File[]): void => {
+    const [office] = files.filter((f) => isOfficeFile(f.name));
+    if (office !== undefined && files.every((f) => isOfficeFile(f.name))) {
+      setErrorMsg(null);
+      void office.arrayBuffer().then((buffer) => {
+        selectTool('office-to-pdf');
+        setOfficeFile({ fileName: office.name, buffer });
+        updateEveryday('officeFileName', office.name);
+        if (files.length > 1) setClipboardNotice(isAr ? `تُحوَّل ملفات Word وExcel وPowerPoint واحداً واحداً. نبدأ بالملف: ${office.name}` : `Word, Excel and PowerPoint files are turned into PDFs one at a time. Starting with ${office.name}`);
+      });
+      return;
+    }
+    const pictures = files.length > 1 && files.every((f) => detectSupportedImageMime(f) !== null);
+    if (pictures && atStartRef.current) { selectTool('images-to-pdf'); void ingestFiles(files); return; }
+    setSmartDropHint(atStartRef.current ? null : detectSmartDropSuggestion(activeTool, files));
+    void ingestFiles(files);
+  }, [activeTool, ingestFiles, isAr, selectTool, updateEveryday]);
+
   useEffect(() => {
-    const add = (sharedFiles: readonly File[]): void => { void ingestFiles(sharedFiles); };
-    registerPwaFileLaunchConsumer(add);
-    return receiveAndroidFiles(add);
-  }, [ingestFiles]);
+    registerPwaFileLaunchConsumer(takeFiles);
+    return receiveAndroidFiles(takeFiles);
+  }, [takeFiles]);
 
   const fileKeeping = useFileKeeping({ enabled: prefs.enableSessionBackup, docs, pages: workspacePages, tool: activeTool, loadBuffer: loadDocumentBuffer });
   // Not needed for the first screen, but fetched as soon as that is done: the internet may be gone by the time there is a result.
@@ -892,23 +930,18 @@ export function App() {
 
   const handleFileInputChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const list = e.target.files;
-    if (list !== null && list.length > 0) {
-      const arr = Array.from(list);
-      setSmartDropHint(detectSmartDropSuggestion(activeTool, arr));
-      void ingestFiles(arr);
-    }
+    if (list !== null && list.length > 0) takeFiles(Array.from(list));
     e.target.value = '';
-  }, [activeTool, ingestFiles]);
+  }, [takeFiles]);
 
   const handleClipboardPasteFiles = useCallback((pastedFiles: readonly File[]) => {
-    setSmartDropHint(detectSmartDropSuggestion(activeTool, pastedFiles));
     setClipboardNotice(
       isAr
         ? `📋 تم لصق ${String(pastedFiles.length)} ملف من الحافظة مباشرة إلى مساحة العمل.`
         : `📋 Pasted ${String(pastedFiles.length)} file(s) from clipboard directly into workspace.`,
     );
-    void ingestFiles(pastedFiles);
-  }, [activeTool, ingestFiles, isAr]);
+    takeFiles(pastedFiles);
+  }, [isAr, takeFiles]);
   useClipboardIngest(handleClipboardPasteFiles);
   // Phones have no Ctrl+V, so a button asks for what was copied.
   const pasteFromClipboard = async (): Promise<void> => {
@@ -955,9 +988,7 @@ export function App() {
       setIsDraggingFiles(false);
       const dropped = e.dataTransfer?.files;
       if (dropped !== undefined && dropped.length > 0) {
-        const files = Array.from(dropped);
-        setSmartDropHint(detectSmartDropSuggestion(activeTool, files));
-        void ingestFiles(files);
+        takeFiles(Array.from(dropped));
       }
     };
     window.addEventListener('dragenter', onDragEnter);
@@ -970,7 +1001,7 @@ export function App() {
       window.removeEventListener('dragleave', onDragLeave);
       window.removeEventListener('drop', onDropWindow);
     };
-  }, [activeTool, ingestFiles]);
+  }, [takeFiles]);
 
   const handleReorderPages = useCallback((fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex) return;
@@ -1189,6 +1220,8 @@ export function App() {
     setAttachmentUploads([]);
     setPortfolioImages([]);
     setRescuedPhoto(null);
+    setStartPhoto(null);
+    forgetCheckedFile();
     setArabicFontBuffer(null);
     void clearPersistedUserArabicFont();
     setCoverLogo(null);
@@ -1293,6 +1326,8 @@ export function App() {
       await ingestFiles([chainedFile]);
       setResult(null);
       if (snapshot !== null) setUndoContinue(snapshot);
+      // Going on with another tool means choosing one: show those that fit, instead of the same tool again.
+      if (mode === 'replace') setFileStart(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [activeTool, clearWorkspace, docs, ingestFiles, loadDocumentBuffer, result, selectedDocId, workspacePages],
@@ -1598,8 +1633,12 @@ export function App() {
     return items;
   }, [handleLoadSamplePdf, isAr, isDesktop, selectTool, toolLabelById]);
 
-  const studioHome = prefs.uiMode === 'simple' && docs.length === 0 && activeTool === 'merge' &&
+  const onStartPage = prefs.uiMode === 'simple' && docs.length === 0 && activeTool === 'merge' &&
     openingStudio && errorMsg === null && result === null && activeJobId === null;
+  // A photo opened on the start page: ask what to do with it. Several photos go straight to "Images to PDF".
+  const firstPicture = onStartPage ? images[0] : undefined;
+  const studioHome = onStartPage && firstPicture === undefined;
+  useEffect(() => { atStartRef.current = prefs.uiMode === 'simple' && activeTool === 'merge' && openingStudio && docs.length === 0 && images.length === 0; });
 
   // Design 1 (v5.9): files added from the home screen open "What do you want to do with this
   // file?" (facts + fitting tools) instead of dropping straight into Merge.
@@ -1610,7 +1649,21 @@ export function App() {
     prevDocCountRef.current = docs.length;
     if (studioHome) wasStudioHomeRef.current = true;
   }, [docs.length, studioHome]);
-  const showFileStart = fileStart && docs.length > 0 && prefs.uiMode === 'simple' && result === null && activeJobId === null;
+  const showFileStart = fileStart && docs.length > 0 && result === null && activeJobId === null;
+  // Asked once, on the page that was open first, and gone as soon as the person moves on. After that it is a setting under Privacy.
+  const [firstTool] = useState(activeTool);
+  const askToKeepFiles = fileKeeping.offer && docs.length === 0 && images.length === 0 && recoverableSession.length === 0 && activeTool === firstTool;
+  const { asked: keepFilesAsked } = fileKeeping;
+  useEffect(() => { if (askToKeepFiles) keepFilesAsked(); }, [askToKeepFiles, keepFilesAsked]);
+  const pickPictureTool = (tool: PictureTool): void => {
+    if (firstPicture === undefined) return;
+    const { fileName, mimeType, buffer } = firstPicture;
+    if (tool !== 'images-to-pdf') setImages([]);
+    selectTool(tool);
+    if (tool === 'photo-to-text') { setPhotoForOcr({ mimeType, buffer }); updateEveryday('photoOcrFileName', fileName); }
+    if (tool === 'passport-photo-sheet') { setPassportPhoto({ mimeType, buffer }); updateEveryday('passportPhotoName', fileName); }
+    if (tool === 'rescue-phone-photo') setStartPhoto(new File([buffer], fileName, { type: mimeType }));
+  };
   const hideDropzone = getToolEntry(activeTool).hideDropzone === true;
 
   const activeConfirmKey = targetDoc !== null ? `${activeTool}:${targetDoc.id}` : null;
@@ -1887,7 +1940,7 @@ export function App() {
                   </select>
                 </label>
                 <label className="field" style={{ marginBlockEnd: '0.65rem' }}>
-                  <span>{isAr ? 'لون التمييز (Accent)' : 'Accent colour'}</span>
+                  <span>{isAr ? 'لون التطبيق' : 'Accent colour'}</span>
                   <select className="select-input" value={accentId} onChange={(e) => { const id = e.target.value as AccentPresetId; saveAccentPreset(id); setAccentId(id); }}>
                     {ACCENT_PRESETS.map((p) => (
                       <option key={p.id} value={p.id}>{isAr ? p.labelAr : p.labelEn}</option>
@@ -1914,7 +1967,7 @@ export function App() {
                       updateOption('pageNumberFormat', nextDigits);
                     }}
                   >
-                    <option value="western">123 (Western)</option>
+                    <option value="western">123</option>
                     <option value="arabic-indic">١٢٣ (العربية المشرقية)</option>
                   </select>
                 </label>
@@ -2131,8 +2184,8 @@ export function App() {
                   <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
                     <span style={{ fontSize: 'var(--text-xs)' }}>
                       {isAr
-                        ? `الجديد في ${APP_VERSION}: فحص الطمس قبل الإرسال، وتحويل PDF إلى Word، وفحص التوقيع الرقمي، ونص عربي بترتيبه الصحيح، وصفحات أبسط على الهاتف.`
-                        : `New in ${APP_VERSION}: Check Redaction before you send, PDF to Word, digital signature check, Arabic text in the right order, and simpler pages on phones.`}
+                        ? `الجديد في ${APP_VERSION}: زر واحد يصلح العربية كلها، والاتجاه والخط والأرقام والهمزة، وفتح الصور وملفات Word من الصفحة الأولى، وصفحة أولى أقصر.`
+                        : `New in ${APP_VERSION}: one button that fixes the Arabic in a PDF, photos and Word files open from the start page, and a shorter start page.`}
                     </span>
                     <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
                       {isAr ? 'تم' : 'OK'}
@@ -2210,18 +2263,18 @@ export function App() {
         </section>
       )}
       {studioHome && (
-        <button type="button" className="studio-lead" onClick={() => { selectTool('check-redaction'); }}>
-          <Icon name="shield" size={24} />
+        <button type="button" className="studio-lead" onClick={() => { selectTool(isAr ? 'fix-arabic-direction' : 'check-redaction'); }}>
+          <Icon name={isAr ? 'from-right' : 'shield'} size={24} />
           <span>
-            <strong>{isAr ? 'غطّيت أسماء بمربعات سوداء؟ افحص الملف قبل إرساله' : 'Covered names with black boxes? Check the file before you send it'}</strong>
-            <small>{isAr ? 'كثيراً ما يبقى النص تحت المربع ويمكن نسخه. نكشفه ونحذفه نهائياً.' : 'The text is often still there and can be copied. We find it and remove it for good.'}</small>
+            <strong>{isAr ? 'العربية في ملفك مقلوبة أو مقطّعة؟ أصلحها' : 'Covered names with black boxes? Check the file before you send it'}</strong>
+            <small>{isAr ? 'الاتجاه والحروف والخط والأرقام والهمزة. ترى كل صفحة قبل وبعد.' : 'The text is often still there and can be copied. We find it and remove it for good.'}</small>
           </span>
         </button>
       )}
 
-      {fileKeeping.offer && docs.length === 0 && recoverableSession.length === 0 && (
+      {askToKeepFiles && (
         <div className="alert-banner alert-banner--info" style={{ marginBlockStart: '0.85rem' }} role="status" data-testid="keep-files-offer">
-          <span>{isAr ? 'أُغلقت الصفحة في المرة الماضية وملفاتك مفتوحة، فلم تعد هنا. هل نحتفظ بها على جهازك 24 ساعة من الآن فصاعداً، لتعيدها إن أُغلقت الصفحة؟' : 'Last time the page closed while your files were open, so they are gone. Keep them on this device for 24 hours from now on, so you can bring them back?'}</span>
+          <span>{isAr ? 'أُغلقت الصفحة في المرة الماضية وملفاتك مفتوحة. هل نحتفظ بملفاتك على جهازك 24 ساعة في المرات القادمة، لتعيدها إن حدث ذلك؟' : 'Last time the page closed while your files were open. Keep your files on this device for 24 hours from now on, so you can bring them back if it happens again?'}</span>
           <div className="actions-row" style={{ marginBlockStart: 0 }}>
             <button type="button" className="btn btn--sm btn--primary" onClick={() => { fileKeeping.answer(true); setPrefs((p) => ({ ...p, enableSessionBackup: true })); }}>{isAr ? 'نعم، احتفظ بها' : 'Yes, keep them'}</button>
             <button type="button" className="btn btn--sm" onClick={() => { fileKeeping.answer(false); }}>{isAr ? 'لا، شكراً' : 'No, thanks'}</button>
@@ -2292,9 +2345,9 @@ export function App() {
             recentTools={prefs.recentTools}
             onSelectTool={(t) => { selectTool(t); setHomeGridOpen(false); }}
             onSwitchToAdvanced={() => {
-              setPrefs((p) => ({ ...p, uiMode: 'advanced' }));
-              // Phones show the full list as a sheet; larger screens scroll to the sidebar.
+              // Phones show the full list as a sheet, and the start page stays as it is. Larger screens get the sidebar.
               if (window.matchMedia('(max-width: 700px)').matches) { setToolsSheetOpen(true); return; }
+              setPrefs((p) => ({ ...p, uiMode: 'advanced' }));
               requestAnimationFrame(() => { document.querySelector('.tool-sidebar')?.scrollIntoView({ block: 'nearest' }); });
             }}
           />
@@ -2337,7 +2390,7 @@ export function App() {
         </details>
       )}
 
-      {undoContinue !== null && !studioHome && (
+      {undoContinue !== null && !onStartPage && (
         <div className="undo-continue-bar" role="status">
           <Icon name="undo" size={16} />
           <span>
@@ -2353,15 +2406,18 @@ export function App() {
           </button>
         </div>
       )}
+      {firstPicture !== undefined && <PictureStartPanel fileName={firstPicture.fileName} onPickTool={pickPictureTool} />}
       {showFileStart && (
         <FileStartPanel
           reports={docs.map((d) => d.report)}
+          done={undoContinue?.tool ?? null}
+          loadPdfBuffer={loadActivePdfBuffer}
           onPickTool={(tool) => { setFileStart(false); selectTool(tool); }}
-          onShowAllTools={() => { setFileStart(false); setHomeGridOpen(true); }}
+          onShowAllTools={() => { setFileStart(false); if (prefs.uiMode === 'simple') setHomeGridOpen(true); }}
         />
       )}
 
-      {prefs.uiMode === 'simple' && !studioHome && !homeGridOpen && !showFileStart && (
+      {prefs.uiMode === 'simple' && !onStartPage && !homeGridOpen && !showFileStart && (
         <nav className="active-job-breadcrumb" aria-label={isAr ? 'مسار الأداة الحالية' : 'Active tool breadcrumb'}>
           <span>
             {isAr ? 'المهمة الحالية' : 'Active job'} › <strong>{toolLabelById.get(activeTool) ?? activeTool}</strong>
@@ -2377,7 +2433,7 @@ export function App() {
         </nav>
       )}
 
-      <div hidden={studioHome || showFileStart} className={prefs.uiMode === 'simple' ? 'workspace-layout workspace-layout--simple' : 'workspace-layout'}>
+      <div hidden={onStartPage || showFileStart} className={prefs.uiMode === 'simple' ? 'workspace-layout workspace-layout--simple' : 'workspace-layout'}>
         {prefs.uiMode === 'advanced' && (
           <ToolSidebar
             activeTool={activeTool}
@@ -2417,7 +2473,7 @@ export function App() {
               const ioBadge = getToolIoFlowBadge(activeTool, isAr);
               const purpose = applyPlainLanguageText(isAr ? activeCur.purposeAr : activeCur.purposeEn, prefs.uiMode === 'simple' && plainLanguageMode, isAr);
               return (
-                <div className="tool-intro">
+                <div className="tool-intro" data-has-file={docs.length > 0}>
                   <div className="tool-intro-title-row">
                     <h2 className="tool-intro-title">{isAr ? activePrimary.nameAr : activePrimary.nameEn}</h2>
                     {/* Nearly every tool is PDF → PDF, so the badge only appears when the result is something else. */}
@@ -2453,7 +2509,7 @@ export function App() {
               const hasUploadedItems = activeTool === 'images-to-pdf' ? images.length > 0 : docs.length > 0;
               return (
                 <div className="dropzone-wrap">
-                  <input ref={fileInputRef} type="file" multiple accept={activeTool === 'images-to-pdf' ? 'image/jpeg,image/png,image/webp' : 'application/pdf,.pdf'} onChange={handleFileInputChange} style={{ display: 'none' }} />
+                  <input ref={fileInputRef} type="file" multiple accept={activeTool === 'images-to-pdf' ? PICTURES : studioHome ? `application/pdf,.pdf,${PICTURES},.docx,.xlsx,.pptx` : 'application/pdf,.pdf'} onChange={handleFileInputChange} style={{ display: 'none' }} />
                   {!hasUploadedItems && (
                     <>
                       <div
@@ -2505,7 +2561,7 @@ export function App() {
 
             {isHeavyForDevice && (
               <div className="alert-banner alert-banner--warn" style={{ marginBlockStart: '0.75rem' }} role="alert">
-                <span>⚡ {isAr ? `تنبيه ذاكرة الهاتف: حجم الملفات (${formatBytes(totalLoadedBytes)}) كبير. يُنصح بتقسيم الملف أو استخدام ضغط الويب (96 DPI).` : `Mobile RAM Guard: Loaded files (${formatBytes(totalLoadedBytes)}) are heavy. Consider splitting first or using Web 96 DPI compression.`}</span>
+                <span>⚡ {isAr ? `تنبيه ذاكرة الهاتف: حجم الملفات (${formatBytes(totalLoadedBytes)}) كبير. قسّم الملف أولاً، أو اضغطه بخيار «لواتساب والبريد».` : `Mobile RAM Guard: Loaded files (${formatBytes(totalLoadedBytes)}) are heavy. Split the file first, or compress it with “For WhatsApp and email”.`}</span>
               </div>
             )}
 
@@ -2891,6 +2947,8 @@ export function App() {
               sourceDocBadges={sourceDocBadges}
               defaultDigits={prefs.defaultDigits}
               hasRescuedPhoto={rescuedPhoto !== null}
+              startPhoto={startPhoto}
+              readyToRun={canRunPrimaryAction}
               onRectifiedPhotoReady={(buffer, fileName) => { setRescuedPhoto({ buffer, fileName }); }}
               workspaceResetCount={workspaceResetCount}
               typedTextResetCount={typedTextResetCount}
@@ -2929,6 +2987,7 @@ export function App() {
               onSwitchToolMode={selectTool}
               isDesktopRuntime={isDesktop}
               activeDocSizeBytes={targetDoc?.report.fileSizeBytes ?? 0}
+              activeDocPictures={targetDoc?.report.pictures ?? []}
               activeDocPageCount={targetDoc?.report.pageCount ?? 0}
             />
             </div>
@@ -3239,15 +3298,12 @@ export function App() {
           {/* "The website rejected my file" is a question about the result, so it sits under it (suggestion 6). */}
           {result !== null && (
             <div className="result-followup">
-              <details
-                className="result-more-menu"
-                onToggle={(e) => { setWorkflowDrawerOpen(e.currentTarget.open); }}
-              >
-                <summary>{isAr ? 'الموقع رفض ملفك؟ احصل على حل فوري (والفروع المؤقتة وتذكرة النقل)' : 'Website rejected your file? Get a quick fix (plus branches & job ticket)'}</summary>
+              <details className="result-more-menu">
+                <summary>{isAr ? 'الموقع رفض ملفك؟' : 'Did a website refuse your file?'}</summary>
                 <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
                   <div className="form-grid">
                     <label className="field">
-                      <span>{isAr ? 'ما سبب رفض البوابة لملفك؟' : 'What did the portal reject?'}</span>
+                      <span>{isAr ? 'لماذا رفضه الموقع؟' : 'Why did it refuse the file?'}</span>
                       <select className="select-input" value={portalConstraint} onChange={(e) => { setPortalConstraint(e.target.value as PortalRejectionConstraint); }}>
                         <option value="file-size-limit">{isAr ? 'حجم الملف أكبر من الحد المسموح' : 'File size over limit'}</option>
                         <option value="page-dimensions-a4">{isAr ? 'مقاسات الصفحات غير موحدة (A4)' : 'Page dimensions not A4'}</option>
@@ -3264,6 +3320,11 @@ export function App() {
                       ))}
                     </div>
                   </div>
+                </div>
+              </details>
+              <details className="result-more-menu" onToggle={(e) => { setWorkflowDrawerOpen(e.currentTarget.open); }}>
+                <summary>{isAr ? 'احفظ إعدادات هذه المهمة' : 'Save the settings of this job'}</summary>
+                <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
                   <div className="actions-row" style={{ marginBlockStart: 0 }}>
                     <button
                       type="button"
@@ -3278,7 +3339,7 @@ export function App() {
                         setExperimentBranches([...experimentBranches, snap]);
                       }}
                     >
-                      🌿 {isAr ? `إنشاء فرع تجريبي بالذاكرة (${String(experimentBranches.length)})` : `Fork In-Memory Branch (${String(experimentBranches.length)})`}
+                      {isAr ? `احتفظ بها مؤقتاً (${String(experimentBranches.length)})` : `Keep them for now (${String(experimentBranches.length)})`}
                     </button>
                     <button
                       type="button"
@@ -3293,11 +3354,11 @@ export function App() {
                         downloadBlob(blob, `job-ticket-${activeTool}.json`);
                       }}
                     >
-                      🎟 {isAr ? 'حفظ تذكرة الإعدادات فقط (JSON)' : 'Save Settings-Only Job Ticket'}
+                      {isAr ? 'احفظ الإعدادات في ملف' : 'Save the settings to a file'}
                     </button>
                     {workflowDrawerOpen && (
                       <label className="btn btn--sm">
-                        <span>⬆ {isAr ? 'استئناف تذكرة عمل' : 'Resume Job Ticket'}</span>
+                        <span>{isAr ? 'افتح ملف إعدادات' : 'Open a settings file'}</span>
                         <input
                           type="file"
                           accept="application/json,.json"
@@ -3322,7 +3383,7 @@ export function App() {
                     return (
                       <p className={check.matches ? 'field-hint text-safe' : 'field-hint text-warn'} style={{ margin: 0 }}>
                         {check.matches
-                          ? (isAr ? `✓ التذكرة مطابقة للملفات المحمّلة (${String(importedTicket.expectedFileCount)} ملف).` : `✓ Job ticket matches loaded source files (${String(importedTicket.expectedFileCount)} file(s)).`)
+                          ? (isAr ? `✓ الإعدادات تناسب ملفاتك المفتوحة (${String(importedTicket.expectedFileCount)}).` : `✓ The settings fit the files you opened (${String(importedTicket.expectedFileCount)}).`)
                           : (isAr ? `⚠ ${check.mismatchesAr.join(' · ')}` : `⚠ ${check.mismatchesEn.join(' · ')}`)}
                       </p>
                     );
@@ -3381,11 +3442,11 @@ export function App() {
       <nav className="phone-bottom-bar" aria-label={isAr ? 'التنقل' : 'Navigation'}>
         <button
           type="button"
-          aria-expanded={prefs.uiMode === 'advanced' ? toolsSheetOpen : undefined}
+          aria-expanded={toolsSheetOpen}
           onClick={() => {
             setRecentSheetOpen(false);
             setHeaderMenuOpen(false);
-            if (prefs.uiMode === 'advanced') { setToolsSheetOpen((o) => !o); return; }
+            if (toolsSheetOpen || prefs.uiMode === 'advanced') { setToolsSheetOpen((o) => !o); return; }
             setHomeGridOpen(true);
             window.scrollTo({ top: 0 });
           }}
@@ -3394,7 +3455,10 @@ export function App() {
         </button>
         <button type="button" onClick={() => { setToolsSheetOpen(false); setRecentSheetOpen(false); setPaletteOpen(true); }}><Icon name="search" size={22} /><span>{isAr ? 'بحث' : 'Search'}</span></button>
         <button type="button" onClick={() => { setHeaderMenuOpen(false); setToolsSheetOpen(false); setRecentSheetOpen((o) => !o); }} aria-expanded={recentSheetOpen}><Icon name="undo" size={22} /><span>{isAr ? 'الأخيرة' : 'Recent'}</span></button>
-        <button type="button" onClick={() => { setRecentSheetOpen(false); setToolsSheetOpen(false); setHeaderMenuOpen(true); window.scrollTo({ top: 0 }); }}><Icon name="settings" size={22} /><span>{isAr ? 'الإعدادات' : 'Settings'}</span></button>
+        <button type="button" data-testid="phone-settings-button" aria-expanded={headerMenuOpen} onClick={() => { setRecentSheetOpen(false); setToolsSheetOpen(false); setHeaderMenuOpen((open) => !open); }}>
+          <Icon name="settings" size={22} /><span>{isAr ? 'الإعدادات' : 'Settings'}</span>
+          {prefs.dismissedWhatsNewVersion !== CURRENT_WHATS_NEW_VERSION && <span className="menu-dot" role="img" aria-label={isAr ? `تحديث جديد في ${APP_VERSION}` : `New in ${APP_VERSION}`} />}
+        </button>
       </nav>
       {recentSheetOpen && (
         <div className="phone-recent-sheet" role="dialog" aria-label={isAr ? 'الأدوات الأخيرة' : 'Recent tools'}>
@@ -3403,7 +3467,7 @@ export function App() {
           ))}
         </div>
       )}
-      {toolsSheetOpen && prefs.uiMode === 'advanced' && (
+      {toolsSheetOpen && (
         <div
           className="phone-tools-sheet"
           role="dialog"
