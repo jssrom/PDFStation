@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DocumentId, PageReference } from '@core/types';
 import { loadRecoverableSession, persistSessionBackup, saveSessionLayout } from '@core/memory/sessionRecovery';
 import { isUniversityLabModeActive } from '@core/utils/preferencesStore';
@@ -27,7 +27,7 @@ interface FileKeeping {
  * with the files. While it is off, only the fact that files were open is noted, never their names, so
  * that someone whose page was closed can be asked once whether to keep them next time.
  */
-export function useFileKeeping({ enabled, docs, pages, tool, loadBuffer }: FileKeeping): { readonly offer: boolean; readonly answer: (yes: boolean) => void } {
+export function useFileKeeping({ enabled, docs, pages, tool, loadBuffer }: FileKeeping): { readonly offer: boolean; readonly asked: () => void; readonly answer: (yes: boolean) => void } {
   const [offer, setOffer] = useState(() => !enabled && recall(OPEN_KEY) === '1' && recall(ANSWER_KEY) === null && !isUniversityLabModeActive());
   const hadFiles = useRef(false);
   const latest = useRef({ docs, loadBuffer });
@@ -59,8 +59,12 @@ export function useFileKeeping({ enabled, docs, pages, tool, loadBuffer }: FileK
     return () => { window.clearTimeout(timer); };
   }, [enabled, open, pages, tool]);
 
+  // Seen once is enough: whoever leaves the question alone is not asked again.
+  const asked = useCallback(() => { remember(ANSWER_KEY, 'asked'); }, []);
+
   return {
     offer,
+    asked,
     answer: (yes) => {
       remember(ANSWER_KEY, yes ? 'yes' : 'no');
       remember(OPEN_KEY, null);

@@ -97,6 +97,37 @@ export function fileOffers(report: DirectionReport, isAr: boolean): readonly Fil
   return out;
 }
 
+/** "3 أخطاء", "12 خطأً": Arabic counts one, two, a few and many in different words. */
+const countInArabic = (n: number, [one, two, few, many]: readonly [string, string, string, string]): string =>
+  n === 1 ? one : n === 2 ? two : `${String(n)} ${n % 100 >= 3 && n % 100 <= 10 ? few : many}`;
+export const joinWords = (list: readonly string[], isAr: boolean): string => list.join(isAr ? '، ' : ', ');
+
+/** Offers that make one thing of the file better, ready to be ticked together. The design of the page is not one of them. */
+export function wholeFileOffers(report: DirectionReport, isAr: boolean): readonly FileOffer[] {
+  const { otherDigits } = report;
+  return fileOffers(report, isAr).filter((o) => o.id !== 'layout' && (!o.id.startsWith('digits-') || (otherDigits !== null && o.id !== `digits-${otherDigits.style}`)));
+}
+
+/** What can be better besides the direction, a few words each. */
+export function improvements(report: DirectionReport, isAr: boolean): readonly string[] {
+  const words = (kind: DirectionKind): number => report.findings.filter((f) => f.kinds[0] === kind && f.level !== 'look').reduce((n, f) => n + (f.change?.can ?? 0), 0);
+  const offered = wholeFileOffers(report, isAr).map((o) => o.id);
+  const [spelling, font] = [words('spelling'), words('font')];
+  const years = report.findings.filter((f) => f.kinds[0] === 'range' && f.level === 'choice').length;
+  return [
+    ...(spelling > 0 ? [isAr ? countInArabic(spelling, ['خطأ في الهمزة', 'خطآن في الهمزة', 'أخطاء في الهمزة', 'خطأً في الهمزة']) : `${String(spelling)} hamza ${spelling === 1 ? 'mistake' : 'mistakes'}`] : []),
+    ...(offered.some((id) => id.startsWith('font-')) ? [isAr ? countInArabic(font, ['كلمة بخط آخر', 'كلمتان بخط آخر', 'كلمات بخط آخر', 'كلمة بخط آخر']) : `${String(font)} ${font === 1 ? 'word' : 'words'} in another font`] : []),
+    ...(offered.some((id) => id.startsWith('digits-')) ? [isAr ? 'أرقام بشكلين' : 'two kinds of digits'] : []),
+    ...(years > 0 ? [isAr ? 'سنوات معكوسة' : 'years the wrong way round'] : []),
+  ];
+}
+
+/** Everything the tool is able to put right in one go: all but the design of the page and what only the writer can know. */
+export function everythingToFix(report: DirectionReport): readonly string[] {
+  const offered = new Set(wholeFileOffers(report, true).flatMap((o) => o.ids));
+  return report.findings.filter((f) => f.level === 'fix' || offered.has(f.id) || (f.level === 'choice' && f.kinds[0] === 'range')).map((f) => f.id);
+}
+
 export const problemsInArabic = (n: number): string => (n === 1 ? 'مشكلة واحدة' : n === 2 ? 'مشكلتان' : n <= 10 ? `${String(n)} مشاكل` : `${String(n)} مشكلة`);
 export const listOfPages = (pages: readonly number[], isAr: boolean): string => {
   const shown = pages.slice(0, 12).join(isAr ? '، ' : ', ');

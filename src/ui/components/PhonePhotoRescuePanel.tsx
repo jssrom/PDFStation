@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
 import {
   warpPerspectiveRgba,
   type FourCorners,
@@ -8,6 +8,8 @@ import { FilePick } from './FilePick';
 
 export interface PhonePhotoRescuePanelProps {
   readonly hasRectifiedReady: boolean;
+  /** A photo that was already chosen on the start page. */
+  readonly startPhoto?: File | null;
   readonly onRectifiedBuffer: (buf: ArrayBuffer, fileName: string) => void;
 }
 
@@ -20,6 +22,7 @@ const DEFAULT_CORNERS: FourCorners = [
 
 export function PhonePhotoRescuePanel({
   hasRectifiedReady,
+  startPhoto = null,
   onRectifiedBuffer,
 }: PhonePhotoRescuePanelProps) {
   const { locale } = useI18n();
@@ -32,9 +35,7 @@ export function PhonePhotoRescuePanel({
   const [corners, setCorners] = useState<FourCorners>(DEFAULT_CORNERS);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
 
-  const handlePhotoSelect = (e: ChangeEvent<HTMLInputElement>): void => {
-    const file = e.target.files?.[0];
-    if (file === undefined) return;
+  const showPhoto = useCallback((file: File): void => {
     setSourceName(file.name.replace(/\.[^.]+$/, ''));
     const url = URL.createObjectURL(file);
     const img = new Image();
@@ -45,6 +46,13 @@ export function PhonePhotoRescuePanel({
     };
     img.onerror = () => { URL.revokeObjectURL(url); };
     img.src = url;
+  }, []);
+  useEffect(() => { if (startPhoto !== null) showPhoto(startPhoto); }, [showPhoto, startPhoto]);
+
+  const handlePhotoSelect = (e: ChangeEvent<HTMLInputElement>): void => {
+    const file = e.target.files?.[0];
+    if (file === undefined) return;
+    showPhoto(file);
     e.target.value = '';
   };
 

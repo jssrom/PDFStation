@@ -25,6 +25,10 @@ const INTENT_CARDS: readonly IntentCardSpec[] = [
   { tool: 'pdf-to-images', icon: 'photo', titleAr: 'تحويل إلى صور', descAr: 'احفظ كل صفحة كصورة', titleEn: 'PDF to images', descEn: 'Export pages as images' },
 ];
 
+/** The Arabic start page leads with this tool. In English, where the redaction check leads, it takes that card's place. */
+const ARABIC_CARD: IntentCardSpec = { tool: 'fix-arabic-direction', icon: 'from-right', titleAr: 'إصلاح العربية', descAr: 'الاتجاه والحروف والخط والأرقام والهمزة', titleEn: 'Fix Arabic', descEn: 'Direction, letters, fonts, numbers and hamza' };
+const ENGLISH_CARDS = INTENT_CARDS.map((card) => (card.tool === 'check-redaction' ? ARABIC_CARD : card));
+
 const COLLECTIONS = [
   INTENT_CARDS,
   [
@@ -99,7 +103,7 @@ export function IntentHome({ activeTool, totalToolsCount, pinnedTools = [], rece
         ))}
       </div>
       <div className="intent-grid">
-        {(collection === 3 ? (myToolsCards.length > 0 ? myToolsCards : INTENT_CARDS.slice(0, 4)) : (COLLECTIONS[collection] ?? INTENT_CARDS)).map((card) => {
+        {(collection === 3 ? (myToolsCards.length > 0 ? myToolsCards : INTENT_CARDS.slice(0, 4)) : collection === 0 && !isAr ? ENGLISH_CARDS : (COLLECTIONS[collection] ?? INTENT_CARDS)).map((card) => {
           const st = resolveToolCardStatus(activeTool === card.tool, activeIsRunning, activeNeedsInput);
           return (
           <button

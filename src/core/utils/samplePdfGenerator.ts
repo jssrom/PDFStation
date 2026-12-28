@@ -213,7 +213,19 @@ async function sampleWithExtras(tool: 'extract-images' | 'pdf-attachments' | 'sp
   return { files: [new File([new Uint8Array(bytes)], 'sample.pdf', { type: 'application/pdf' })], expectedOutcomeEn: text[0] ?? '', expectedOutcomeAr: text[1] ?? '' };
 }
 
+const ARABIC_TOOLS: ReadonlySet<string> = new Set(['fix-arabic-direction', 'arabic-text-fixer', 'bayan-arabic-studio']);
+
 export async function generateSampleForTool(tool: string): Promise<ToolMatchedSampleBundle> {
+  if (ARABIC_TOOLS.has(tool)) {
+    // Made from tests/fixtures/direction/arabic-sample.html, so that the tools have something to repair.
+    const answer = await fetch(`${import.meta.env.BASE_URL}samples/arabic-sample.pdf`);
+    if (!answer.ok) throw new Error(`Sample not found (${String(answer.status)})`);
+    return {
+      files: [new File([await answer.arrayBuffer()], 'arabic-sample.pdf', { type: 'application/pdf' })],
+      expectedOutcomeEn: 'An Arabic sample with the usual mistakes: it starts on the left, mixes fonts and numbers, has hamza mistakes, and its second page has separated letters.',
+      expectedOutcomeAr: 'ملف عربي فيه الأخطاء المعتادة: يبدأ من اليسار، وخطوطه وأرقامه مختلطة، وفيه أخطاء همزة، وحروف صفحته الثانية منفصلة.',
+    };
+  }
   if (tool === 'extract-images' || tool === 'pdf-attachments' || tool === 'split-by-bookmarks') return sampleWithExtras(tool);
   if (tool === 'images-to-pdf') {
     return {

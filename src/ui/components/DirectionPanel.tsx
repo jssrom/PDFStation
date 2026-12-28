@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { asDocumentId, asJobId, type JobId } from '@core/types';
+import { asDocumentId, type JobId } from '@core/types';
 import type { DirectionFinding, DirectionOperation, DirectionReport } from '@core/types.direction';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
-import { changeLine, fileOffers, isOffer, kindName, listOfPages, problemsInArabic, readable, readyList, reasonText } from '@core/utils/directionText';
+import { changeLine, everythingToFix, fileOffers, improvements, isOffer, joinWords, kindName, listOfPages, problemsInArabic, readable, readyList, reasonText } from '@core/utils/directionText';
 import { localizeToolboxError } from '@core/utils/errorLocalizer';
 import { buildCleanOutputName } from '@core/utils/securityUtils';
 import { pdfWorkerPool } from '@core/workers/workerPool';
 import { useI18n } from '@i18n/I18nProvider';
+import { checkDirection, checkedBefore, startDirectionJob } from '@ui/utils/directionCheck';
+import { Icon } from './Icon';
 import type { PagePanelProps } from './PageMarksPanel';
 
 interface DirectionPanelProps extends PagePanelProps<DirectionOperation> {
@@ -18,14 +20,6 @@ type State =
   | { readonly kind: 'done'; readonly report: DirectionReport }
   | { readonly kind: 'error'; readonly message: string };
 
-/** One job of this tool in the background worker, for the check and the pictures. */
-function startJob(docKey: string, buffer: ArrayBuffer, more: Partial<DirectionOperation>, onProgress: (percent: number) => void) {
-  const documentId = asDocumentId(docKey);
-  const jobId = asJobId(`direction-${docKey}-${String(Date.now())}-${more.mode ?? 'check'}`);
-  const operation: DirectionOperation = { tool: 'fix-arabic-direction', documentId, mode: 'check', ids: [], lean: null, letters: null, markFile: false, pageIndex: 0, outputFileName: '', ...more };
-  return { jobId, result: pdfWorkerPool.execute({ type: 'EXECUTE_OPERATION', jobId, operation, sourceBuffers: { [documentId]: buffer } }, onProgress) };
-}
-
 /** Fix Arabic Direction: checks the file by itself, shows every page before and after, and fixes what is ticked. */
 export function DirectionPanel({ docKey, fileName, busy, loadPdfBuffer, onRunOperation, onSwitchTool }: DirectionPanelProps) {
   const { locale } = useI18n();
@@ -36,34 +30,19 @@ export function DirectionPanel({ docKey, fileName, busy, loadPdfBuffer, onRunOpe
 
   useEffect(() => {
     if (docKey === null) return;
-    const run: { live: boolean; job: JobId | null } = { live: true, job: null };
-    const isLive = (): boolean => run.live;
-    setState({ kind: 'checking', percent: 0 });
-    void (async () => {
-      try {
-        const buffer = await latest.current.loadPdfBuffer();
-        if (buffer === null || !isLive()) return;
-        const { jobId, result } = startJob(docKey, buffer, {}, (percent) => { if (isLive()) setState({ kind: 'checking', percent }); });
-        run.job = jobId;
-        const report = (await result).direction?.report;
-        run.job = null;
-        if (isLive() && report !== undefined && report !== null) setState({ kind: 'done', report });
-      } catch (error) {
-        if (isLive()) setState({ kind: 'error', message: localizeToolboxError(error, latest.current.locale) });
-      }
-    })();
-    return () => { run.live = false; if (run.job !== null) pdfWorkerPool.cancel(run.job); };
+    let live = true;
+    const known = checkedBefore(docKey);
+    setState(known === null ? { kind: 'checking', percent: 0 } : { kind: 'done', report: known });
+    if (known !== null) return;
+    const check = checkDirection(docKey, () => latest.current.loadPdfBuffer(), (percent) => { setState({ kind: 'checking', percent }); });
+    check.report
+      .then((report) => { if (live && report !== null) setState({ kind: 'done', report }); })
+      .catch((error: unknown) => { if (live) setState({ kind: 'error', message: localizeToolboxError(error, latest.current.locale) }); });
+    return () => { live = false; check.stop(); };
   }, [docKey]);
 
-  if (docKey === null) {
-    return (
-      <p className="field-hint">
-        {isAr
-          ? 'أضف ملف PDF عربياً يبدأ نصه من اليسار، أو تظهر النقطة والأقواس فيه في غير مكانها. ترى كل صفحة قبل الإصلاح وبعده قبل أن تحفظ.'
-          : 'Add an Arabic PDF whose text starts on the left, or whose full stops and brackets are out of place. You see every page before and after, before you save.'}
-      </p>
-    );
-  }
+  // Without a file, the card above already says what to do.
+  if (docKey === null) return null;
   return (
     <div className="direction" data-testid="fix-direction">
       {state.kind === 'checking' && <p role="status" className="redaction-wait">{isAr ? 'جارٍ فحص الاتجاه على جهازك…' : 'Checking the direction on your device…'} {`${String(state.percent)}%`}</p>}
@@ -110,6 +89,11 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   const open = findings.filter((f) => !isOffer(f)).length - sure;
   const marks = markFile && report.needsMarking;
   const chosen = findings.filter((f) => ticked.has(f.id));
+  const better = useMemo(() => improvements(report, isAr), [report, isAr]);
+  const everything = useMemo(() => everythingToFix(report), [report]);
+  const run = (ids: readonly string[], mark: boolean): void => {
+    onRunOperation({ tool: 'fix-arabic-direction', documentId: asDocumentId(docKey), mode: 'fix', ids, lean: report.lean, letters: report.letters, markFile: mark, pageIndex: 0, outputFileName: buildCleanOutputName(fileName, 'rtl') });
+  };
 
   const tick = (ids: readonly string[], on: boolean, instead: readonly string[] = []): void => {
     setTicked((now) => {
@@ -133,16 +117,26 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   const shown = allPages ? pages : pages.slice(0, PAGES_AT_FIRST);
   return (
     <>
-      <div className={`alert-banner ${sure > 0 ? 'alert-banner--notice' : 'alert-banner--safe'}`} role="status">
+      <div className={`alert-banner ${sure > 0 ? 'alert-banner--notice' : better.length > 0 ? 'alert-banner--info' : 'alert-banner--safe'}`} role="status">
         <strong>
           {sure > 0
-            ? (isAr ? `يصلح الزر ${problemsInArabic(sure)}${open > 0 ? `. تحتاج نظرتك: ${String(open)}` : ''}` : `${String(sure)} ${sure === 1 ? 'problem' : 'problems'} the button can fix${open > 0 ? `, and ${String(open)} for you to look at` : ''}`)
+            ? (isAr ? `وجدنا ${problemsInArabic(sure)}${open > 0 ? `. تحتاج نظرتك: ${String(open)}` : ''}` : `${String(sure)} ${sure === 1 ? 'problem' : 'problems'} found${open > 0 ? `, and ${String(open)} for you to look at` : ''}`)
             : open > 0
               ? (isAr ? `الاتجاه سليم. تحتاج نظرتك: ${String(open)}` : `The direction is right. ${String(open)} for you to look at`)
-              : (isAr ? '✓ لا مشاكل في اتجاه هذا الملف' : '✓ No direction problems in this file')}
+              : better.length > 0
+                ? (isAr ? 'الاتجاه سليم' : 'The direction is right')
+                : (isAr ? '✓ لا مشاكل في اتجاه هذا الملف' : '✓ No direction problems in this file')}
         </strong>
-        {offers.some((o) => o.id !== 'layout') && <span>{isAr ? 'وتحت القائمة تغييرات أخرى يمكنك اختيارها.' : 'Below the list there are other changes you can choose.'}</span>}
+        {better.length > 0 && <span>{isAr ? `يمكنك أيضاً تحسين: ${joinWords(better, true)}.` : `You can also improve: ${joinWords(better, false)}.`}</span>}
       </div>
+      {everything.length > 0 && (
+        <div className="direction-all">
+          <button type="button" className="btn btn--primary" disabled={busy} onClick={() => { setTicked(new Set(everything)); run(everything, report.needsMarking); }}>
+            <Icon name="sparkles" size={18} /> {isAr ? `أصلح كل شيء (${String(everything.length)})` : `Fix everything (${String(everything.length)})`}
+          </button>
+          <p className="field-hint">{isAr ? 'أو اختر بنفسك من القائمة. ملفك الأصلي لا يتغير.' : 'Or choose from the list yourself. Your own file stays as it is.'}</p>
+        </div>
+      )}
 
       {shown.map(([pageIndex, list]) => {
         const own = list.filter((f) => f.level !== 'look' && !isOffer(f));
@@ -219,11 +213,9 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
           {report.hasSignature && <p className="field-hint">{isAr ? 'لن تحمل النسخة الجديدة التوقيع الرقمي.' : 'The new copy won’t carry the digital signature.'}</p>}
           <button
             type="button"
-            className="btn btn--primary page-work__run"
+            className={everything.length > 0 ? 'btn page-work__run' : 'btn btn--primary page-work__run'}
             disabled={busy || (chosen.length === 0 && !marks)}
-            onClick={() => {
-              onRunOperation({ tool: 'fix-arabic-direction', documentId: asDocumentId(docKey), mode: 'fix', ids: chosen.map((f) => f.id), lean: report.lean, letters: report.letters, markFile: marks, pageIndex: 0, outputFileName: buildCleanOutputName(fileName, 'rtl') });
-            }}
+            onClick={() => { run(chosen.map((f) => f.id), marks); }}
           >
             {chosen.length > 0 ? (isAr ? `أصلح المحدد (${String(chosen.length)})` : `Fix what is ticked (${String(chosen.length)})`) : (isAr ? 'سجّل الاتجاه في الملف' : 'Mark the file')}
           </button>
@@ -273,7 +265,7 @@ function BeforeAndAfter({ docKey, pageIndex, ids, report, loadPdfBuffer, isAr }:
         try {
           const buffer = await load.current();
           if (buffer === null || !isLive()) return;
-          const { jobId, result } = startJob(docKey, buffer, { mode: 'preview', ids: key.length === 0 ? [] : key.split('|'), lean: report.lean, letters: report.letters, pageIndex }, () => { /* quick enough without */ });
+          const { jobId, result } = startDirectionJob(docKey, buffer, { mode: 'preview', ids: key.length === 0 ? [] : key.split('|'), lean: report.lean, letters: report.letters, pageIndex }, () => { /* quick enough without */ });
           run.job = jobId;
           const direction = (await result).direction;
           run.job = null;

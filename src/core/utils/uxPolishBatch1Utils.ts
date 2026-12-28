@@ -271,11 +271,11 @@ export function detectSmartDropSuggestion(
   if (pdfCount >= 2 && !MULTI_PDF_PRIMARY_TOOLS.has(activeTool)) {
     return {
       kind: 'multi-pdf-on-single-tool',
-      messageEn: `${String(pdfCount)} PDFs dropped — switch to Merge or Visual Diff?`,
+      messageEn: `${String(pdfCount)} PDFs dropped — merge or compare them?`,
       messageAr: `تم إسقاط ${String(pdfCount)} ملفات PDF — هل تريد الانتقال إلى الدمج أو المقارنة البصرية؟`,
       actions: [
         { tool: 'merge', labelEn: 'Switch to Merge', labelAr: 'الانتقال إلى الدمج' },
-        { tool: 'visual-diff', labelEn: 'Compare (Visual Diff)', labelAr: 'مقارنة النسختين' },
+        { tool: 'visual-diff', labelEn: 'Compare two versions', labelAr: 'مقارنة النسختين' },
       ],
     };
   }

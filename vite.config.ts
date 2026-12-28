@@ -172,7 +172,7 @@ export default defineConfig({
       injectRegister: 'auto',
       workbox: {
         importScripts: ['./sw-worker-csp.js'],
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf,wasm,mjs}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf,wasm,mjs}', 'samples/*.pdf'],
         // The pages for search engines and links are not needed offline.
         globIgnores: ['**/engine-ocr*', '**/ocr/**', '**/tools/**', 'ar/**', 'en/**', 'link/**', 'sitemap.xml', 'robots.txt'],
         maximumFileSizeToCacheInBytes: 35 * 1024 * 1024,

@@ -34,7 +34,8 @@ export type IconName =
   | 'file'
   | 'check'
   | 'alert'
-  | 'lock';
+  | 'lock'
+  | 'from-right';
 
 export interface IconProps {
   readonly name: IconName;
@@ -134,6 +135,8 @@ export function Icon({ name, size = 20, className }: IconProps) {
       return <svg {...common}><path d="M4 6h16M4 12h16M4 18h16" /></svg>;
     case 'file':
       return <svg {...common}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><path d="M14 2v6h6" /></svg>;
+    case 'from-right':
+      return <svg {...common}><path d="M21 5H9M21 12h-9M21 19H9M6.5 8.5 3 12l3.5 3.5" /></svg>;
     case 'check':
       return <svg {...common}><path d="M20 6 9 17l-5-5" /></svg>;
     case 'alert':

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
+import { menuButton } from './menu';
 
 /**
  * Since v5.9, a file added from the home screen opens "What do you want to do with this file?".
@@ -156,7 +157,7 @@ test.describe('Provable Zero-Network Privacy & Real Offline Processing', () => {
   test('Critical 5: works offline after initial load and processes a PDF without network', async ({ page, context }) => {
     test.setTimeout(90_000); // includes waiting for the ~21 MB precache on slower CI runners
     await page.goto('/', { waitUntil: 'networkidle' });
-    await expect(page.getByTestId('header-menu-button')).toBeVisible();
+    await expect(menuButton(page)).toBeVisible();
 
     const samplePdf = await buildRealPdfBuffer();
     const fileInput = page.locator('input[type="file"][accept*="pdf"]').first();
