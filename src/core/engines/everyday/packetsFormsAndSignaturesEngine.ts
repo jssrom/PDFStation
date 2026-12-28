@@ -17,13 +17,13 @@ import { boxOnPage, openLocalPdfJsDocument } from '../../rendering/pdfjsLoader';
 import {
   getLocalIsoDate,
   sanitizeFileName,
-  sanitizeForWinAnsi,
   sanitizeZipEntryName,
 } from '../../utils/securityUtils';
 import { computeTextJaccardSimilarity } from '../campus/reviewPrivacyEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
 import { attachRootOutlines, extractRootOutlines, type OutlineEntrySpec } from '../structural/outlineBuilder';
 import type { ProgressCallback } from '../structural/structuralEngine';
+import { FormTextWriter } from '../../utils/formText';
 import { copyPagesClean, savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -55,7 +55,7 @@ export async function executeApplicationPacket(
 
   onProgress(10, 'assembling-application-packet');
   const outDoc = await PDFDocument.create();
-  outDoc.setTitle(sanitizeForWinAnsi(op.packetTitle.trim() || 'Application Packet'));
+  outDoc.setTitle(op.packetTitle.trim() || 'Application Packet');
   const outlines: OutlineEntrySpec[] = [];
   const reportLines = [`# ${op.packetTitle.trim() || 'Application Packet'} — Checklist Summary`, ''];
 
@@ -389,20 +389,22 @@ export async function executeFillAcroForm(
   const fillOnce = async (flatten: boolean): Promise<Uint8Array> => {
     const doc = await PDFDocument.load(bytes, { updateMetadata: false });
     const form = doc.getForm();
+    const writer = new FormTextWriter(doc);
     for (const item of op.values) {
       try {
         const field = form.getField(item.name);
         if (field instanceof PDFTextField && typeof item.value === 'string') {
-          field.setText(sanitizeForWinAnsi(item.value));
+          await writer.setText(field, item.value);
         } else if (field instanceof PDFCheckBox && typeof item.value === 'boolean') {
           if (item.value) field.check();
           else field.uncheck();
         } else if (field instanceof PDFDropdown && typeof item.value === 'string' && item.value.length > 0) {
-          field.select(item.value);
+          await writer.select(field, item.value);
         } else if (field instanceof PDFRadioGroup && typeof item.value === 'string' && item.value.length > 0) {
           field.select(item.value);
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof PdfToolboxDomainError) throw error;
         // Ignore missing/unsupported field gracefully
       }
     }

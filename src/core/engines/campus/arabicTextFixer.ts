@@ -4,6 +4,7 @@ import type { CampusToolOperation } from '../../types.campus';
 import { openLocalPdfJsDocument, type PdfJsTextItem } from '../../rendering/pdfjsLoader';
 import { stripControlAndInvisibleChars } from '../arabic/arabicTextCore';
 import { createRobustTextSource } from '../arabic/robustPageText';
+import { marksOnLetters } from '../arabic/vowelMarks';
 import {
   DEFAULT_ARABIC_REPAIR_OPTIONS,
   runArabicRepairPipeline,
@@ -65,6 +66,7 @@ function reconstructColumnLines(
   fragments: readonly PositionedFragment[],
   rowTolerancePt: number,
   arabicPage: boolean,
+  readsLogically: boolean,
 ): string {
   if (fragments.length === 0) return '';
   // Group by baseline. Shaped Arabic (LibreOffice, vowelled text) moves single glyphs up or down by
@@ -110,8 +112,10 @@ function reconstructColumnLines(
       const multiCharArabic = arabicFrags.filter((f) => f.str.trim().length >= 2);
       const tokenScoreSum = multiCharArabic.reduce((acc, f) => acc + scoreLineReversal(f.str), 0);
       const looksLogicalRtlPlaced =
-        multiCharArabic.length >= arabicFrags.length * 0.5 &&
-        (multiCharArabic.length >= 2 ? tokenScoreSum <= 0 : multiCharArabic.length === 1 && tokenScoreSum < 0);
+        (multiCharArabic.length >= arabicFrags.length * 0.5 &&
+          (multiCharArabic.length >= 2 ? tokenScoreSum <= 0 : multiCharArabic.length === 1 && tokenScoreSum < 0)) ||
+        // In loose letters a line does not tell how its pieces were written, but the rest of the page does.
+        (readsLogically && tokenScoreSum <= 0);
 
       if (looksLogicalRtlPlaced || row.every((f) => f.logicalOrder)) {
         return readPlacedLine(row, arabicPage);
@@ -172,11 +176,14 @@ export function reconstructLinesByCoordinates(
   items: readonly PdfJsTextItem[],
   rowTolerancePt = 3.5,
 ): string {
-  const upright = turnUpright(items);
+  const upright = marksOnLetters(turnUpright(items));
   const arabicPage = isMostlyArabic(upright.map((it) => ({ str: it.str ?? '' })));
+  // One program writes the whole page, and always in the same way.
+  const words = upright.map((it) => (it.str ?? '').trim()).filter((s) => s.length >= 2 && ARABIC_SCRIPT_RX.test(s));
+  const readsLogically = words.length > 0 && words.reduce((sum, s) => sum + scoreLineReversal(s), 0) <= 0;
   const blocks = splitIntoReadingBlocks(upright);
   return blocks
-    .map((block) => reconstructBlock(block, rowTolerancePt, arabicPage))
+    .map((block) => reconstructBlock(block, rowTolerancePt, arabicPage, readsLogically))
     .filter((text) => text.length > 0)
     .join(blocks.length > 1 ? '\n\n' : '\n');
 }
@@ -212,6 +219,7 @@ function reconstructBlock(
   items: readonly PdfJsTextItem[],
   rowTolerancePt: number,
   arabicPage: boolean,
+  readsLogically: boolean,
 ): string {
   const fragments: PositionedFragment[] = [];
   for (const item of items) {
@@ -237,7 +245,7 @@ function reconstructBlock(
   }
   if (fragments.length === 0) return '';
 
-  return reconstructColumnLines(fragments, rowTolerancePt, arabicPage);
+  return reconstructColumnLines(fragments, rowTolerancePt, arabicPage, readsLogically);
 }
 
 /**

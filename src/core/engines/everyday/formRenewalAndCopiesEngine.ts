@@ -15,6 +15,7 @@ import {
 } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { OutputArtifact } from '../../types';
+import { FormTextWriter } from '../../utils/formText';
 import {
   compareFormEditionsForSafeRenewal,
   groupNearIdenticalDrafts,
@@ -93,6 +94,7 @@ export async function executeSafeFormRenewal(
     ignoreEncryption: true,
   });
   const form = newDoc.getForm();
+  const writer = new FormTextWriter(newDoc);
   let copiedFieldsCount = 0;
 
   for (const item of comparison.fields) {
@@ -100,14 +102,14 @@ export async function executeSafeFormRenewal(
     try {
       const target = form.getField(item.fieldName);
       if (target instanceof PDFTextField) {
-        target.setText(item.proposedValue);
+        await writer.setText(target, item.proposedValue);
         copiedFieldsCount += 1;
       } else if (target instanceof PDFCheckBox) {
         if (item.proposedValue === 'true') target.check();
         else target.uncheck();
         copiedFieldsCount += 1;
       } else if (target instanceof PDFDropdown) {
-        target.select(item.proposedValue);
+        await writer.select(target, item.proposedValue);
         copiedFieldsCount += 1;
       } else if (target instanceof PDFRadioGroup) {
         target.select(item.proposedValue);

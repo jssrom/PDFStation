@@ -21,6 +21,8 @@ project are fictional.
 | `chrome-exam-notice-highlighted.pdf` | Chrome 158 + PyMuPDF | The notice with one highlight annotation and an Arabic note |
 | `chrome-two-columns.pdf` | Chrome 158 (Noto Naskh Arabic) | Title, two justified columns, then a table; MuPDF returns each line's last letter apart from its word |
 | `chrome-mixed-lines.pdf` | Chrome 158 (DejaVu Sans) | 28 lines with known text: numbers, units, brackets, links, English and vowels inside Arabic; pdf.js returns it one letter at a time |
+| `chrome-table-with-marks.pdf` | Chrome 158 (DejaVu Sans) | A table and lines with tanween and shadda beside English words; pdf.js hands the marks over apart from their words |
+| `chrome-loose-letters.pdf` | Chrome 158 (Noto Kufi Arabic, a variable font) | Lines in loose letters where only pieces such as "ت وا" hold several |
 | `libreoffice-mixed-lines.pdf` | LibreOffice 24.2 (DejaVu Sans) | The same 28 lines; dots and hamzas are separate glyphs, and `لا` is named `لًا` in the font |
 | `scanned-report-page-1.pdf` | Page 1 of the LibreOffice report, rendered at 150 dpi, rotated 1.5°, noise, JPEG | Image-only scan (no text layer), for OCR and scan detection |
 
