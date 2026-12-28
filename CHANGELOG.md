@@ -1,5 +1,19 @@
 # Changelog
 
+## [5.11.0] — 2026-12-28
+
+### New
+
+- One font, one kind of digits, hamza mistakes, and letters nobody could read
+
+### Fixes
+
+- Offer a kind of digits only when nearly all numbers can change
+- Keep Arabic typed into forms, and keep words apart when text is read
+- PDF.js 6 shows flows of colour and scans as they are, and reads Arabic with better spaces
+
+---
+
 ## [5.10.0] — 2026-12-27
 
 ### New
