@@ -4,6 +4,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 import { getToolEntry } from '@core/registry/toolRegistry';
 import { buildSiteFiles } from '../../src/site';
+import { ANSWERS } from '../../src/site/answers';
 import { ARABIC_EXAMPLES, ARTICLE_NAMES } from '../../src/site/articles';
 import { TOOL_SCENES } from '../../src/site/pictures';
 import { pageTools, pictureOf } from '../../src/site/toolPages';
@@ -68,13 +69,24 @@ it('addresses of version 5.9 lead on to the new ones, and only the new ones are 
   expect(page('tools/merge/index.html')).toContain('http-equiv="refresh" content="0; url=/PDFStation/ar/tools/merge/"');
   const sitemap = page('sitemap.xml');
   expect(sitemap).not.toContain('PDFStation/tools/');
-  expect(sitemap.match(/<url>/g)).toHaveLength(1 + 2 * (pageTools().length + ARTICLE_NAMES.length));
+  expect(sitemap.match(/<url>/g)).toHaveLength(1 + 2 * (pageTools().length + ARTICLE_NAMES.length + 1 + ANSWERS.length));
   expect(page('robots.txt')).toContain('Sitemap: https://jssrom.github.io/PDFStation/sitemap.xml');
 });
 
 it('says what a tool cannot do, where the app says it too', () => {
   expect(page('en/tools/true-redaction/index.html')).toContain('What should I know before I start?');
   expect(getToolEntry('merge').foldedInto).toBeUndefined();
+});
+
+it('answers ten questions that people type into a search engine, each with a way to the tool', () => {
+  expect(ANSWERS).toHaveLength(10);
+  for (const a of ANSWERS) for (const locale of ['ar', 'en'] as const) {
+    const html = page(`${locale}/answers/${a.slug}/index.html`);
+    expect(html).toContain(`?lang=${locale}&amp;tool=${a.tool}"`);
+    expect((/<meta name="description" content="([^"]*)/.exec(html)?.[1] ?? '').length).toBeLessThanOrEqual(160);
+    expect(page(`${locale}/answers/index.html`)).toContain(`/answers/${a.slug}/`);
+    expect(html).toContain('"FAQPage"');
+  }
 });
 
 describe('the Arabic examples', () => {
