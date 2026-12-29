@@ -11,7 +11,7 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
-import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
+import { chooseArabicFontFor, resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { containsArabicScript, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
@@ -232,8 +232,9 @@ export async function executeOfflineOcr(
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   }
 
+  if (op.language.startsWith('urd')) chooseArabicFontFor('ے');
   const unicodeBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
-  const requestsArabic = op.language.toLowerCase().includes('ara');
+  const requestsArabic = /ara|fas|urd/.test(op.language);
 
   // F21: Never produce a "searchable" Arabic PDF with zero embedded Arabic characters!
   if (requestsArabic && unicodeBytes === null) {
@@ -260,7 +261,7 @@ export async function executeOfflineOcr(
       pngBase64: btoa(chunks.join('')),
       imageWidthPx: widthPx,
       imageHeightPx: heightPx,
-      preferredLanguages: op.language.toLowerCase().includes('ara') ? ['ar-SA', 'en-US'] : ['en-US'],
+      preferredLanguages: requestsArabic ? ['ar-SA', 'en-US'] : ['en-US'],
     });
     if (visionLines === null || visionLines.length === 0) return null;
     const mapped: TesseractLineLike[] = visionLines.map((ln) => ({

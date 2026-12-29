@@ -34,3 +34,4 @@ MuPDF does the drawing of pages, compression, encryption, redaction and the Chec
 | DM Sans and Alexandria fonts | SIL Open Font License 1.1 |
 | The rules for Arabic text in Fix Arabic Direction, from [Fixer](https://github.com/jssrom/fixer/tree/main/rules) by Jalal Al-Rashdi | CC BY 4.0 (the rules only; the code here is written for this app) |
 | DejaVu Sans font | Bitstream Vera licence and public domain changes ([text](../public/fonts/DejaVuSans-LICENSE.txt)) |
+| Cairo font, a smaller copy used for Urdu | SIL Open Font License 1.1 ([text](../public/fonts/Cairo-OFL.txt)) |

@@ -96,7 +96,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   const everything = useMemo(() => everythingToFix(report), [report]);
   const score = useMemo(() => arabicScore(report), [report]);
   const run = (ids: readonly string[], mark: boolean): void => {
-    onRunOperation({ tool: 'fix-arabic-direction', documentId: asDocumentId(docKey), mode: 'fix', ids, left: leftOver(report, ids), ...(score === null ? {} : { scoreBefore: score.score }), lean: report.lean, letters: report.letters, markFile: mark, pageIndex: 0, outputFileName: buildCleanOutputName(fileName, 'rtl') });
+    onRunOperation({ tool: 'fix-arabic-direction', documentId: asDocumentId(docKey), mode: 'fix', language: report.language, ids, left: leftOver(report, ids), ...(score === null ? {} : { scoreBefore: score.score }), lean: report.lean, letters: report.letters, markFile: mark, pageIndex: 0, outputFileName: buildCleanOutputName(fileName, 'rtl') });
   };
 
   const tick = (ids: readonly string[], on: boolean, instead: readonly string[] = []): void => {

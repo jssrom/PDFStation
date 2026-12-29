@@ -8,8 +8,9 @@ export interface BiDiVisualRun {
   readonly kind: BiDiRunKind;
 }
 
-const ARABIC_LETTER_REGEX = /[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
-const ARABIC_INDIC_DIGIT_REGEX = /[\u0660-\u0669]/;
+const ARABIC_LETTER_REGEX = /[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+/** With the digits of Persian and Urdu: they run from the left as well. */
+const ARABIC_INDIC_DIGIT_REGEX = /[\u0660-\u0669\u06F0-\u06F9]/;
 const STRONG_LTR_REGEX = /[A-Za-z]/;
 
 const MIRROR_BRACKETS: Readonly<Record<string, string>> = {
@@ -59,7 +60,7 @@ export function splitBiDiVisualRuns(
   // Tokenize into: URLs, emails, Latin/Western-number phrases (including IDs, ISO dates, percentages),
   // Arabic-Indic number runs, multi-word Arabic runs, whitespace, and individual neutral punctuation.
   const tokenRegex =
-    /https?:\/\/\S+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[A-Za-z0-9]+(?:(?:[:/._%+-]|\s+(?=[A-Za-z0-9]))+[A-Za-z0-9]+)*%?|[\u0660-\u0669]+(?:[.,٫٬:/٪%-]+[\u0660-\u0669]+)*[٪%]?|[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF]+(?:(?:[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF،؛؟]|\s+(?=[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF]))*[\u0600-\u065F\u066A-\u06FF\u0750-\u077F\u08A0-\u08FF])?|\s+|[^\s]/g;
+    /https?:\/\/\S+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[A-Za-z0-9]+(?:(?:[:/._%+-]|\s+(?=[A-Za-z0-9]))+[A-Za-z0-9]+)*%?|[\u0660-\u0669\u06F0-\u06F9]+(?:[.,٫٬:/٪%-]+[\u0660-\u0669\u06F0-\u06F9]+)*[٪%]?|[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF]+(?:(?:[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF،؛؟]|\s+(?=[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF]))*[\u0600-\u065F\u066A-\u06EF\u06FA-\u06FF\u0750-\u077F\u08A0-\u08FF])?|\s+|[^\s]/g;
 
   const rawTokens = cleaned.match(tokenRegex);
   if (rawTokens === null) return [{ text: cleaned, kind: 'ltr' }];

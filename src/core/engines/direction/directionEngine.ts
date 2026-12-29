@@ -3,6 +3,8 @@ import { PdfToolboxDomainError } from '../../errors';
 import { PagePicture, type Rect } from '../../inspection/pageCoverScan';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { DirectionFinding, DirectionLean, DirectionOperation, DirectionReport, DirectionResult, FileLetters } from '../../types.direction';
+import { languageOfText } from '../../utils/arabicLanguages';
+import { chooseArabicFontFor } from '../../utils/localArabicFontLoader';
 import { savePdfClean } from '../../utils/pdfCleanSave';
 import { readGlyphText } from '../arabic/muPdfGlyphText';
 import { readFormDrawing } from '../everyday/pageLayoutReader';
@@ -10,6 +12,7 @@ import { placeItems } from '../office/officeReader';
 import { findRuledTables } from '../office/tableFinder';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { loadMuPdfWasm } from '../wasm/wasmLoader';
+import type { AppLetters } from './appLetters';
 import { plainLetters } from './arabicForms';
 import { findBroken } from './brokenLines';
 import { expectedLetters, planChanges, planLines, together, type ChangePlan } from './changeWords';
@@ -128,16 +131,20 @@ class UseCount {
 
 const NO_LETTERS: FileLetters = { faces: [], mainFont: '', otherFonts: [], digits: null };
 
+const languageOf = (looks: readonly PageLook[]): DirectionReport['language'] => languageOfText(looks.map((l) => l.items.map((it) => it.text).join(' ')).join(' ').slice(0, 40_000));
+
 /** Collects the letters of the file, when there is something they could be used for. */
 function studyLetters(session: Session, pdf: PDFDocument, looks: readonly PageLook[], broken: ReadonlySet<PageLook>, onProgress: (share: number) => void): FileLetters | null {
   const arabic = looks.filter((l) => isArabicText(l.page.letters) && !broken.has(l));
   const fonts = new Set(arabic.flatMap((l) => l.page.letters.filter((o) => o.visible && isArabicLetter(o.char)).map((o) => fontFamily(o.font))));
-  const rare = digitsOf(looks);
+  // The spelling of Arabic is not that of Persian: "او" is a word there. Their digits have other shapes too.
+  const isArabic = languageOf(looks) === 'ar';
+  const rare = isArabic ? digitsOf(looks) : null;
   const misspelled = (look: PageLook): boolean => {
     const words = wordsOfPage(look).map(textOfWord);
     return words.some((w, i) => correctSpelling(w, words[i - 1] ?? null) !== null);
   };
-  if (fonts.size < 2 && rare === null && !arabic.some(misspelled)) return null;
+  if (fonts.size < 2 && rare === null && !(isArabic && arabic.some(misspelled))) return null;
   const collector = new LetterCollector(pdf);
   arabic.forEach((look, i) => {
     const program = readProgram(pdf, look.pageIndex);
@@ -172,6 +179,11 @@ function findNewWords(session: Session, pdf: PDFDocument, looks: readonly PageLo
 /** The ids of findings about words are told apart by the letter after the page. */
 const isWordFinding = (id: string): boolean => /^\d+-[fnhrxg]/.test(id);
 
+async function appLettersFor(pdf: PDFDocument, looks: readonly PageLook[]): Promise<AppLetters | null> {
+  chooseArabicFontFor(looks.map((l) => l.page.letters.map((o) => o.text).join('')).join(''));
+  return (await import('./appLetters')).AppLetters.forFile(pdf);
+}
+
 /** Writes the chosen words anew. Works on a finished file, so that what was moved before is already in its place. */
 async function writeWords(brackets: BracketMemory, source: Uint8Array, letters: FileLetters, ids: ReadonlySet<string>, onProgress: (share: number) => void): Promise<Written> {
   const session: Session = { ...(await openSession(source)), brackets };
@@ -186,7 +198,7 @@ async function writeWords(brackets: BracketMemory, source: Uint8Array, letters: 
       const copies = new PartCopies(pdf);
       const plans = new Map<PageLook, ChangePlan>();
       // Lines that are not joined have to be written with another font, because the file has no joined letters.
-      const own = [...ids].some((id) => /-[xg]$/.test(id)) ? await (await import('./appLetters')).AppLetters.forFile(pdf) : null;
+      const own = [...ids].some((id) => /-[xg]$/.test(id)) ? await appLettersFor(pdf, looks) : null;
       let done = 0;
       for (const look of looks) {
         if (failed.has(look.pageIndex)) continue;
@@ -312,7 +324,7 @@ function needsMarking(pdf: PDFDocument): boolean {
   const language = pdf.catalog.lookup(N('Lang'));
   const said = language instanceof PDFString || (language !== undefined && 'decodeText' in language) ? (language as PDFString).decodeText() : '';
   const preferences = pdf.catalog.lookup(N('ViewerPreferences'));
-  return !/^ar/i.test(said) || !(preferences instanceof PDFDict) || preferences.get(N('Direction')) !== N('R2L');
+  return !/^(?:ar|fa|ur|per)/i.test(said) || !(preferences instanceof PDFDict) || preferences.get(N('Direction')) !== N('R2L');
 }
 
 /** "????" in place of a word. A question that ends in "???" is not one. */
@@ -329,7 +341,8 @@ function reportOf(session: Session, pdf: PDFDocument, bytes: Uint8Array, { looks
     arabicPages,
     findings: [...findings.flat().map(({ id, pageIndex, kinds, text, box, level, reason }) => ({ id, pageIndex, kinds, text, box, level, reason })), ...words.findings],
     letters: words.letters,
-    otherDigits: digitsOf(looks),
+    language: languageOf(looks),
+    otherDigits: languageOf(looks) === 'ar' ? digitsOf(looks) : null,
     ...fontsOf(looks, words.letters),
     missingFonts: missingFonts(pdf),
     smallTextPages: pages((l) => l.page.width > l.page.height * 1.2 && isArabicPage(l) && l.lines.some((s) => s.line.size < SLIDE_SMALLEST - 0.5 && s.line.clusters.length > 3)),
@@ -461,8 +474,8 @@ function looksRight(before: PagePicture, after: PagePicture, scale: number, plan
   });
 }
 
-function markAsArabic(pdf: PDFDocument): void {
-  pdf.catalog.set(N('Lang'), PDFString.of('ar'));
+function markAsArabic(pdf: PDFDocument, language: DirectionReport['language']): void {
+  pdf.catalog.set(N('Lang'), PDFString.of(language));
   const known = pdf.catalog.lookup(N('ViewerPreferences'));
   const preferences = known instanceof PDFDict ? known : pdf.context.obj({});
   preferences.set(N('Direction'), N('R2L'));
@@ -474,7 +487,7 @@ const loadPdf = (bytes: Uint8Array): Promise<PDFDocument> => PDFDocument.load(by
 interface Written { readonly bytes: Uint8Array; readonly failed: ReadonlySet<number>; readonly done: number }
 
 /** Makes the new file. A page that does not come out as planned is left out, and the file is made again without it. */
-async function writeFixed(session: Session, source: Uint8Array, { looks, findings }: Survey, ids: ReadonlySet<string>, markFile: boolean, onProgress: (share: number) => void): Promise<Written> {
+async function writeFixed(session: Session, source: Uint8Array, { looks, findings }: Survey, ids: ReadonlySet<string>, mark: DirectionReport['language'] | null, onProgress: (share: number) => void): Promise<Written> {
   const failed = new Set<number>();
   for (;;) {
     const pdf = await loadPdf(source);
@@ -502,7 +515,7 @@ async function writeFixed(session: Session, source: Uint8Array, { looks, finding
     });
     copies.joinEqual();
     onProgress(0.4);
-    if (markFile) markAsArabic(pdf);
+    if (mark !== null) markAsArabic(pdf, mark);
     const bytes = await savePdfClean(pdf);
     onProgress(0.6);
     const result = await openSession(bytes);
@@ -568,7 +581,7 @@ export async function executeDirection(
       return { artifacts: [], direction: { ...empty, report } };
     }
     if (chosen.length === 0 && op.mode === 'fix' && !op.markFile) throw new PdfToolboxDomainError('EMPTY_PAGE_SELECTION', 'Nothing was chosen to fix.');
-    const moved = await writeFixed(session, source, found, ids, op.mode === 'fix' && op.markFile, (part) => { onProgress(52 + Math.round(part * 25), 'moving-text'); });
+    const moved = await writeFixed(session, source, found, ids, op.mode === 'fix' && op.markFile ? op.language ?? languageOf(found.looks) : null, (part) => { onProgress(52 + Math.round(part * 25), 'moving-text'); });
     const words = wordIds.size === 0 ? null : await writeWords(session.brackets, moved.bytes, op.letters ?? NO_LETTERS, wordIds, (part) => { onProgress(77 + Math.round(part * 20), 'moving-text'); });
     const written = { bytes: words?.bytes ?? moved.bytes, done: moved.done, anew: words?.done ?? 0 };
     const unchangedPages = [...new Set([...moved.failed, ...(words?.failed ?? [])])].map((p) => p + 1).sort((a, b) => a - b);

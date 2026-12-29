@@ -1,3 +1,4 @@
+import type { OcrLanguage } from './types.campus';
 import type { DocumentId } from './types';
 
 export type QuickStampKind = 'true-copy' | 'paid' | 'approved' | 'draft' | 'urgent';
@@ -244,7 +245,7 @@ export type EverydayToolOperation =
       readonly tool: 'photo-to-text';
       readonly photoMimeType: 'image/jpeg' | 'image/png' | 'image/webp';
       readonly photoBuffer: ArrayBuffer;
-      readonly language: 'ara+eng' | 'ara' | 'eng';
+      readonly language: OcrLanguage;
       readonly allowRemoteModelDownload?: boolean;
       readonly outputFileName: string;
     }

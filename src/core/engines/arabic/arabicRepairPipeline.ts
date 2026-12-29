@@ -1,3 +1,4 @@
+import { persianDigits } from '../../utils/arabicLanguages';
 import { reverseGraphemeClusters } from '../../utils/securityUtils';
 import { repairAppleLigatureTranspositions } from './arabicTextCore';
 
@@ -367,7 +368,7 @@ export function runArabicRepairPipeline(
   });
 
   return {
-    repairedText: finalText,
+    repairedText: persianDigits(finalText),
     diagnostics: {
       linesProcessed: rawLines.length,
       linesReversed,

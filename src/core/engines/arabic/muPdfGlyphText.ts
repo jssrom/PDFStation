@@ -232,7 +232,7 @@ function withoutStretches(glyphs: readonly Glyph[]): Glyph[] {
   const drop = new Set<Glyph>();
   const ends = new Map<Glyph, readonly [Glyph, Glyph]>();
   const inside = new Map<string, { readonly runs: Glyph[][]; elsewhere: number }>();
-  const lines = [...groupBy(glyphs.filter((g) => g.advance > 0 && g.text.trim().length > 0), (g) => `${String(g.angle)}|${String(Math.round(g.across))}`).values()];
+  const lines = [...groupBy(glyphs.filter((g) => g.advance > 0), (g) => `${String(g.angle)}|${String(Math.round(g.across))}`).values()];
   const touches = (a: Glyph | undefined, b: Glyph | undefined): boolean => a !== undefined && b !== undefined && b.along - (a.along + a.advance) < Math.max(a.size, b.size) * 0.12;
   const overlaps = (run: readonly Glyph[]): boolean => run.some((g, i) => { const next = run[i + 1]; return next !== undefined && next.along - g.along < g.advance * 0.8; });
   for (const line of lines) {

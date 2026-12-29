@@ -59,7 +59,7 @@ export function DirectionBatch({ files, loadPdfBuffer }: DirectionBatchProps) {
         const look = firstLook(report, ids);
         if (look !== 'work') { show({ state: look, before, after: before, left }); continue; }
         const outputFileName = buildCleanOutputName(fileName, 'rtl');
-        const fixed = await job(id, buffer.slice(0), { mode: 'fix', ids, lean: report.lean, letters: report.letters, markFile: report.needsMarking, outputFileName });
+        const fixed = await job(id, buffer.slice(0), { mode: 'fix', language: report.language, ids, lean: report.lean, letters: report.letters, markFile: report.needsMarking, outputFileName });
         const made = fixed.artifacts[0];
         if (made === undefined || fixed.direction === undefined) throw new Error('No new file');
         const again = (await job(id, made.buffer.slice(0), {})).direction?.report ?? null;

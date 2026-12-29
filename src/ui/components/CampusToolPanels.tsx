@@ -542,6 +542,8 @@ export function CampusToolPanels({
               { value: 'ara+eng', label: 'العربية + EN' },
               { value: 'ara', label: 'العربية' },
               { value: 'eng', label: 'English' },
+              { value: 'fas+eng', label: 'فارسی' },
+              { value: 'urd+eng', label: 'اردو' },
             ]}
           />
         </div>

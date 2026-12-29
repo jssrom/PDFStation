@@ -150,6 +150,8 @@ export interface DirectionReport {
   readonly closedPages: readonly number[];
   /** Pages with ???? where words used to be. Nothing in the file says what they were. */
   readonly lostPages: readonly number[];
+  /** What its text is written in: the letters are Arabic in all three. */
+  readonly language: 'ar' | 'fa' | 'ur';
   /** The file does not say that it is Arabic, or that its pages run from right to left. */
   readonly needsMarking: boolean;
   readonly lean: DirectionLean;
@@ -190,6 +192,7 @@ export interface DirectionOperation {
   readonly left?: readonly DirectionLeft[];
   /** The score of the file before the repair, to show beside the new one. */
   readonly scoreBefore?: number;
+  readonly language?: 'ar' | 'fa' | 'ur';
   /** mode "preview": which page, counted from 0. */
   readonly pageIndex: number;
   readonly outputFileName: string;

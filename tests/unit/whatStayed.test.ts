@@ -17,7 +17,7 @@ afterAll(() => { setBundledArabicFontBytesForTesting(null); });
 
 const empty: DirectionReport = {
   pageCount: 4, arabicPages: [1, 2, 3, 4], findings: [], letters: null, otherDigits: null, extraFonts: [], mainFont: 'Amiri', missingFonts: [], smallTextPages: [], englishPages: [], commentPages: [],
-  picturePages: [], lostPages: [], closedPages: [], needsMarking: false, hasSignature: false,
+  picturePages: [], lostPages: [], closedPages: [], needsMarking: false, language: 'ar', hasSignature: false,
   lean: { left: 0, right: 9, wrongEnds: 0, rightEnds: 9, percentLeft: 0, percentRight: 0, tablesLeft: 0, tablesRight: 0 },
 };
 const finding = (id: string, more: Partial<DirectionFinding>): DirectionFinding => ({ id, pageIndex: parseInt(id, 10), kinds: ['order'], text: 'نص', box: { x: 0, y: 0, w: 1, h: 1 }, level: 'fix', reason: null, ...more });

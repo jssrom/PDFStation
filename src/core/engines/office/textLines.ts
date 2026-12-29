@@ -1,6 +1,7 @@
 import type { PdfJsTextItem } from '../../rendering/pdfjsLoader';
 import { DEFAULT_ARABIC_REPAIR_OPTIONS, runArabicRepairPipeline } from '../arabic/arabicRepairPipeline';
 import { stripControlAndInvisibleChars } from '../arabic/arabicTextCore';
+import { persianDigits } from '../../utils/arabicLanguages';
 import { reconstructLinesByCoordinates } from '../campus/arabicTextFixer';
 
 /** Words with places → lines → paragraphs, for the tools that make Word, Excel and PowerPoint files. */
@@ -45,7 +46,7 @@ export function runsFromTheRight(text: string): boolean {
   const arabic = (text.match(/\p{Script=Arabic}/gu) ?? []).length;
   return arabic > 0 && (arabic * 2 >= (text.match(/\p{Script=Latin}/gu) ?? []).length || /^[^\p{L}]*\p{Script=Arabic}/u.test(text));
 }
-const endsSentence = (text: string): boolean => /[.!?؟:]$/.test(text) || !/\p{Ll}$/u.test(text);
+const endsSentence = (text: string): boolean => /[.!?؟:\u06D4]$/.test(text) || !/\p{Ll}$/u.test(text);
 
 /** Puts two lines together. A word that was cut with a hyphen at the end of the first becomes whole. */
 export const joinText = (a: string, b: string): string =>
@@ -55,7 +56,7 @@ export const joinText = (a: string, b: string): string =>
 export function textOfItems(items: readonly PdfJsTextItem[]): string {
   const rebuilt = reconstructLinesByCoordinates(items).replace(/\n+/g, ' ');
   const repaired = runArabicRepairPipeline(rebuilt, { ...DEFAULT_ARABIC_REPAIR_OPTIONS, directionMode: 'auto' }).repairedText;
-  return pairBrackets(repaired.replace(/\s+/g, ' ').trim());
+  return pairBrackets(persianDigits(repaired.replace(/\s+/g, ' ').trim()));
 }
 
 const PAIRS = ['()', '[]', '«»'] as const;
@@ -198,7 +199,7 @@ export function groupLinesIntoParagraphs(lines: readonly LineInfo[], page: PageM
   const [left, right] = [Math.min(...lines.map((l) => l.x0)), Math.max(...lines.map((l) => l.x1))];
   const endsParagraph = (l: LineInfo, next: LineInfo): boolean => {
     const width = l.x1 - l.x0;
-    if (width < fullWidth * 0.72 && /[.!?؟:،؛)\]»]$|[\d\u0660-\u0669]$/.test(l.text)) return true;
+    if (width < fullWidth * 0.72 && /[.!?؟:،؛)\]»\u06D4]$|[\d\u0660-\u0669\u06F0-\u06F9]$/.test(l.text)) return true;
     // The first word of the next line would have fitted in this one, so the writer began anew.
     const word = (next.text.split(' ')[0]?.length ?? 0) / Math.max(1, next.text.length) * (next.x1 - next.x0);
     return measure !== null && width < measure * 0.97 && measure - width > word * 1.2 + l.size;
@@ -226,7 +227,8 @@ export function groupLinesIntoParagraphs(lines: readonly LineInfo[], page: PageM
     // A line of numbers alone does not say that it is Arabic: its full stop was then read first.
     const arabic = runsFromTheRight(buf.map((l) => l.text).join(' '));
     if (arabic) buf = buf.map((l) => (/\p{L}/u.test(l.text) ? l : { ...l, text: l.text.replace(/^([.,:;!\u060C\u061B\u061F])(\S.*)$/, '$2$1') }));
-    const text = buf.map((l) => l.text).reduce(joinText);
+    // Brackets can open in one line and close in the next.
+    const text = pairBrackets(buf.map((l) => l.text).reduce(joinText));
     const justified = bufHeading === 0 && buf.length > 1 && evenLines > 2 && buf.slice(0, -1).every(isEven);
     const runs = buf.some((l) => l.runs !== undefined || l.bold) && bufHeading === 0
       ? buf.flatMap((l, i): readonly TextRun[] => [...(i > 0 ? [{ text: ' ', bold: false }] : []), ...(l.runs ?? [{ text: l.text, bold: l.bold }])])

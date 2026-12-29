@@ -67,6 +67,15 @@ const EVERYDAY_WORDS: readonly (readonly [words: string, tools: readonly ActiveW
   ['حضور|غياب|attendance', ['signin-sheet-generator', 'attendance-from-scan']],
   ['اتجاه|من اليسار|من اليمين|محاذاه|النقطه في البدايه|اقواس معكوسه|جدول معكوس|مصلح الاتجاه|direction|right to left|rtl|starts from the left|wrong side|reversed brackets|align right|حروف منفصله|حروف مقطعه|حروف متقطعه|حروف مفككه|متقطعه|متقطع|حروف مقلوبه|رموز غريبه|كلام غريب|الخط|خط|توحيد الخط|تغيير الخط|توحيد الارقام|الارقام|اخطاء الهمزه|همزه|همزات|املاء|اخطاء املائيه|separated letters|one arabic font|font|arabic font|strange symbols|hamza|arabic', ['fix-arabic-direction', 'bayan-arabic-studio']],
   ['عربي مقطع|حروف مقطعه|نص معكوس|عربي معكوس|broken arabic|reversed arabic', ['bayan-arabic-studio', 'arabic-text-fixer']],
+  // Persian and Urdu, for the tools that people look for most.
+  ['ادغام|یکی کردن|چسباندن|ملانا|جوڑنا|یکجا', ['merge']],
+  ['کاهش حجم|فشرده|فشرده سازی|کم حجم|سائز کم|چھوٹا', ['compress', 'compress-target-size']],
+  ['جدا کردن|تقسیم|الگ کرنا', ['split']],
+  ['امضا|امضاء|دستخط', ['sign-handwritten']],
+  ['گذرواژه|رمز عبور|پاس ورڈ|پاسورڈ', ['encrypt', 'unlock']],
+  ['ورد|تبدیل به ورد|ورڈ', ['pdf-to-word']],
+  ['متن از عکس|استخراج متن|تصویر سے متن', ['offline-ocr', 'photo-to-text']],
+  ['فارسی|فارسي|اردو|persian|farsi|urdu', ['fix-arabic-direction', 'offline-ocr', 'pdf-to-word']],
 ];
 
 const FILLER = new Set(['pdf', 'بي', 'دي', 'اف', 'ملف', 'ملفات', 'file', 'files', 'the', 'a', 'my', 'to', 'of', 'in', 'on', 'from', 'من', 'في', 'علي', 'الي', 'ابي', 'ابغي', 'ابغا', 'اريد', 'بدي', 'كيف', 'how', 'i', 'want', 'need', 'please']);
