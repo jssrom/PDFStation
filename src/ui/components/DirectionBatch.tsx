@@ -76,7 +76,7 @@ export function DirectionBatch({ files, loadPdfBuffer }: DirectionBatchProps) {
   const list = files.map((f) => ({ id: f.id, row: rows[f.id] ?? waiting(f.fileName) }));
   const finished = list.filter(({ row }) => row.state !== 'waiting' && row.state !== 'working');
   const ready = files.flatMap((f) => (done[f.id] === undefined ? [] : [done[f.id]])).filter((f) => f !== undefined);
-  const reportName = isAr ? 'تقرير-العربية.csv' : 'arabic-report.csv';
+  const reportName = 'arabic-report.csv';
   const report = (): string => batchReportCsv(finished.map(({ row }) => row), isAr);
   return (
     <section className="direction-batch" data-testid="direction-batch" aria-label={isAr ? 'إصلاح كل الملفات' : 'Repair all files'}>
@@ -114,7 +114,7 @@ export function DirectionBatch({ files, loadPdfBuffer }: DirectionBatchProps) {
       {!running && finished.length > 0 && (
         <div className="actions-row">
           {ready.length > 0 && (
-            <button type="button" className="btn btn--primary" onClick={() => { downloadBlob(new Blob([zipBatch(ready, report(), reportName).slice()], { type: 'application/zip' }), isAr ? 'ملفات-مُصلحة.zip' : 'repaired-files.zip'); }}>
+            <button type="button" className="btn btn--primary" onClick={() => { downloadBlob(new Blob([zipBatch(ready, report(), reportName).slice()], { type: 'application/zip' }), 'repaired-files.zip'); }}>
               <Icon name="download" size={18} /> {isAr ? `نزّل الملفات والتقرير (${String(ready.length)})` : `Download files and report (${String(ready.length)})`}
             </button>
           )}

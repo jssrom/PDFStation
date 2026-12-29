@@ -28,7 +28,9 @@ export function arabicScore(report: DirectionReport): ArabicScore | null {
   if (spelling.length > 0) take('spelling', Math.max(1, 10 * share(spelling.reduce((n, f) => n + (f.change?.all ?? 1), 0), 2)), pagesOf(spelling));
   if (report.otherDigits !== null) take('digits', 4, report.otherDigits.pages);
   const offered = wholeFileOffers(report, true).some((o) => o.id.startsWith('font-'));
-  if (offered || report.extraFonts.length > 0) take('fonts', 4, [...new Set(report.extraFonts.flatMap((f) => f.pages))].sort((a, b) => a - b));
+  // Lines that this app wrote again are in its own font. That is no fault of the file.
+  const strays = report.extraFonts.filter((f) => !/^DejaVu/i.test(f.name));
+  if (offered || strays.length > 0) take('fonts', 4, [...new Set(strays.flatMap((f) => f.pages))].sort((a, b) => a - b));
   if (report.missingFonts.length > 0) take('missing', 5, []);
   if (report.needsMarking) take('marking', 3, []);
   return { score: Math.max(5, 100 - lines.reduce((n, l) => n + l.points, 0)), lines: lines.sort((a, b) => b.points - a.points) };
