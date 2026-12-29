@@ -55,7 +55,28 @@ export const joinText = (a: string, b: string): string =>
 export function textOfItems(items: readonly PdfJsTextItem[]): string {
   const rebuilt = reconstructLinesByCoordinates(items).replace(/\n+/g, ' ');
   const repaired = runArabicRepairPipeline(rebuilt, { ...DEFAULT_ARABIC_REPAIR_OPTIONS, directionMode: 'auto' }).repairedText;
-  return repaired.replace(/\s+/g, ' ').trim();
+  return pairBrackets(repaired.replace(/\s+/g, ' ').trim());
+}
+
+const PAIRS = ['()', '[]', '«»'] as const;
+/**
+ * Brackets that all face the wrong way are turned: ")الطابق الثاني(" and "«م3«". Some files name a bracket
+ * after how it looks and others after what it means. A single one, as in "1)", is left alone.
+ */
+export function pairBrackets(text: string): string {
+  let out = text;
+  if (!isRtlText(text)) return text;
+  for (const [open = '', close = ''] of PAIRS) {
+    const chars = Array.from(out);
+    const at = chars.flatMap((c, i) => (c === open || c === close ? [i] : []));
+    if (at.length === 0 || at.length % 2 !== 0) continue;
+    const balanced = (first: string): boolean => { let depth = 0; return at.every((i) => { depth += chars[i] === first ? 1 : -1; return depth >= 0; }) && depth === 0; };
+    if (balanced(open)) continue;
+    const turned = balanced(close);
+    at.forEach((i, n) => { chars[i] = turned ? (chars[i] === open ? close : open) : n % 2 === 0 ? open : close; });
+    out = chars.join('');
+  }
+  return out;
 }
 
 const isBoldItem = (it: PdfJsTextItem): boolean => /bold|black|heavy|semibold/i.test(it.fontName ?? '');
