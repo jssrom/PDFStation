@@ -403,6 +403,12 @@ export function findAlignedTables(items: readonly PdfJsTextItem[], across: reado
   return tables;
 }
 
+/** Bullets or numbers in one column and their points in the other: a list, not a table. */
+function isList(cells: readonly FoundCell[]): boolean {
+  const textOf = (c: FoundCell): string => c.items.map((it) => it.str ?? '').join('').replace(/\s/g, '');
+  return [0, 1].some((col) => { const own = cells.filter((c) => c.col === col); return own.length > 0 && own.every((c) => /^(?:[•●○◦▪■□▫◆►▶➢➤✓✔❖\uF0B7\uF0A7\uF0D8–-]|\(?(?:\d{1,2}|[\u0660-\u0669]{1,2}|\p{L})[.)-]|[.)-](?:\d{1,2}|[\u0660-\u0669]{1,2}|\p{L}))$/u.test(textOf(c))); });
+}
+
 function tableOf(run: readonly Row[], across: readonly Rule[], pageHeight: number): FoundTable | null {
   const reach = around(run.flatMap((r) => r.pieces));
   const between = across.filter((r) => shared(r.from, r.to, reach.x0, reach.x1) > widthOf(reach) * 0.7 && r.at > reach.y0 - 8 && r.at < reach.y1 + 8).map((r) => r.at);
@@ -432,7 +438,7 @@ function tableOf(run: readonly Row[], across: readonly Rule[], pageHeight: numbe
       const everyColumn = Array.from({ length: columns }, (_, col) => cells.filter((c) => c.col === col).length).every((n) => n >= Math.max(2, groups.length * 0.2));
       const withLines = lines.length >= 2;
       const enough = withLines ? groups.length >= 2 : groups.length >= 3 && (columns >= 3 || hasShortColumn(cells, groups.length));
-      if (enough && everyColumn && full >= 0.5 && !readsLikeText(cells, edges)) {
+      if (enough && everyColumn && full >= 0.5 && !readsLikeText(cells, edges) && !(columns === 2 && !withLines && isList(cells))) {
         return { box, rows: groups.length, edges, heights: [], lines: withLines ? 'rows' : 'none', rtl: rtlGuess, cells };
       }
     }
