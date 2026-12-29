@@ -1238,8 +1238,7 @@ export function EverydayToolPanels({
             { value: 'ara+eng' as const, label: 'العربية + EN' },
             { value: 'ara' as const, label: 'العربية' },
             { value: 'eng' as const, label: 'English' },
-            { value: 'fas+eng' as const, label: 'فارسی' },
-            { value: 'urd+eng' as const, label: 'اردو' },
+            ...(inAndroidApp() ? [] : [{ value: 'fas+eng' as const, label: 'فارسی' }, { value: 'urd+eng' as const, label: 'اردو' }]),
           ]}
         />
         {!inAndroidApp() && (

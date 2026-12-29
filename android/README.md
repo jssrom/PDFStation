@@ -44,6 +44,8 @@ The test version is a separate app (`….pdfstation.test`), so it can stay next 
 
 Without them a release is published as before, only without the app. Signing runs on a machine of its own, where nothing from npm or Gradle runs.
 
+`scripts/make-android-key.sh` makes a key and both texts on your own computer. The steps in Arabic are in [`docs/OWNER_STEPS_AR.md`](../docs/OWNER_STEPS_AR.md).
+
 Keep a copy of the key somewhere safe. Android accepts an update only when it is signed with the same key, so a lost key means that people have to remove the app and install it again. For the same reason the release stops when the key is not the one named in `signing-certificate.sha256`.
 
 To check a downloaded app: `apksigner verify --print-certs PDF-Station-Android.apk` shows that fingerprint, and `gh attestation verify PDF-Station-Android.apk --repo jssrom/PDFStation` shows that GitHub built it from this repository.
