@@ -3,11 +3,14 @@ import { asDocumentId, type JobId } from '@core/types';
 import type { DirectionFinding, DirectionOperation, DirectionReport } from '@core/types.direction';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
 import { changeLine, everythingToFix, fileOffers, improvements, isOffer, joinWords, kindName, listOfPages, problemsInArabic, readable, readyList, reasonText } from '@core/utils/directionText';
+import { arabicScore } from '@core/utils/arabicScore';
+import { leftOver } from '@core/utils/directionLeft';
 import { localizeToolboxError } from '@core/utils/errorLocalizer';
 import { buildCleanOutputName } from '@core/utils/securityUtils';
 import { pdfWorkerPool } from '@core/workers/workerPool';
 import { useI18n } from '@i18n/I18nProvider';
 import { checkDirection, checkedBefore, startDirectionJob } from '@ui/utils/directionCheck';
+import { ArabicScoreBadge } from './ArabicScore';
 import { Icon } from './Icon';
 import type { PagePanelProps } from './PageMarksPanel';
 
@@ -91,8 +94,9 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   const chosen = findings.filter((f) => ticked.has(f.id));
   const better = useMemo(() => improvements(report, isAr), [report, isAr]);
   const everything = useMemo(() => everythingToFix(report), [report]);
+  const score = useMemo(() => arabicScore(report), [report]);
   const run = (ids: readonly string[], mark: boolean): void => {
-    onRunOperation({ tool: 'fix-arabic-direction', documentId: asDocumentId(docKey), mode: 'fix', ids, lean: report.lean, letters: report.letters, markFile: mark, pageIndex: 0, outputFileName: buildCleanOutputName(fileName, 'rtl') });
+    onRunOperation({ tool: 'fix-arabic-direction', documentId: asDocumentId(docKey), mode: 'fix', ids, left: leftOver(report, ids), ...(score === null ? {} : { scoreBefore: score.score }), lean: report.lean, letters: report.letters, markFile: mark, pageIndex: 0, outputFileName: buildCleanOutputName(fileName, 'rtl') });
   };
 
   const tick = (ids: readonly string[], on: boolean, instead: readonly string[] = []): void => {
@@ -117,6 +121,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
   const shown = allPages ? pages : pages.slice(0, PAGES_AT_FIRST);
   return (
     <>
+      {score !== null && <ArabicScoreBadge score={score} />}
       <div className={`alert-banner ${sure > 0 ? 'alert-banner--notice' : better.length > 0 ? 'alert-banner--info' : 'alert-banner--safe'}`} role="status">
         <strong>
           {sure > 0

@@ -315,6 +315,9 @@ function needsMarking(pdf: PDFDocument): boolean {
   return !/^ar/i.test(said) || !(preferences instanceof PDFDict) || preferences.get(N('Direction')) !== N('R2L');
 }
 
+/** "????" in place of a word. A question that ends in "???" is not one. */
+const LOST_RX = /(?:^|[\s:،(-])\?{3,}/m;
+
 function reportOf(session: Session, pdf: PDFDocument, bytes: Uint8Array, { looks, findings, closed, lean }: Survey, words: { readonly letters: FileLetters | null; readonly findings: readonly DirectionFinding[] }): DirectionReport {
   const isArabicPage = (look: PageLook): boolean => look.lines.some(isArabicLine);
   const pages = (test: (look: PageLook) => boolean): readonly number[] => looks.filter(test).map((l) => l.pageIndex + 1);
@@ -333,6 +336,7 @@ function reportOf(session: Session, pdf: PDFDocument, bytes: Uint8Array, { looks
     englishPages: mostlyArabic ? pages((l) => !isArabicText(l.page.letters) && latinWords(l)) : [],
     commentPages: looks.filter((l) => withPage(session, l.pageIndex, (page) => page.getAnnotations().some((a) => COMMENT_RX.test(a.getType())))).map((l) => l.pageIndex + 1),
     picturePages: pages((l) => l.lines.length === 0 && l.page.pictures.some(({ rect: p }) => (p[2] - p[0]) * (p[3] - p[1]) > l.page.width * l.page.height * 0.4)),
+    lostPages: pages((l) => LOST_RX.test(l.lines.map((s) => s.line.clusters.map((c) => c.char).join('')).join('\n'))),
     closedPages: [...closed].map((p) => p + 1).sort((a, b) => a - b),
     lean,
     needsMarking: mostlyArabic && needsMarking(pdf),
@@ -546,7 +550,7 @@ export async function executeDirection(
   const buffer = sourceBuffers[op.documentId];
   if (buffer === undefined) throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   const source = new Uint8Array(buffer);
-  const empty: DirectionResult = { mode: op.mode, report: null, fixedCount: 0, newWords: 0, unchangedPages: [], before: null, after: null };
+  const empty: DirectionResult = { mode: op.mode, report: null, fixedCount: 0, newWords: 0, unchangedPages: [], left: [], scoreBefore: null, before: null, after: null };
   onProgress(2, 'opening');
   const pdf = await loadPdf(source);
   const session = await openSession(source);
@@ -580,7 +584,7 @@ export async function executeDirection(
     const out = written.bytes.slice();
     return {
       artifacts: [{ fileName: op.outputFileName, mimeType: 'application/pdf', byteLength: out.byteLength, buffer: out.buffer }],
-      direction: { ...empty, unchangedPages, fixedCount: written.done, newWords: written.anew },
+      direction: { ...empty, unchangedPages, fixedCount: written.done, newWords: written.anew, left: op.left ?? [], scoreBefore: op.scoreBefore ?? null },
     };
   } finally {
     session.doc.destroy();

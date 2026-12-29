@@ -55,6 +55,7 @@ const MultiPdfSearchPanel = lazy(() => import('./MultiPdfSearchPanel').then((m) 
 const PageMarksPanel = lazy(() => import('./PageMarksPanel').then((m) => ({ default: m.PageMarksPanel })));
 const MakeFormPanel = lazy(() => import('./MakeFormPanel').then((m) => ({ default: m.MakeFormPanel })));
 const FixScanPanel = lazy(() => import('./FixScanPanel').then((m) => ({ default: m.FixScanPanel })));
+const DirectionBatch = lazy(() => import('./DirectionBatch').then((m) => ({ default: m.DirectionBatch })));
 const DirectionPanel = lazy(() => import('./DirectionPanel').then((m) => ({ default: m.DirectionPanel })));
 const RedactionCheckPanel = lazy(() => import('./RedactionCheckPanel').then((m) => ({ default: m.RedactionCheckPanel })));
 const SignatureCheckPanel = lazy(() => import('./SignatureCheckPanel').then((m) => ({ default: m.SignatureCheckPanel })));
@@ -392,6 +393,8 @@ export function ToolPanel(props: ToolPanelProps) {
 
     if (activeTool === 'fix-arabic-direction') {
       return (
+        <>
+        {props.availableDocs.length > 1 && <DirectionBatch key={props.availableDocs.map((d) => d.id).join('|')} files={props.availableDocs.map((d) => ({ id: d.id, fileName: d.name }))} loadPdfBuffer={(id) => props.loadDocBufferById(asDocumentId(id))} />}
         <DirectionPanel
           key={props.selectedDocId}
           docKey={props.selectedDocId}
@@ -401,6 +404,7 @@ export function ToolPanel(props: ToolPanelProps) {
           onRunOperation={props.onRunOperation}
           onSwitchTool={props.onSwitchToolMode}
         />
+        </>
       );
     }
 

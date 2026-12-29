@@ -468,3 +468,33 @@ button,input,select,textarea,optgroup{font-family:inherit}
  /* Once the file is there, what was found in it matters more than what the tool is for. */
  .tool-intro[data-has-file=true]>.field-hint{display:none}
 }
+.arabic-score,.direction-left{border:1px solid var(--border-subtle);border-radius:var(--radius-md);padding:10px 14px}
+.arabic-score summary{display:flex;align-items:center;gap:14px;cursor:pointer;min-block-size:44px;list-style:none}
+.arabic-score summary::-webkit-details-marker{display:none}
+.arabic-score summary strong{font-size:var(--text-2xl);line-height:1;color:var(--status-safe)}
+.arabic-score--fair summary strong,.arabic-score--poor summary strong{color:var(--status-warn)}
+.arabic-score summary strong small{font-size:var(--text-xs);color:var(--text-secondary);font-weight:400}
+.arabic-score summary span{display:grid;font-weight:600}
+.arabic-score summary span small{font-weight:400;color:var(--text-secondary)}
+.arabic-score ul{list-style:none;margin:10px 0;padding:0;display:grid;gap:6px;overflow-wrap:anywhere}
+.arabic-score-after{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-block:10px}
+.arabic-score-after p{margin:0}
+.arabic-score-after p small{display:block;color:var(--text-secondary)}
+.direction-left{margin-block:10px}
+.direction-left--none{border:0;padding:0;margin-block:10px}
+.direction-left summary{cursor:pointer;font-weight:600}
+.direction-left ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
+.direction-left li{display:grid;gap:2px;justify-items:start;overflow-wrap:anywhere}
+.direction-left li span{color:var(--text-secondary)}
+.result-share-btn{flex:1 1 100%;min-block-size:54px;justify-content:center;font-size:var(--text-base)}
+.result-share-all{inline-size:100%;min-block-size:50px;justify-content:center;margin-block:10px}
+.direction-batch{display:grid;gap:10px;margin-block-end:14px}
+.direction-batch__run{min-block-size:52px;justify-content:center;font-size:var(--text-base)}
+.direction-batch ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.direction-batch__row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;border:1px solid var(--border-subtle);border-radius:var(--radius-sm)}
+.direction-batch__row>span{display:grid;gap:2px;min-inline-size:0;overflow-wrap:anywhere}
+.direction-batch__row small{display:block;color:var(--text-secondary)}
+.direction-batch__row--fixed,.direction-batch__row--clean{border-inline-start:3px solid var(--status-safe)}
+.direction-batch__row--failed{border-inline-start:3px solid var(--status-warn)}
+.direction-batch summary{cursor:pointer;font-size:var(--text-sm);padding-block:6px}
+.direction-batch h3{margin:8px 0 0;font-size:var(--text-base)}
