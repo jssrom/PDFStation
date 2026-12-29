@@ -1,10 +1,12 @@
 import { PdfToolboxDomainError } from '../../errors';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
+import { readPicture } from './readablePicture';
+import { tidyOcrText } from './tidyOcrText';
 import { prepareLocalOcrWorkerOptions } from './ocrAssetCache';
 
 interface RecognizerModule {
   createWorker(langs: string, oem: number, options: unknown): Promise<{
-    recognize(image: Blob): Promise<{ readonly data: { readonly text: string } }>;
+    recognize(image: Blob): Promise<{ readonly data: { readonly text: string; readonly confidence?: number } }>;
     terminate(): Promise<void>;
   }>;
 }
@@ -34,10 +36,8 @@ export async function recognizePages(
     try {
       for (const [i, page] of pages.entries()) {
         const { bytes } = session.renderPageEncoded(page - 1, 200 / 72, 'image/png', 0.9, true);
-        const copy = new Uint8Array(bytes.byteLength);
-        copy.set(bytes);
-        const { data } = await worker.recognize(new Blob([copy.buffer], { type: 'image/png' }));
-        out.push({ page, text: data.text });
+        const { read } = await readPicture(bytes, 'image/png', async (picture) => (await worker.recognize(picture)).data, { turn: true });
+        out.push({ page, text: tidyOcrText(read.text) });
         onProgress(10 + Math.round(((i + 1) / pages.length) * 88), 'recognizing-text');
       }
     } finally {

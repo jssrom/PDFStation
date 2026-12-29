@@ -9,6 +9,7 @@ import { prepareArabicPdfText } from '../../utils/securityUtils';
 import { assertHasPages, loadMuPdfWasm } from '../wasm/wasmLoader';
 import { prepareLocalOcrWorkerOptions } from './ocrAssetCache';
 import { OCR_HIDDEN_FONT_FEATURES, drawLogicalInvisibleOcrLine } from './ocrEngine';
+import { tidyOcrText } from './tidyOcrText';
 import { findInk, findTilt, hasColour, inkShare, shrinkToGray, straighten, toGray, turnQuarters, whitenPaper, type Picture } from './scanPicture';
 
 /**
@@ -118,7 +119,7 @@ function encode(mupdf: MuRuntime, picture: Picture, format: 'jpeg' | 'png'): Uin
 function addWords(page: PDFPage, read: ReadPage, font: PDFFont, scale: number): void {
   const height = page.getHeight();
   for (const line of read.lines ?? []) {
-    const text = prepareArabicPdfText(line.text.trim());
+    const text = prepareArabicPdfText(tidyOcrText(line.text).trim());
     if (text === '') continue;
     const { x0, y0, x1, y1 } = line.bbox;
     const size = Math.max(6, Math.min(28, (y1 - y0) / scale)) * 0.78;
@@ -200,7 +201,7 @@ export async function executeFixScan(
         sheet.drawImage(await out.embedJpg(encode(mupdf, done, 'jpeg')), { x: 0, y: 0, width: w, height: h });
         if (read !== null && font !== null) {
           addWords(sheet, read, font, done.width / w);
-          if (read.text.trim() !== '') texts.push(read.text.trim());
+          if (read.text.trim() !== '') texts.push(tidyOcrText(read.text).trim());
         }
       } finally {
         page.destroy();
