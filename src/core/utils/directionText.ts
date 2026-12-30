@@ -12,7 +12,8 @@ const KINDS: Readonly<Record<DirectionKind, readonly [string, string]>> = {
   table: ['جدول يبدأ من اليسار', 'Table starts on the left'],
   font: ['خط مختلف', 'Another font'],
   digits: ['أرقام بشكل آخر', 'Numbers in the other style'],
-  spelling: ['خطأ في الهمزة', 'Hamza mistake'],
+  spelling: ['خطأ إملائي', 'Spelling mistake'],
+  marks: ['علامة ترقيم إنجليزية', 'English punctuation mark'],
   broken: ['حروف منفصلة أو معكوسة', 'Separated or reversed letters'],
   garbled: ['رموز بدل العربية', 'Symbols instead of Arabic'],
   range: ['سنوات معكوسة', 'Years the wrong way round'],
@@ -34,12 +35,16 @@ export function reasonText(finding: DirectionFinding, isAr: boolean): string {
   if (finding.reason === null) return isAr ? 'نص هذه الصفحة محفوظ بطريقة لا تسمح بنقله.' : 'The text of this page is stored in a way that does not allow moving it.';
   if (finding.kinds.includes('layout')) return isAr ? 'تنتقل الصور والمربعات والأسهم والأعمدة إلى الجهة الأخرى. انظر إلى الصورة قبل أن تحفظ.' : 'Pictures, boxes, arrows and columns change sides. Look at the picture before you save.';
   if (finding.kinds.includes('range')) return isAr ? 'إذا كانت الفترة تبدأ بالسنة الأقدم فاقلبها.' : 'Turn them if the period begins with the earlier year.';
+  if (isDoubtful(finding) && finding.level === 'choice') return isAr ? `قد تكون صحيحة إن كانت الهاء ضميراً. ضع العلامة إن قصدت «${finding.change?.to ?? ''}».` : 'It can be right when it means “his”. Tick it if you meant the other word.';
   if (finding.reason === 'your-choice' && finding.level === 'look') return isAr ? 'علامة الترقيم في أول الفقرة، ومكانها آخرها.' : 'The mark stands before the paragraph and belongs at its end.';
   return REASONS[finding.reason][isAr ? 0 : 1];
 }
 
 /** Turning a page around, one font, one kind of digits: offers for the taste of the writer, not something that is wrong with the page. */
-export const isOffer = (f: DirectionFinding): boolean => f.kinds.some((k) => k === 'layout' || k === 'font' || k === 'digits' || k === 'spelling');
+export const isOffer = (f: DirectionFinding): boolean => f.kinds.some((k) => k === 'layout' || k === 'font' || k === 'digits' || k === 'spelling' || k === 'marks');
+
+/** "مدرسه" can be a mistake or "his teacher": nobody but the writer knows. */
+export const isDoubtful = (f: DirectionFinding): boolean => f.change?.doubtful === true;
 
 /** Two words with an arrow that points from the old one to the new one, whichever way the page runs. */
 const fromTo = (from: string, to: string, isAr: boolean): string => (isAr ? `\u2068${from}\u2069 ← \u2068${to}\u2069` : `\u2068${from}\u2069 → \u2068${to}\u2069`);
@@ -87,10 +92,15 @@ export function fileOffers(report: DirectionReport, isAr: boolean): readonly Fil
       hint: isAr ? `أرقام تتغير: ${count}. أرقام الأسماء مثل Office 365 تبقى.` : `${count} to change. Numbers in names such as Office 365 stay.`,
     });
   }
-  const spelling = of('spelling');
+  const spelling = of('spelling').filter((f) => !isDoubtful(f));
   if (spelling.length > 0) {
     const pairs = [...new Set(spelling.map((f) => fromTo(f.change?.from ?? '', f.change?.to ?? '', isAr)))];
-    out.push({ id: 'spelling', ids: spelling.map((f) => f.id), label: isAr ? `صحّح أخطاء الهمزة (${String(words(spelling))})` : `Correct hamza mistakes (${String(words(spelling))})`, hint: `${pairs.slice(0, 6).join(isAr ? '، ' : ', ')}${pairs.length > 6 ? '…' : ''}` });
+    out.push({ id: 'spelling', ids: spelling.map((f) => f.id), label: isAr ? `صحّح الأخطاء الإملائية (${String(words(spelling))})` : `Correct spelling mistakes (${String(words(spelling))})`, hint: `${pairs.slice(0, 6).join(isAr ? '، ' : ', ')}${pairs.length > 6 ? '…' : ''}` });
+  }
+  const marks = of('marks');
+  if (marks.length > 0) {
+    const pairs = [...new Set(marks.map((f) => fromTo(f.change?.from ?? '', f.change?.to ?? '', isAr)))];
+    out.push({ id: 'marks', ids: marks.map((f) => f.id), label: isAr ? `اكتب علامات الترقيم بالعربية (${String(words(marks))})` : `Use Arabic punctuation marks (${String(words(marks))})`, hint: `${pairs.join(isAr ? '    ' : ', ')}${isAr ? '    داخل الجمل العربية فقط.' : '. Only in Arabic sentences.'}` });
   }
   const layout = of('layout');
   if (layout.length > 1) out.push({ id: 'layout', ids: layout.map((f) => f.id), label: isAr ? `اقلب تصميم الصفحات أيضاً (${String(layout.length)})` : `Turn the design of the pages around too (${String(layout.length)})`, hint: isAr ? 'ما على اليسار من صور ومربعات وأسهم وأعمدة ينتقل إلى اليمين.' : 'Pictures, boxes, arrows and columns on the left go to the right.' });
@@ -110,12 +120,13 @@ export function wholeFileOffers(report: DirectionReport, isAr: boolean): readonl
 
 /** What can be better besides the direction, a few words each. */
 export function improvements(report: DirectionReport, isAr: boolean): readonly string[] {
-  const words = (kind: DirectionKind): number => report.findings.filter((f) => f.kinds[0] === kind && f.level !== 'look').reduce((n, f) => n + (f.change?.can ?? 0), 0);
+  const words = (kind: DirectionKind): number => report.findings.filter((f) => f.kinds[0] === kind && f.level !== 'look' && !isDoubtful(f)).reduce((n, f) => n + (f.change?.can ?? 0), 0);
   const offered = wholeFileOffers(report, isAr).map((o) => o.id);
-  const [spelling, font] = [words('spelling'), words('font')];
+  const [spelling, font, marks] = [words('spelling'), words('font'), words('marks')];
   const years = report.findings.filter((f) => f.kinds[0] === 'range' && f.level === 'choice').length;
   return [
-    ...(spelling > 0 ? [isAr ? countInArabic(spelling, ['خطأ في الهمزة', 'خطآن في الهمزة', 'أخطاء في الهمزة', 'خطأً في الهمزة']) : `${String(spelling)} hamza ${spelling === 1 ? 'mistake' : 'mistakes'}`] : []),
+    ...(spelling > 0 ? [isAr ? countInArabic(spelling, ['خطأ إملائي', 'خطآن إملائيان', 'أخطاء إملائية', 'خطأً إملائياً']) : `${String(spelling)} spelling ${spelling === 1 ? 'mistake' : 'mistakes'}`] : []),
+    ...(marks > 0 ? [isAr ? countInArabic(marks, ['علامة ترقيم إنجليزية', 'علامتا ترقيم إنجليزيتان', 'علامات ترقيم إنجليزية', 'علامة ترقيم إنجليزية']) : `${String(marks)} English punctuation ${marks === 1 ? 'mark' : 'marks'}`] : []),
     ...(offered.some((id) => id.startsWith('font-')) ? [isAr ? countInArabic(font, ['كلمة بخط آخر', 'كلمتان بخط آخر', 'كلمات بخط آخر', 'كلمة بخط آخر']) : `${String(font)} ${font === 1 ? 'word' : 'words'} in another font`] : []),
     ...(offered.some((id) => id.startsWith('digits-')) ? [isAr ? 'أرقام بشكلين' : 'two kinds of digits'] : []),
     ...(years > 0 ? [isAr ? 'سنوات معكوسة' : 'years the wrong way round'] : []),

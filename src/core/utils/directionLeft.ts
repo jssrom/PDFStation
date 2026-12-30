@@ -1,5 +1,5 @@
 import type { DirectionFinding, DirectionLeft, DirectionReport } from '../types.direction';
-import { isOffer, kindName, listOfPages, reasonText, wholeFileOffers } from './directionText';
+import { isDoubtful, isOffer, kindName, listOfPages, reasonText, wholeFileOffers } from './directionText';
 
 /** "What stayed as it was, and why": one line for every kind of thing that a run of Fix Arabic Direction leaves alone. */
 
@@ -15,7 +15,7 @@ export function leftOver(report: DirectionReport, ids: readonly string[]): reado
     for (const p of pages) line.pages.add(p);
     lines.set(key, line);
   };
-  const why = (f: DirectionFinding): DirectionLeft['why'] => (f.level === 'fix' || (f.level === 'choice' && (isOffer(f) || f.reason !== 'your-choice')) ? 'not-ticked' : f.reason ?? 'closed');
+  const why = (f: DirectionFinding): DirectionLeft['why'] => isDoubtful(f) && f.level === 'choice' ? 'your-choice' : (f.level === 'fix' || (f.level === 'choice' && (isOffer(f) || f.reason !== 'your-choice')) ? 'not-ticked' : f.reason ?? 'closed');
   for (const f of report.findings) {
     const [what] = f.kinds;
     // Turning the page around is a matter of taste, and nobody misses the numbers of the style that was not chosen.
@@ -23,7 +23,7 @@ export function leftOver(report: DirectionReport, ids: readonly string[]): reado
     const all = f.change?.all ?? 1;
     if (chosen.has(f.id)) add(what, 'no-letters', Math.max(0, all - (f.change?.can ?? all)), [f.pageIndex + 1]);
     else if (!isOffer(f)) add(what, why(f), 1, [f.pageIndex + 1]);
-    else if (offered.has(f.id) || (f.level === 'look' && what !== 'digits')) add(what, why(f), all, [f.pageIndex + 1]);
+    else if (offered.has(f.id) || isDoubtful(f) || (f.level === 'look' && what !== 'digits')) add(what, why(f), all, [f.pageIndex + 1]);
   }
   add('picture', 'picture', report.picturePages.length, report.picturePages);
   add('lost', 'lost', report.lostPages.length, report.lostPages);
