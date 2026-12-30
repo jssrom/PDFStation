@@ -141,7 +141,7 @@ await check('a result is saved into Downloads', async () => {
 });
 
 await check('a result goes to another app through the share menu', async () => {
-  await page.getByTestId('result-card').getByRole('button', { name: /share/i }).first().click();
+  await page.getByTestId('result-card').getByRole('button', { name: /^(?:Share|Send by)/ }).first().click();
   await until('the share menu', async () => (await onScreen()).some((n) => n.includes('text="Sharing 1 file"')));
   await picture('share-menu');
   // The test app is at the end of a list that Android sorts again while it is open: scroll and tap until it worked.
