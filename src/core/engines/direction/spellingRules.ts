@@ -1,3 +1,5 @@
+import { correctMistake, isDoubtful } from './commonMistakes';
+
 /**
  * Mistakes with the hamza that are mistakes whatever the sentence says. Words that are right in one
  * meaning and wrong in another (اعداد، علي، مدرسه) are left out: only a reader can tell those.
@@ -37,8 +39,25 @@ const wrongPlain = new RegExp(`^${before}[إأ](${stems(PLAIN_ALEF)})(${endings}
 const missingBelow = new RegExp(`^${before}ا(${stems(HAMZA_BELOW)})(${endings})$`, 'u');
 const missingAbove = new RegExp(`^${before}ا(${stems(HAMZA_ABOVE)})(${endings})$`, 'u');
 
-/** The right way to write a word, or null when nothing is certainly wrong with it. `next` is the word after it. */
-export function correctSpelling(word: string, next: string | null): string | null {
+/** The right way to write a word, or null when nothing is certainly wrong with it. `next` is the word after it, `before` the one before. */
+export function correctSpelling(word: string, next: string | null, before: string | null = null): string | null {
+  // A word can have two mistakes: "الاداره".
+  let now = word;
+  for (let i = 0; i < 3; i += 1) {
+    const better = correctHamza(now, next) ?? correctMistake(now, { before, after: next });
+    if (better === null || better === now) break;
+    now = better;
+  }
+  return now === word ? null : now;
+}
+
+/** What was probably meant, for a word that is also right in a rarer meaning. The person decides. */
+export const doubtfulSpelling = (word: string): string | null => {
+  const meant = isDoubtful(word);
+  return meant === null ? null : correctSpelling(meant, null) ?? meant;
+};
+
+function correctHamza(word: string, next: string | null): string | null {
   // "انشاء الله" is another word than "انشاء المبنى", so without the word after it nothing can be said.
   if (/^[اأإ]نشاء$/.test(word) && (next === null || next.startsWith('الله'))) return next === null ? null : 'إن شاء';
   const known = whole.get(word);

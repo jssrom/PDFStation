@@ -34,7 +34,7 @@ test('several files are repaired in one go, with a report', async ({ page }) => 
 test('the menu is short, specialists find theirs in one group, and exams are one tool', async ({ page }) => {
   await page.goto('/?lang=en');
   await page.locator('.intent-header .btn').click();
-  await expect(page.locator('.sidebar-count:visible')).toHaveText('42 tools');
+  await expect(page.locator('.sidebar-count:visible')).toHaveText('43 tools');
   const more = page.locator('[data-testid="specialist-tools"]:visible');
   await expect(more.getByRole('button', { name: 'Make a Portfolio', exact: true })).toHaveCount(0);
   await more.locator('.sidebar-group-toggle').click();

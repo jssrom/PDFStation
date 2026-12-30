@@ -211,6 +211,8 @@ export interface PageMoves {
   /** Drawings that are seen in a mirror afterwards: what stood at x stands at this number less x. */
   readonly mirrored: ReadonlyMap<number, number>;
   readonly pictures: ReadonlyMap<number, number>;
+  /** Drawings that go somewhere else on the page or get another width, such as the line under a word. */
+  readonly reshaped?: ReadonlyMap<number, Matrix6>;
   /** Pictures that are seen in a mirror, given as in `mirrored`. */
   readonly shadows: ReadonlyMap<number, number>;
   /** Lone brackets that have to face the other way. They are drawn in a mirror, at the place where they go. */
@@ -295,6 +297,8 @@ function changesOf(program: PageProgram, page: PageLetters, moves: PageMoves): {
   program.draws.forEach(({ step: place }, step) => {
     const [by, axis, seen] = [moves.drawings.get(step) ?? 0, moves.mirrored.get(step), matrices.get(step)];
     if (moves.earlier.has(step) || seen === undefined) return;
+    const other = moves.reshaped?.get(step);
+    if (other !== undefined) { wanted.set(place, { seen, by: other }); return; }
     if (axis !== undefined) wanted.set(place, { seen, by: [-1, 0, 0, 1, axis, 0] });
     else if (by !== 0) wanted.set(place, { seen, by: [1, 0, 0, 1, by, 0] });
   });

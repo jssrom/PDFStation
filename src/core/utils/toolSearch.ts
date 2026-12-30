@@ -30,7 +30,7 @@ const EVERYDAY_WORDS: readonly (readonly [words: string, tools: readonly ActiveW
   ['بوربوينت|باوربوينت|عرض|شرائح|سلايدات|powerpoint|ppt|pptx|slides', ['pdf-to-powerpoint', 'office-to-pdf', 'nup-handout']],
   // Writing on the page
   ['كتابه|اكتب|كتابه علي|اكتب علي|اضافه نص|اضافه كلام|write|write on|type|add text|fill|عبي|تعبئه|استماره|نموذج|form', ['type-and-fill', 'fill-acroform']],
-  ['تعديل|عدل|تعديل النص|عدل النص|تغيير كلمه|غير كلمه|تصحيح|edit|edit text|change text|correct', ['fix-typo', 'type-and-fill', 'pdf-to-word']],
+  ['تعديل|عدل|تعديل النص|عدل النص|تغيير كلمه|غير كلمه|تعديل فقره|فقره|احذف كلمه|حذف سطر|تصحيح|edit|edit text|change text|correct', ['edit-text', 'fix-typo', 'pdf-to-word']],
   ['فحص الطمس|فحص الحجب|تحت المربع|نص مخفي|مخفي|تسريب|check redaction|redaction check|under the box|hidden text|leak|unredact', ['check-redaction']],
   ['توقيع|امضاء|امضي|وقع|اوقع|signature|sign|autograph', ['sign-handwritten', 'smart-signature-lines', 'verify-signature']],
   ['فحص التوقيع|فحص توقيع|التحقق من التوقيع|تاكد من التوقيع|هل التوقيع صحيح|signature check|check signature|verify signature|is it signed', ['verify-signature']],

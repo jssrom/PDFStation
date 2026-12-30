@@ -68,8 +68,8 @@ describe('the Arabic sample and "Fix everything"', () => {
     const report = await check('public/samples/arabic-sample.pdf');
     const kinds = new Set(report.findings.flatMap((f) => f.kinds));
     for (const kind of ['side', 'order', 'table', 'font', 'digits', 'spelling', 'broken'] as const) expect(kinds).toContain(kind);
-    expect(improvements(report, true)).toEqual(['5 أخطاء في الهمزة', '3 كلمات بخط آخر', 'أرقام بشكلين']);
-    expect(improvements(report, false)).toEqual(['5 hamza mistakes', '3 words in another font', 'two kinds of digits']);
+    expect(improvements(report, true)).toEqual(['5 أخطاء إملائية', '3 كلمات بخط آخر', 'أرقام بشكلين']);
+    expect(improvements(report, false)).toEqual(['5 spelling mistakes', '3 words in another font', 'two kinds of digits']);
   });
 
   it('takes one kind of digits, and leaves the design of the page to the person', async () => {

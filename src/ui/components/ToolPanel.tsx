@@ -56,6 +56,7 @@ const PageMarksPanel = lazy(() => import('./PageMarksPanel').then((m) => ({ defa
 const MakeFormPanel = lazy(() => import('./MakeFormPanel').then((m) => ({ default: m.MakeFormPanel })));
 const FixScanPanel = lazy(() => import('./FixScanPanel').then((m) => ({ default: m.FixScanPanel })));
 const DirectionBatch = lazy(() => import('./DirectionBatch').then((m) => ({ default: m.DirectionBatch })));
+const EditTextPanel = lazy(() => import('./EditTextPanel').then((m) => ({ default: m.EditTextPanel })));
 const DirectionPanel = lazy(() => import('./DirectionPanel').then((m) => ({ default: m.DirectionPanel })));
 const RedactionCheckPanel = lazy(() => import('./RedactionCheckPanel').then((m) => ({ default: m.RedactionCheckPanel })));
 const SignatureCheckPanel = lazy(() => import('./SignatureCheckPanel').then((m) => ({ default: m.SignatureCheckPanel })));
@@ -406,6 +407,10 @@ export function ToolPanel(props: ToolPanelProps) {
         />
         </>
       );
+    }
+
+    if (activeTool === 'edit-text') {
+      return <EditTextPanel docKey={props.selectedDocId} fileName={props.activeDocName ?? 'document.pdf'} busy={props.busy} loadPdfBuffer={props.loadActivePdfBuffer} onRunOperation={props.onRunOperation} onSwitchTool={props.onSwitchToolMode} />;
     }
 
     if (activeTool === 'mark-pdf' || activeTool === 'make-form' || activeTool === 'fix-scan') {

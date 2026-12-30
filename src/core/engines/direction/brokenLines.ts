@@ -53,7 +53,7 @@ export function ungarbled(text: string): string | null {
 // --- Reading a line in both ways ----------------------------------------------------------------------------------
 
 const seen = (line: TextLine): readonly Cluster[] => line.clusters;
-const textOf = (page: PageLetters, c: Cluster): string => {
+export const textOf = (page: PageLetters, c: Cluster): string => {
   const [main, ...marks] = [...c.letters].sort((a, b) => (page.letters[b]?.width ?? 0) - (page.letters[a]?.width ?? 0));
   const read = (i: number | undefined): string => { const l = page.letters[i ?? -1]; const own = lettersOfSign(l); return own.length > 0 ? own : plainLetters(l?.text ?? ''); };
   return `${read(main)}${marks.map(read).join('')}`;

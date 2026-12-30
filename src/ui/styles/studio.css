@@ -498,3 +498,24 @@ button,input,select,textarea,optgroup{font-family:inherit}
 .direction-batch__row--failed{border-inline-start:3px solid var(--status-warn)}
 .direction-batch summary{cursor:pointer;font-size:var(--text-sm);padding-block:6px}
 .direction-batch h3{margin:8px 0 0;font-size:var(--text-base)}
+
+/* Edit Text: the page with its paragraphs, and the box to type in. */
+.edit-text{display:grid;gap:12px;max-inline-size:48rem}
+.edit-text>p,.edit-text__lead{margin:0}
+.edit-text__page{position:relative;border:1px solid var(--border-subtle);border-radius:8px;overflow:hidden;background:#fff}
+.edit-text__page img{display:block;inline-size:100%;block-size:auto}
+.edit-text__compare{position:absolute;inset-block-end:8px;inset-inline-end:8px;background:var(--surface-card);box-shadow:0 1px 4px rgb(0 0 0/.2)}
+/* Room around the words, so that the frame does not cut through dots and vowel marks. */
+.edit-text__paragraph{position:absolute;box-sizing:content-box;margin:-4px -5px;padding:3px 4px;min-block-size:0;border:1px dashed color-mix(in srgb,var(--brand) 30%,transparent);border-radius:3px;background:transparent;cursor:text;outline-offset:2px}
+.edit-text__paragraph:hover{background:color-mix(in srgb,var(--brand) 10%,transparent)}
+.edit-text__paragraph.is-changed{border:1px solid var(--status-safe);background:color-mix(in srgb,var(--status-safe) 8%,transparent)}
+.edit-text__paragraph.is-chosen{border:1px solid var(--brand);box-shadow:0 0 0 1px var(--brand);background:color-mix(in srgb,var(--brand) 8%,transparent)}
+.edit-text__paragraph.is-locked{border-color:transparent;cursor:not-allowed}
+.edit-text__box{display:grid;gap:8px;padding:12px;border:1px solid var(--brand);border-radius:12px;background:var(--surface-card)}
+.edit-text__box textarea{line-height:1.7;resize:vertical}
+.edit-text__box p{margin:0}
+.edit-text__list{list-style:none;margin:0;padding:0;display:grid}
+.edit-text__list li{display:flex;align-items:center;gap:10px;padding-block:8px;border-block-start:1px solid var(--border-subtle)}
+.edit-text__place{flex:1 1 0;min-inline-size:0;display:grid;gap:2px;min-block-size:44px;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.edit-text__place small{color:var(--text-secondary);font-size:var(--text-sm)}
+.edit-text__place bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

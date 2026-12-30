@@ -201,6 +201,8 @@ export class LetterCollector {
     page.letters.forEach((l, i) => {
       const digit = l.own === null ? l.text : l.own.kind === 'digit' ? l.own.char : '';
       if (l.visible && l.level && l.unit > 0 && /^[0-9\u0660-\u0669]$/.test(digit)) this.keep(page, pageIndex, written, `${digit}|digit`, [i], l.width, '  ', null, draw);
+      // Arabic punctuation, to write it where an English mark stands.
+      if (l.visible && l.level && l.unit > 0 && l.outline === null && /^[\u060C\u061B\u061F]$/.test(l.text)) this.keep(page, pageIndex, written, `${l.text}|sign`, [i], l.width, '  ', null, draw);
     });
   }
 
@@ -222,7 +224,7 @@ export class LetterCollector {
       placed.push({ font: ref, code: w.code, text: l.text, ...(plain.length > 0 && plain !== l.text ? { plain } : {}), x: rounded((l.x - first.x) / first.unit), y: rounded((first.y - l.y) / first.size), width: rounded(advance) });
     });
     if (placed.length !== signs.length) return null;
-    face.letters += key.endsWith('|digit') ? 0 : 1;
+    face.letters += /\|(?:digit|sign)$/.test(key) ? 0 : 1;
     face.pages.add(pageIndex);
     for (const p of placed) face.fonts.add(p.font);
     // Some fonts set a letter lower before certain others. Such a shape fits nowhere else.

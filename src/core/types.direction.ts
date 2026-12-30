@@ -23,8 +23,10 @@ export type DirectionKind =
   | 'font'
   /** Numbers written as 123 in a file that uses ١٢٣, or the other way round. */
   | 'digits'
-  /** A mistake with the hamza, such as "إستخدام". */
+  /** A spelling mistake, such as "إستخدام" or "هذة". */
   | 'spelling'
+  /** An English comma, semicolon or question mark in an Arabic sentence. */
+  | 'marks'
   /** Letters that are not joined, or run from left to right, or boxes instead of letters. */
   | 'broken'
   /** Arabic that was written as Western text: "ãÍãÏ". */
@@ -62,7 +64,7 @@ export interface DirectionFinding {
   readonly level: 'fix' | 'choice' | 'look';
   readonly reason: DirectionReason | null;
   /** For words that are written anew: what they change from and to, and how many of all can be changed. */
-  readonly change?: { readonly from: string; readonly to: string; readonly can: number; readonly all: number };
+  readonly change?: { readonly from: string; readonly to: string; readonly can: number; readonly all: number; /** The word is also right, in a rarer meaning. Never ticked together with others. */ readonly doubtful?: boolean };
 }
 
 /** How the Arabic lines of a page or a file stand: what most of them do helps to judge a single line. */

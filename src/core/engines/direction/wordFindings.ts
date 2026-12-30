@@ -2,22 +2,22 @@ import type { DirectionFinding, FaceLetters, FileLetters } from '../../types.dir
 import { findBroken, type BrokenLine } from './brokenLines';
 import { planChanges, type LineChange, type WordChange } from './changeWords';
 import { isLatinLetter } from './directionRules';
-import { LetterCollector, lookOfFont, spell, spellText, textOfWord, wordsOfLine, type PageWord, type Spelled, type WrittenLetter } from './fileLetters';
+import { LetterCollector, lookOfFont, markKey, spell, spellText, textOfWord, wordsOfLine, type PageWord, type Spelled, type WrittenLetter } from './fileLetters';
 import { isSameDrawing } from './letterPictures';
 import type { Cluster, TextLine } from './lineLayout';
 import { canWrite, type PageProgram } from './moveInFile';
 import { boxOf, isArabicLine, paragraphsOf, type PageLook, type SeenLine } from './pageLook';
 import { languageOfText } from '../../utils/arabicLanguages';
-import { correctSpelling } from './spellingRules';
+import { correctSpelling, doubtfulSpelling } from './spellingRules';
 
 /**
  * Words that can be written anew with the letters the file already has: words in another font, numbers in
- * the other style, mistakes with the hamza, and years that stand the wrong way round. All of them are
+ * the other style, spelling mistakes, English commas in Arabic sentences, and years that stand the wrong way round. All of them are
  * offers: they start without a tick.
  */
 
-type Kind = 'font' | 'digits' | 'spelling' | 'range';
-interface Found { readonly kind: Kind; /** The same on every page and at every look, so that a tick stays with it. */ readonly key: string; readonly line: SeenLine; readonly letters: readonly number[]; readonly x0: number; readonly x1: number; readonly from: string; readonly to: string; readonly word: PageWord | null }
+type Kind = 'font' | 'digits' | 'spelling' | 'marks' | 'range';
+interface Found { readonly kind: Kind; /** The same on every page and at every look, so that a tick stays with it. */ readonly key: string; readonly line: SeenLine; readonly letters: readonly number[]; readonly x0: number; readonly x1: number; readonly from: string; readonly to: string; readonly word: PageWord | null; readonly doubtful?: boolean }
 
 const faceKey = (f: Pick<FaceLetters, 'family' | 'bold' | 'italic'>): string => LetterCollector.faceKey(f);
 const faceBy = (letters: FileLetters, family: string, like: Pick<FaceLetters, 'bold' | 'italic'>): FaceLetters | undefined => letters.faces.find((f) => f.family === family && f.bold === like.bold && f.italic === like.italic);
@@ -32,7 +32,7 @@ function looksTheSame(collector: LetterCollector, a: string, b: string): boolean
     const other = collector.faces.get(LetterCollector.faceKey({ ...face.look, family: b }));
     if (other === undefined || key.length === 0) continue;
     for (const shape of face.shapes.keys()) {
-      if (/\|(?:digit|mark)$/.test(shape)) continue;
+      if (/\|(?:digit|mark|sign)$/.test(shape)) continue;
       const [p, q] = [collector.picturesOf(face, shape)[0]?.picture, collector.picturesOf(other, shape)[0]?.picture];
       if (p === undefined || p === null || q === undefined || q === null) continue;
       all += 1;
@@ -88,9 +88,38 @@ function belongsToName(line: TextLine, { clusters }: Digits): boolean {
 /** Two numbers of four digits with a dash between them, the larger one on the left. */
 export const mayTurnYears = (look: PageLook): boolean => look.lines.some((s) => isArabicLine(s) && /\d{4}\s*[-\u2013\u2014]\s*\d{4}/.test(toWestern(s.line.clusters.map((c) => c.char).join(''))));
 
+// --- English marks in Arabic sentences ---------------------------------------------------------------------------
+
+const ARABIC_MARKS: Readonly<Record<string, string>> = { ',': '\u060C', ';': '\u061B', '?': '\u061F' };
+
+/** Commas and question marks that belong to Arabic words. Those of numbers, English names and web addresses stay. */
+export function englishMarks(line: TextLine): readonly Cluster[] {
+  return line.clusters.filter((c, i) => {
+    if (c.kind !== 'mark' || ARABIC_MARKS[c.char] === undefined) return false;
+    const [left, right] = [line.clusters[i - 1], line.clusters[i + 1]];
+    const spaceLeft = left === undefined || left.kind === 'space' || c.x0 - left.x1 > c.size * 0.14;
+    const spaceRight = right === undefined || right.kind === 'space' || right.x0 - c.x1 > c.size * 0.14;
+    const before = line.clusters.slice(i + 1).find((o) => o.kind !== 'space');
+    const after = line.clusters.slice(0, i).findLast((o) => o.kind !== 'space');
+    // "????" is what is left of a lost word.
+    if (before === undefined || (c.char === '?' && (left?.char === '?' || right?.char === '?'))) return false;
+    // A mark that stands alone between two words is spoken about, not used: "ضع ? مكان الحرف".
+    if (spaceRight && after !== undefined) return false;
+    if (before.kind === 'arabic') return after === undefined || after.kind === 'arabic' || spaceLeft || (after.kind === 'mark' && after.char !== c.char);
+    if (!spaceLeft) return false;
+    return after?.kind === 'arabic' || (after === undefined && c.char !== ';');
+  });
+}
+
 function findOn(look: PageLook, written: readonly (WrittenLetter | null)[], letters: FileLetters, anew: ReadonlySet<SeenLine>): readonly Found[] {
   const out: Found[] = [];
   const isArabic = languageOfText(look.items.map((it) => it.text).join(' ')) === 'ar';
+  /** "شكراً" can be written "شكرا" where the font of the file has no sign for the two strokes. */
+  const withKnownMarks = (word: string, font: WrittenLetter['font']): string => {
+    const face = letters.faces.find((f) => faceKey(f) === LetterCollector.faceKey(lookOfFont(font)));
+    const [mark] = /[\u064B\u0650]/.exec(word) ?? [];
+    return mark === undefined || word.includes('\u0621') || face === undefined || face.shapes[markKey(mark)] !== undefined ? word : word.replace(mark, '');
+  };
   for (const s of look.lines) {
     if (anew.has(s)) continue;
     const words = wordsOfLine(look.page, s.line);
@@ -101,12 +130,16 @@ function findOn(look: PageLook, written: readonly (WrittenLetter | null)[], lett
       const { family } = lookOfFont(own.font);
       if (letters.otherFonts.includes(family)) out.push({ ...place, kind: 'font', key: `f${String(letters.otherFonts.indexOf(family))}`, from: family, to: letters.mainFont });
       const text = textOfWord(word);
-      const next = words[i - 1];
       // Only the very next word counts, not one behind a word that could not be read.
-      const beside = next !== undefined && !s.line.clusters.some((c) => c.kind !== 'space' && c.x0 > next.x1 - 0.5 && c.x1 < word.x0 + 0.5);
-      const correct = !isArabic ? null : correctSpelling(text, beside ? textOfWord(next) : null);
-      if (correct !== null) out.push({ ...place, kind: 'spelling', key: `h${text}`, from: text, to: correct });
+      const textBeside = (left: PageWord | undefined, right: PageWord | undefined, wanted: PageWord | undefined): string | null =>
+        left === undefined || right === undefined || wanted === undefined || s.line.clusters.some((c) => c.kind !== 'space' && c.x0 > left.x1 - 0.5 && c.x1 < right.x0 + 0.5) ? null : textOfWord(wanted);
+      const correct = !isArabic ? null : correctSpelling(text, textBeside(words[i - 1], word, words[i - 1]), textBeside(word, words[i + 1], words[i + 1]));
+      const doubtful = !isArabic || correct !== null ? null : doubtfulSpelling(text);
+      // The same word can be right in one place and wrong in another, and then it is two findings.
+      if (correct !== null) { const to = withKnownMarks(correct, own.font); out.push({ ...place, kind: 'spelling', key: correct === correctSpelling(text, null) ? `h${text}` : `h${text}:${correct}`, from: text, to }); }
+      if (doubtful !== null) out.push({ ...place, kind: 'spelling', key: `h?${text}`, from: text, to: doubtful, doubtful: true });
     });
+    if (isArabic && isArabicLine(s)) for (const c of englishMarks(s.line)) out.push({ kind: 'marks', key: `,${c.char}`, line: s, letters: c.letters, x0: c.x0, x1: c.x1, from: c.char, to: ARABIC_MARKS[c.char] ?? c.char, word: null });
     const numbers = numbersOf(s.line);
     if (letters.digits !== null && (isArabicLine(s) || (s.signs.latin === 0 && s.signs.arabic === 0))) {
       // Both ways are offered. Which of them the file should have is a matter of taste.
@@ -165,6 +198,16 @@ function spellNumber(digits: string, faces: readonly FaceLetters[]): Spelled | n
   return null;
 }
 
+/** A comma, from the font of the text if it has one, or else from another font of the file or the app. */
+function spellMark(mark: string, faces: readonly FaceLetters[], other: ((mark: string) => Spelled | null) | null): Spelled | null {
+  for (const face of faces) {
+    const [shape] = face.shapes[`${mark}|sign`] ?? [];
+    if (shape !== undefined) return { signs: shape.signs, width: shape.width };
+  }
+  // While the file is only being checked, it is enough to know about how wide it will be.
+  return other === null ? { signs: [], width: mark === '\u061F' ? 0.45 : 0.28 } : other(mark);
+}
+
 /** Two words written with a space between them. */
 function spellPhrase(text: string, face: FaceLetters): Spelled | null {
   let out: Spelled = { signs: [], width: 0 };
@@ -187,7 +230,7 @@ export interface PageWords {
 
 const FAR_FROM_USUAL = 1.45;
 
-export function findWords(look: PageLook, program: PageProgram, written: readonly (WrittenLetter | null)[], letters: FileLetters, refOf: (w: WrittenLetter) => string | null, isOpen: (letters: readonly number[]) => boolean): PageWords {
+export function findWords(look: PageLook, program: PageProgram, written: readonly (WrittenLetter | null)[], letters: FileLetters, refOf: (w: WrittenLetter) => string | null, isOpen: (letters: readonly number[]) => boolean, otherMarks: ((mark: string) => Spelled | null) | null = null): PageWords {
   const broken = findBroken(look);
   const found = findOn(look, written, letters, new Set(broken.map((b) => b.line)));
   const idOf = (f: Found): string => `${String(look.pageIndex)}-${f.key}`;
@@ -204,6 +247,7 @@ export function findWords(look: PageLook, program: PageProgram, written: readonl
     if (f === undefined || own === undefined) return null;
     if (f.kind === 'range') return turnedRange(look, written, f, refOf);
     if (f.kind === 'digits') return spellNumber(f.to, [own, ...letters.faces.filter((o) => o !== own && o.bold === own.bold && !o.italic).sort((a, b) => Number(b.family === letters.mainFont) - Number(a.family === letters.mainFont))]);
+    if (f.kind === 'marks') return spellMark(f.to, [own, ...letters.faces.filter((o) => o !== own).sort((a, b) => Number(b.bold === own.bold) - Number(a.bold === own.bold))], otherMarks);
     const face = all.some((o) => o.kind === 'font') ? faceBy(letters, letters.mainFont, own) : own;
     const spelling = all.find((o) => o.kind === 'spelling');
     if (face === undefined || f.word === null) return null;
@@ -273,10 +317,10 @@ export function findWords(look: PageLook, program: PageProgram, written: readonl
     const [x0, y0, x1, y1] = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
     const words = list.map((f) => (f.word === null ? f.from : textOfWord(f.word)));
     return {
-      id: first === undefined ? '' : idOf(first), pageIndex: look.pageIndex, kinds: [first?.kind ?? 'font'], text: first?.kind === 'spelling' || first?.kind === 'range' ? first.to : wordsInOrder(list, words),
+      id: first === undefined ? '' : idOf(first), pageIndex: look.pageIndex, kinds: [first?.kind ?? 'font'], text: first?.kind === 'spelling' || first?.kind === 'range' || first?.kind === 'marks' ? first.to : wordsInOrder(list, words),
       box: { x: x0 / width, y: y0 / height, w: (x1 - x0) / width, h: (y1 - y0) / height },
       level: can > 0 ? 'choice' : 'look', reason: can > 0 ? 'your-choice' : crowded.has(first?.key ?? '') ? 'no-space' : 'no-letters',
-      change: { from: first?.kind === 'digits' ? '' : first?.from ?? '', to: first?.kind === 'digits' ? (first.key === 'n1' ? '123' : '١٢٣') : first?.to ?? '', can, all: list.length },
+      change: { from: first?.kind === 'digits' ? '' : first?.from ?? '', to: first?.kind === 'digits' ? (first.key === 'n1' ? '123' : '١٢٣') : first?.to ?? '', can, all: list.length, ...(first?.doubtful === true ? { doubtful: true } : {}) },
     };
   });
 

@@ -25,6 +25,7 @@ import {
 } from '@core/utils/uxPolishBatch3Utils';
 import { ArabicScoreAfter } from './ArabicScore';
 import { Icon } from './Icon';
+import { EditTextSummary } from './EditTextSummary';
 import { LeftAsItWas } from './LeftAsItWas';
 import { ReadabilityLoupeModal } from './ReadabilityLoupeModal';
 import { ResultThumbnail } from './ResultThumbnail';
@@ -370,6 +371,7 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         </ul>
       )}
 
+      {result.editText?.mode === 'write' && <EditTextSummary result={result.editText} isAr={isAr} />}
       {result.direction?.mode === 'fix' && (
         <ul className="scan-summary">
           {result.direction.fixedCount > 0 && <li>{isAr ? `أُعيد إلى مكانه: ${String(result.direction.fixedCount)}. الحروف والخطوط كما هي.` : `Put back in place: ${String(result.direction.fixedCount)}. Letters and fonts are the same.`}</li>}

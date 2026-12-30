@@ -2,7 +2,7 @@ import type { DirectionKind, DirectionReport } from '../types.direction';
 import { listOfPages, wholeFileOffers } from './directionText';
 
 /** One number for how well the Arabic of a file is written, and what it lost points for. */
-export interface ScoreLine { readonly id: 'direction' | 'letters' | 'lost' | 'spelling' | 'digits' | 'fonts' | 'missing' | 'marking'; readonly points: number; readonly pages: readonly number[] }
+export interface ScoreLine { readonly id: 'direction' | 'letters' | 'lost' | 'spelling' | 'marks' | 'digits' | 'fonts' | 'missing' | 'marking'; readonly points: number; readonly pages: readonly number[] }
 export interface ArabicScore { readonly score: number; readonly lines: readonly ScoreLine[] }
 
 const PLACES: readonly DirectionKind[] = ['order', 'side', 'cells', 'bullet', 'brackets', 'sign', 'table', 'range'];
@@ -24,8 +24,10 @@ export function arabicScore(report: DirectionReport): ArabicScore | null {
   const letters = of(['broken', 'garbled']);
   if (letters.length > 0) take('letters', Math.max(10, 50 * (pagesOf(letters).length / pages.size)), pagesOf(letters));
   if (report.lostPages.length > 0) take('lost', Math.max(10, 40 * (report.lostPages.length / pages.size)), report.lostPages);
-  const spelling = of(['spelling']);
+  const spelling = of(['spelling']).filter((f) => f.change?.doubtful !== true);
   if (spelling.length > 0) take('spelling', Math.max(1, 10 * share(spelling.reduce((n, f) => n + (f.change?.all ?? 1), 0), 2)), pagesOf(spelling));
+  const marks = of(['marks']);
+  if (marks.length > 0) take('marks', Math.max(1, 4 * share(marks.reduce((n, f) => n + (f.change?.all ?? 1), 0), 4)), pagesOf(marks));
   if (report.otherDigits !== null) take('digits', 4, report.otherDigits.pages);
   const offered = wholeFileOffers(report, true).some((o) => o.id.startsWith('font-'));
   // Lines that this app wrote again are in its own font. That is no fault of the file.
@@ -40,7 +42,8 @@ const NAMES: Readonly<Record<ScoreLine['id'], readonly [string, string]>> = {
   direction: ['سطور أو جداول باتجاه خاطئ', 'Lines or tables that run the wrong way'],
   letters: ['حروف منفصلة أو معكوسة أو رموز', 'Separated, reversed or garbled letters'],
   lost: ['كلمات تحولت إلى ????', 'Words that became ????'],
-  spelling: ['أخطاء في الهمزة', 'Hamza mistakes'],
+  spelling: ['أخطاء إملائية', 'Spelling mistakes'],
+  marks: ['علامات ترقيم إنجليزية', 'English punctuation marks'],
   digits: ['أرقام 123 و١٢٣ معاً', 'Both 123 and ١٢٣'],
   fonts: ['أكثر من خط عربي بلا حاجة', 'Stray Arabic fonts'],
   missing: ['خطوط غير مضمّنة في الملف', 'Fonts that are not inside the file'],

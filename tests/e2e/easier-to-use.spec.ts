@@ -30,7 +30,7 @@ test('an Arabic file is checked by itself, repaired with one button, and goes on
   await openFromStart(page, SAMPLE);
   const arabic = page.getByTestId('arabic-in-file');
   await expect(arabic).toContainText('The Arabic in this file can be fixed', { timeout: 30_000 });
-  await expect(arabic).toContainText('5 hamza mistakes, 3 words in another font, two kinds of digits');
+  await expect(arabic).toContainText('5 spelling mistakes, 3 words in another font, two kinds of digits');
   expect(await problems(page, '[data-testid="file-start"]')).toEqual([]);
 
   await arabic.getByRole('button', { name: 'See and fix' }).click();
@@ -111,7 +111,7 @@ test('one search and one Settings button, and the full list starts with the most
   await expect(page.getByRole('combobox', { name: 'Language' })).toHaveCount(0);
 
   await page.getByRole('button', { name: /All Tools/ }).first().click();
-  await expect(page.getByRole('group', { name: 'Most used' }).locator('.tool-tab')).toHaveCount(15);
+  await expect(page.getByRole('group', { name: 'Most used' }).locator('.tool-tab')).toHaveCount(16);
   if (!isMobile) return;
   // On phones the list is a sheet over the start page, which stays as it is.
   await page.getByRole('button', { name: 'Close', exact: true }).click();
@@ -122,5 +122,5 @@ test('the Arabic tools try themselves on an Arabic sample', async ({ page }) => 
   await start(page, 'ar', '/?tool=fix-arabic-direction');
   await page.getByRole('button', { name: 'جرّب بملف تجريبي' }).click();
   await expect(page.getByTestId('fix-direction').getByRole('button', { name: /أصلح كل شيء/ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('fix-direction')).toContainText('5 أخطاء في الهمزة');
+  await expect(page.getByTestId('fix-direction')).toContainText('5 أخطاء إملائية');
 });

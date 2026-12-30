@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { asDocumentId, type JobId } from '@core/types';
 import type { DirectionFinding, DirectionOperation, DirectionReport } from '@core/types.direction';
 import type { ActiveWorkspaceTool } from '@core/types.unified';
-import { changeLine, everythingToFix, fileOffers, improvements, isOffer, joinWords, kindName, listOfPages, problemsInArabic, readable, readyList, reasonText } from '@core/utils/directionText';
+import { changeLine, everythingToFix, fileOffers, improvements, isDoubtful, isOffer, joinWords, kindName, listOfPages, problemsInArabic, readable, readyList, reasonText } from '@core/utils/directionText';
 import { arabicScore } from '@core/utils/arabicScore';
 import { leftOver } from '@core/utils/directionLeft';
 import { localizeToolboxError } from '@core/utils/errorLocalizer';
@@ -177,7 +177,7 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
                         : <><span className="direction-text" dir="rtl" lang="ar">{readable(f.text)}</span>
                           <small>{f.kinds.map((k) => kindName(k, isAr)).join(' · ')}</small>
                           {changeLine(f, isAr) !== null && <small>{changeLine(f, isAr)}</small>}</>}
-                      {(f.level === 'look' || (f.level === 'choice' && (!isOffer(f) || f.kinds.includes('layout')))) && <small className="direction-reason">{reasonText(f, isAr)}</small>}
+                      {(f.level === 'look' || (f.level === 'choice' && (!isOffer(f) || f.kinds.includes('layout') || isDoubtful(f)))) && <small className="direction-reason">{reasonText(f, isAr)}</small>}
                     </span>
                   </label>
                 </li>
@@ -233,8 +233,8 @@ function Found({ docKey, fileName, report, busy, loadPdfBuffer, onRunOperation, 
         <summary>{isAr ? 'ما الذي لا تغيّره هذه الأداة؟' : 'What does this tool leave alone?'}</summary>
         <p className="field-hint">
           {isAr
-            ? 'الكلمات والخطوط وشكل الأرقام تبقى كما هي ما لم تضع علامة على تغييرها. وتبقى الألوان، والفقرات الإنجليزية، والنص في الوسط. الصور والأسهم والمربعات تبقى في مكانها ما لم تختر قلب التصميم. قائمة الهمزة فيها الأخطاء المعروفة فقط، وليست مدققاً إملائياً كاملاً. ولا تترجم الأداة شيئاً، ولا يمكنها إعادة نص تحوّل إلى ????. وإذا وقف رقم في طرف السطر فقد لا يُعرف هل هو أوله أم آخره: انظر إلى الصورة قبل أن تحفظ.'
-            : 'Words, fonts and the way numbers are written stay the same unless you tick a change. Colours, English paragraphs and centred text always stay. Pictures, arrows and boxes stay where they are unless you choose to turn the design around. The hamza list holds well-known mistakes only; it is not a full spell checker. Nothing is translated, and text that became ???? cannot be brought back. When a number stands at the edge of a line, it can be impossible to tell whether it comes first or last: look at the picture before you save.'}
+            ? 'الكلمات والخطوط وشكل الأرقام تبقى كما هي ما لم تضع علامة على تغييرها. وتبقى الألوان، والفقرات الإنجليزية، والنص في الوسط. الصور والأسهم والمربعات تبقى في مكانها ما لم تختر قلب التصميم. قائمة الإملاء فيها الأخطاء المعروفة فقط، وليست مدققاً إملائياً كاملاً. ولا تترجم الأداة شيئاً، ولا يمكنها إعادة نص تحوّل إلى ????. وإذا وقف رقم في طرف السطر فقد لا يُعرف هل هو أوله أم آخره: انظر إلى الصورة قبل أن تحفظ.'
+            : 'Words, fonts and the way numbers are written stay the same unless you tick a change. Colours, English paragraphs and centred text always stay. Pictures, arrows and boxes stay where they are unless you choose to turn the design around. The spelling list holds well-known mistakes only; it is not a full spell checker. Nothing is translated, and text that became ???? cannot be brought back. When a number stands at the edge of a line, it can be impossible to tell whether it comes first or last: look at the picture before you save.'}
         </p>
       </details>
     </>

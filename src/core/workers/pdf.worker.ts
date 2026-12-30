@@ -342,6 +342,10 @@ async function dispatchOperation(
     const { executeDirection } = await import('../engines/direction/directionEngine');
     return { jobId, tool: op.tool, durationMs: duration(), ...(await executeDirection(op, sourceBuffers, onProgress)) };
   }
+  if (op.tool === 'edit-text') {
+    const { executeEditText } = await import('../engines/paragraph/editTextEngine');
+    return { jobId, tool: op.tool, durationMs: duration(), ...(await executeEditText(op, sourceBuffers, onProgress)) };
+  }
   if (op.tool === 'mark-pdf' || op.tool === 'make-form') {
     const res = op.tool === 'mark-pdf'
       ? await (await import('../engines/everyday/pageMarksEngine')).executeMarkPdf(op, sourceBuffers, onProgress)

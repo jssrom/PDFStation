@@ -6,7 +6,7 @@ import { ungarbled } from '@core/engines/direction/brokenLines';
 import { executeDirection } from '@core/engines/direction/directionEngine';
 import { asDocumentId } from '@core/types';
 import type { DirectionFinding, DirectionOperation, DirectionReport } from '@core/types.direction';
-import { fileOffers } from '@core/utils/directionText';
+import { everythingToFix, fileOffers } from '@core/utils/directionText';
 import { setBundledArabicFontBytesForTesting } from '@core/utils/localArabicFontLoader';
 
 const id = asDocumentId('d');
@@ -38,7 +38,27 @@ describe('words written with the letters of the file', () => {
     expect(report.letters?.otherFonts).toEqual(['Amiri']);
     expect(report.findings.filter((f) => f.level === 'fix')).toEqual([]);
     expect(report.findings.filter(isKind('spelling')).map((f) => f.change?.to).sort()).toEqual(['إرسال', 'إلى', 'إن شاء', 'الأول', 'الإدارة', 'الاجتماع', 'استخدام', 'شيء'].sort());
-    expect(fileOffers(report, false).map((o) => o.label)).toEqual(['Use one font: \u2068Amiri\u2069 → \u2068Tajawal\u2069', 'Write all numbers like this: 123', 'Correct hamza mistakes (8)']);
+    expect(fileOffers(report, false).map((o) => o.label)).toEqual(['Use one font: \u2068Amiri\u2069 → \u2068Tajawal\u2069', 'Write all numbers like this: 123', 'Correct spelling mistakes (8)']);
+  });
+
+  it('corrects everyday mistakes and English punctuation, and asks about words that can be right', async () => {
+    const source = fixture('chrome-spelling');
+    const report = await check(source);
+    const found = report.findings.filter((f) => isKind('spelling')(f) || isKind('marks')(f));
+    expect(found.find((f) => f.change?.from === ',')?.change).toMatchObject({ to: '،', can: 5, all: 5 });
+    expect(found.filter((f) => f.change?.doubtful === true).map((f) => f.change?.to)).toEqual(['مدرسة']);
+    // The doubtful word is not among those that are corrected together.
+    const together = new Set(everythingToFix(report));
+    expect(found.filter((f) => together.has(f.id) && f.change?.doubtful === true)).toEqual([]);
+    const { direction, text } = await change(source, report, (f) => together.has(f.id));
+    expect(direction.unchangedPages).toEqual([]);
+    expect(text).toContain('في هذه السنة زار الطلاب المتحف، ثم كتبوا تقريراً عن الرحلة. الطالب الذي حضر أولاً هو ابن المدير، وقال إن الزيارة ضرورة لكل صف. هل كانت الرحلة مفيدة؟ نعم،');
+    expect(text).toContain('برنامج Word, Excel');
+    expect(text).toContain('1,250');
+    expect(text).toContain('كل مدرسة كبيرة لها حافلة؛');
+    expect(text).toContain('شكر الطالب مدرسه ووالده');
+    // Three marks do not bring a whole font along.
+    expect((await change(source, report, isKind('marks'))).file.byteLength).toBeLessThan(source.byteLength + 6000);
   });
 
   it('puts words of another font into the font of the file', async () => {
