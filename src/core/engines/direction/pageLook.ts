@@ -159,15 +159,17 @@ function endWord(line: TextLine): number {
   return body.length === 0 ? 0 : Math.max(width(body), width([...body].reverse()));
 }
 
-/** Lines that belong to one paragraph, from top to bottom. */
-export function paragraphsOf(lines: readonly SeenLine[]): readonly (readonly SeenLine[])[] {
+const sameScript = (a: SeenLine, b: SeenLine): boolean => (a.signs.arabic === 0) === (b.signs.arabic === 0);
+
+/** Lines that belong to one paragraph, from top to bottom. `alike` tells whether two lines can go together at all. */
+export function paragraphsOf(lines: readonly SeenLine[], alike = sameScript): readonly (readonly SeenLine[])[] {
   const out: SeenLine[][] = [];
   const sorted = [...lines].sort((a, b) => a.line.y - b.line.y || a.line.x0 - b.line.x0);
   for (const s of sorted) {
     const { line } = s;
     const before = out.findLast((p) => {
       const last = p.at(-1);
-      if (last === undefined || last.room.key !== s.room.key || (last.signs.arabic === 0) !== (s.signs.arabic === 0) || isListItem(s) || line.markerRight > 0 || s.dotRight !== null) return false;
+      if (last === undefined || last.room.key !== s.room.key || !alike(last, s) || isListItem(s) || line.markerRight > 0 || s.dotRight !== null) return false;
       const down = line.y - last.line.y;
       if (down < line.size * 0.6 || down > line.size * 2.1 || Math.abs(line.size - last.line.size) > line.size * 0.12) return false;
       const bodyStart = last.line.clusters.slice(last.line.markerLeft).find((c) => c.kind !== 'space')?.x0 ?? last.line.x0;

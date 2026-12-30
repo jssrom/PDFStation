@@ -20,12 +20,12 @@ describe('Modular Tool Registry (Job Groups, Folded Modes & Audience Filters)', 
     }
   });
 
-  it('folds near-duplicate tools into primary mode-switched entries (140 registered, 42 shown to everyone)', () => {
-    expect(TOOL_REGISTRY.length).toBe(140);
-    expect(getVisibleSidebarToolCount(false)).toBe(42);
+  it('folds near-duplicate tools into primary mode-switched entries (141 registered, 43 shown to everyone)', () => {
+    expect(TOOL_REGISTRY.length).toBe(141);
+    expect(getVisibleSidebarToolCount(false)).toBe(43);
     // The rest waits in one group for specialists. Together they are the whole menu, so nothing is lost.
     const menu = getVisibleSidebarTools('all', false);
-    expect(menu.filter((t) => isForSpecialists(t.id))).toHaveLength(menu.length - 42);
+    expect(menu.filter((t) => isForSpecialists(t.id))).toHaveLength(menu.length - 43);
     expect(menu.length).toBeGreaterThan(65);
     expect(getPrimaryToolFor('compress-target-size').id).toBe('compress');
     expect(getPrimaryToolFor('redact-by-search').id).toBe('true-redaction');

@@ -222,8 +222,8 @@ export async function generateSampleForTool(tool: string): Promise<ToolMatchedSa
     if (!answer.ok) throw new Error(`Sample not found (${String(answer.status)})`);
     return {
       files: [new File([await answer.arrayBuffer()], 'arabic-sample.pdf', { type: 'application/pdf' })],
-      expectedOutcomeEn: 'An Arabic sample with the usual mistakes: it starts on the left, mixes fonts and numbers, has hamza mistakes, and its second page has separated letters.',
-      expectedOutcomeAr: 'ملف عربي فيه الأخطاء المعتادة: يبدأ من اليسار، وخطوطه وأرقامه مختلطة، وفيه أخطاء همزة، وحروف صفحته الثانية منفصلة.',
+      expectedOutcomeEn: 'An Arabic sample with the usual mistakes: it starts on the left, mixes fonts and numbers, has spelling mistakes, and its second page has separated letters.',
+      expectedOutcomeAr: 'ملف عربي فيه الأخطاء المعتادة: يبدأ من اليسار، وخطوطه وأرقامه مختلطة، وفيه أخطاء إملائية، وحروف صفحته الثانية منفصلة.',
     };
   }
   if (tool === 'extract-images' || tool === 'pdf-attachments' || tool === 'split-by-bookmarks') return sampleWithExtras(tool);

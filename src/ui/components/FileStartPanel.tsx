@@ -41,7 +41,7 @@ export function suggestToolsForFiles(reports: readonly PdfInspectionReport[], do
   if (reports.length >= 2) add('merge', `لديك ${String(reports.length)} ملفات: اجمعها في ملف واحد`, `You added ${String(reports.length)} files: combine them into one`);
   if (anyEncrypted) add('unlock', 'الملف محمي بكلمة مرور', 'The file is password-protected');
   // One file gets its own line about the Arabic in it (ArabicInFile). For several, the tool is on the list.
-  if (reports.length >= 2 && reports.some((r) => r.hasArabicText === true)) add('fix-arabic-direction', 'فيها نص عربي: افحص اتجاهه وخطوطه وهمزاته', 'There is Arabic in them: check its direction, fonts and hamza');
+  if (reports.length >= 2 && reports.some((r) => r.hasArabicText === true)) add('fix-arabic-direction', 'فيها نص عربي: افحص اتجاهه وخطوطه وإملاءه', 'There is Arabic in them: check its direction, fonts and hamza');
   if (anyScanned) add('fix-scan', 'ملف ممسوح: عدّل ميله وبيّض ورقه بضغطة', 'It is a scan: straighten it and whiten the paper in one tap');
   if (anyScanned) add('offline-ocr', 'الملف صور ممسوحة: اجعل نصه قابلاً للبحث والنسخ', 'It is a scan: make its text searchable and copyable');
   if (anySigned) add('verify-signature', 'الملف موقَّع رقمياً: تحقق من التوقيع', 'It is digitally signed: check the signature');

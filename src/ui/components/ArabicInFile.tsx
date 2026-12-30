@@ -59,8 +59,8 @@ export function ArabicInFile({ docKey, pageCount, fileSizeBytes, loadPdfBuffer, 
           {found.length > 0
             ? joinWords(found, isAr)
             : fine
-              ? (isAr ? 'الاتجاه والحروف والأرقام والهمزة.' : 'Direction, letters, numbers and hamza.')
-              : (isAr ? 'الاتجاه والحروف والخط والأرقام والهمزة، على جهازك.' : 'Direction, letters, font, numbers and hamza, on your device.')}
+              ? (isAr ? 'الاتجاه والحروف والأرقام والإملاء.' : 'Direction, letters, numbers and spelling.')
+              : (isAr ? 'الاتجاه والحروف والخط والأرقام والإملاء، على جهازك.' : 'Direction, letters, font, numbers and spelling, on your device.')}
         </small>
       </span>
       {!waiting && !fine && (

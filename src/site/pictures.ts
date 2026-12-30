@@ -38,6 +38,7 @@ export const TOOL_SCENES: Readonly<Record<string, Scene>> = {
   'bleed-crop-marks': scene([['photo']], [['crop']]),
   'step-and-repeat': scene([['card']], [['four']]),
   'sign-handwritten': scene([[T]], [[T, 'sign']]),
+  'edit-text': scene([['names']], [['names', 'check']]),
   'type-and-fill': scene([['ruler']], [['names', 'check']]),
   'mark-pdf': scene([[T]], [['highlight', 'check']]),
   'make-form': scene([['ruler']], [['ruler', 'check']]),

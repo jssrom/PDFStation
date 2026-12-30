@@ -35,7 +35,7 @@ export interface ToolSidebarProps {
 /** What most people come for. The rest waits in the groups below. */
 const MOST_USED: readonly ActiveWorkspaceTool[] = [
   'merge', 'split', 'organize', 'compress', 'pdf-to-word', 'images-to-pdf', 'office-to-pdf', 'sign-handwritten',
-  'type-and-fill', 'mark-pdf', 'fix-arabic-direction', 'offline-ocr', 'fix-scan', 'encrypt', 'true-redaction',
+  'edit-text', 'type-and-fill', 'mark-pdf', 'fix-arabic-direction', 'offline-ocr', 'fix-scan', 'encrypt', 'true-redaction',
 ];
 
 /** When a role filter leaves this many tools or fewer, every group is shown open. */

@@ -2184,8 +2184,8 @@ export function App() {
                   <div className="alert-banner alert-banner--info" style={{ marginBlockEnd: '0.65rem' }} role="status">
                     <span style={{ fontSize: 'var(--text-xs)' }}>
                       {isAr
-                        ? `الجديد في ${APP_VERSION}: زر واحد يصلح العربية كلها، والاتجاه والخط والأرقام والهمزة، وفتح الصور وملفات Word من الصفحة الأولى، وصفحة أولى أقصر.`
-                        : `New in ${APP_VERSION}: one button that fixes the Arabic in a PDF, photos and Word files open from the start page, and a shorter start page.`}
+                        ? `الجديد في ${APP_VERSION}: المس أي فقرة في الملف وعدّل كلماتها، وتصحيح أخطاء إملائية أكثر، والفاصلة وعلامة الاستفهام العربيتان.`
+                        : `New in ${APP_VERSION}: tap any paragraph in a PDF and change its words, more Arabic spelling corrections, and Arabic punctuation marks.`}
                     </span>
                     <button type="button" className="btn btn--sm" onClick={() => { setPrefs((p) => ({ ...p, dismissedWhatsNewVersion: CURRENT_WHATS_NEW_VERSION })); }}>
                       {isAr ? 'تم' : 'OK'}
@@ -2267,7 +2267,7 @@ export function App() {
           <Icon name={isAr ? 'from-right' : 'shield'} size={24} />
           <span>
             <strong>{isAr ? 'العربية في ملفك مقلوبة أو مقطّعة؟ أصلحها' : 'Covered names with black boxes? Check the file before you send it'}</strong>
-            <small>{isAr ? 'الاتجاه والحروف والخط والأرقام والهمزة. ترى كل صفحة قبل وبعد.' : 'The text is often still there and can be copied. We find it and remove it for good.'}</small>
+            <small>{isAr ? 'الاتجاه والحروف والخط والأرقام والإملاء. ترى كل صفحة قبل وبعد.' : 'The text is often still there and can be copied. We find it and remove it for good.'}</small>
           </span>
         </button>
       )}

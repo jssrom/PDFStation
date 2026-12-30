@@ -26,7 +26,7 @@ const INTENT_CARDS: readonly IntentCardSpec[] = [
 ];
 
 /** The Arabic start page leads with this tool. In English, where the redaction check leads, it takes that card's place. */
-const ARABIC_CARD: IntentCardSpec = { tool: 'fix-arabic-direction', icon: 'from-right', titleAr: 'إصلاح العربية', descAr: 'الاتجاه والحروف والخط والأرقام والهمزة', titleEn: 'Fix Arabic', descEn: 'Direction, letters, fonts, numbers and hamza' };
+const ARABIC_CARD: IntentCardSpec = { tool: 'fix-arabic-direction', icon: 'from-right', titleAr: 'إصلاح العربية', descAr: 'الاتجاه والحروف والخط والأرقام والإملاء', titleEn: 'Fix Arabic', descEn: 'Direction, letters, fonts, numbers and spelling' };
 const ENGLISH_CARDS = INTENT_CARDS.map((card) => (card.tool === 'check-redaction' ? ARABIC_CARD : card));
 
 const COLLECTIONS = [
