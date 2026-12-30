@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.14.0] — 2026-12-30
+
+### New
+
+- Change the words of a paragraph in place, in the font of the file
+- Correct everyday Arabic spelling mistakes and English punctuation in Arabic sentences
+
+---
+
 ## [5.13.0] — 2026-12-30
 
 ### New
