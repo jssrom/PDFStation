@@ -13,7 +13,7 @@ const LANGUAGES = ['ar', 'en'] as const;
 const DIGITS = ['arabic-indic', 'western'] as const;
 const TEMPLATES = ['classic', 'modern', 'calligraphic'] as const;
 const FRONT_STYLES = ['roman', 'arabic-abjad'] as const;
-const OCR_LANGUAGES = ['ara', 'eng', 'ara+eng'] as const;
+const OCR_LANGUAGES = ['ara', 'eng', 'ara+eng', 'fas+eng', 'urd+eng'] as const;
 
 /**
  * Settings that are a choice from a list. Anything of type string that is not here is text a person

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import {
   getPrimaryToolFor,
   getVisibleSidebarTools,
+  isForSpecialists,
   TOOL_JOB_GROUPS,
   type ToolAudienceFilter,
   type ToolJobGroupId,
@@ -61,9 +62,15 @@ export function ToolSidebar({
   const [groupChoice, setGroupChoice] = useState<ReadonlyMap<ToolJobGroupId, boolean>>(new Map());
 
   const activePrimaryId = getPrimaryToolFor(activeTool).id;
-  const visibleTools = getVisibleSidebarTools(audienceFilter, isDesktopRuntime);
+  const allTools = getVisibleSidebarTools(audienceFilter, isDesktopRuntime);
+  // Whoever chose a role wants to see all of its tools. Everyone else gets the short list first.
+  const forEveryone = audienceFilter === 'all' || audienceFilter === 'everyday';
+  const visibleTools = forEveryone ? allTools.filter((t) => !isForSpecialists(t.id)) : allTools;
+  const specialist = forEveryone ? allTools.filter((t) => isForSpecialists(t.id)) : [];
+  const [specialistChoice, setSpecialistChoice] = useState<boolean | null>(null);
+  const specialistOpen = specialistChoice ?? specialist.some((t) => t.id === getPrimaryToolFor(activeTool).id);
   const shortList = visibleTools.length <= SHORT_LIST_SIZE;
-  const mostUsed = audienceFilter === 'all' || audienceFilter === 'everyday' ? MOST_USED.flatMap((id) => visibleTools.filter((t) => t.id === id)) : [];
+  const mostUsed = forEveryone ? MOST_USED.flatMap((id) => visibleTools.filter((t) => t.id === id)) : [];
 
   const isGroupOpen = (groupId: ToolJobGroupId, hasActive: boolean): boolean => {
     const choice = groupChoice.get(groupId);
@@ -206,6 +213,15 @@ export function ToolSidebar({
           </div>
         );
       })}
+      {specialist.length > 0 && (
+        <div className="sidebar-group" data-testid="specialist-tools">
+          <button type="button" className="sidebar-group-toggle" aria-expanded={specialistOpen} onClick={() => { setSpecialistChoice(!specialistOpen); }}>
+            <span>{isAr ? 'أدوات أخرى للمتخصصين' : 'More tools for specialists'}</span>
+            <span className="badge-pill">{formatDisplayDigits(specialist.length, digitStyle)} {specialistOpen ? '▾' : '▸'}</span>
+          </button>
+          {specialistOpen && specialist.map(row)}
+        </div>
+      )}
     </aside>
   );
 }

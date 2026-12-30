@@ -148,10 +148,32 @@ export interface DirectionReport {
   readonly picturePages: readonly number[];
   /** Pages whose text could be read but not changed safely. */
   readonly closedPages: readonly number[];
+  /** Pages with ???? where words used to be. Nothing in the file says what they were. */
+  readonly lostPages: readonly number[];
+  /** What its text is written in: the letters are Arabic in all three. */
+  readonly language: 'ar' | 'fa' | 'ur';
   /** The file does not say that it is Arabic, or that its pages run from right to left. */
   readonly needsMarking: boolean;
   readonly lean: DirectionLean;
   readonly hasSignature: boolean;
+}
+
+/** Something that stays as it was in the new file, and why. */
+export interface DirectionLeft {
+  /** What it is, or the kind of page when the page as a whole cannot be read. */
+  readonly what: DirectionKind | 'picture' | 'lost';
+  readonly why: DirectionReason
+    /** The text of the page is stored in a way that cannot be changed safely. */
+    | 'closed'
+    /** It could have been put right, but was not ticked. */
+    | 'not-ticked'
+    /** The page came out different from what was planned, so it was put back. */
+    | 'not-certain'
+    | 'picture'
+    | 'lost';
+  readonly count: number;
+  /** From 1. */
+  readonly pages: readonly number[];
 }
 
 export interface DirectionOperation {
@@ -166,6 +188,11 @@ export interface DirectionOperation {
   readonly letters: FileLetters | null;
   /** Say in the file that it is Arabic and read from right to left. */
   readonly markFile: boolean;
+  /** mode "fix": what the check found and this run does not touch. It comes back with the result, so that nothing is left out in silence. */
+  readonly left?: readonly DirectionLeft[];
+  /** The score of the file before the repair, to show beside the new one. */
+  readonly scoreBefore?: number;
+  readonly language?: 'ar' | 'fa' | 'ur';
   /** mode "preview": which page, counted from 0. */
   readonly pageIndex: number;
   readonly outputFileName: string;
@@ -180,6 +207,8 @@ export interface DirectionResult {
   readonly newWords: number;
   /** Pages (from 1) that came out different from what was planned, and were left as they were. */
   readonly unchangedPages: readonly number[];
+  readonly left: readonly DirectionLeft[];
+  readonly scoreBefore: number | null;
   /** mode "preview": PNG pictures. */
   readonly before: Uint8Array | null;
   readonly after: Uint8Array | null;

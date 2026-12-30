@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import { chooseArabicFontFor } from '../utils/localArabicFontLoader';
 import { normalizeToToolboxError } from '../errors';
 import type { DocumentId, JobId, OperationResult } from '../types';
 import type {
@@ -26,6 +27,8 @@ async function dispatchOperation(
   onProgress: (percent: number, stage: string) => void,
 ): Promise<OperationResult> {
   const duration = (): number => Math.round(performance.now() - startedAt);
+  // Titles, names and stamps typed in Urdu need a font of their own.
+  chooseArabicFontFor(JSON.stringify(op, (_, value: unknown) => (value instanceof ArrayBuffer || ArrayBuffer.isView(value) ? undefined : value)));
 
   // Core v1.0 Structural
   if (

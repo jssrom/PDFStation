@@ -49,6 +49,8 @@ const REVERSED_LAM_ALEF_RX = /\u0627[\u0622\u0623\u0625]\u0644/g;
  */
 export function textLayerPenalty(items: readonly PdfJsTextItem[]): number {
   let penalty = 0;
+  let arabic = 0;
+  let doubled = 0;
   for (const it of items) {
     const s = it.str ?? '';
     if (s.length === 0) continue;
@@ -64,9 +66,13 @@ export function textLayerPenalty(items: readonly PdfJsTextItem[]): number {
     // A letter written twice in a row (vowel marks aside) is rare in Arabic, which uses shadda;
     // لل and مم are the common real cases (الله، ممكن).
     const bare = s.replace(/[\u064B-\u0652\u0670]/g, '');
-    penalty += (bare.match(/([\u0621-\u0643\u0646-\u064A])\1/g) ?? []).length * 2;
+    doubled += (bare.match(/([\u0621-\u0643\u0646-\u064A])\1/g) ?? []).length;
+    arabic += (bare.match(/[\u0621-\u064A]/g) ?? []).length;
+    // ى only ever ends a word: "إىل" is "إلى" with its joined pair turned round.
+    penalty += (bare.match(/\u0649[\u0621-\u064A]/g) ?? []).length * 3;
   }
-  return penalty;
+  // "عدد" and "مؤسسة" are real words, so a few of them in a page of text say nothing.
+  return penalty + Math.max(0, doubled - Math.floor(arabic / 60)) * 2;
 }
 
 /** True when pdf.js probably lost or garbled letters on this page. */

@@ -1,3 +1,4 @@
+import { ANSWERS, renderAnswerList, renderAnswerPage } from './answers';
 import { renderArabicPage, renderComparePage, renderStartPage, renderStudentsPage, renderTeachersPage } from './articles';
 import { LOCALES, pageUrl, type SiteFile, type SiteInfo } from './layout';
 import { pageTools, renderOldToolPage, renderToolPage, toolPath } from './toolPages';
@@ -18,8 +19,8 @@ ${paths.flatMap((p) => LOCALES.map((l) => entry(p, l))).join('\n')}
 /** All pages for search engines and links, written into dist/ at build time (see vite.config.ts). */
 export function buildSiteFiles(site: SiteInfo, lastModified: string): readonly SiteFile[] {
   const tools = pageTools();
-  const articles = [renderStartPage, renderTeachersPage, renderStudentsPage, renderArabicPage, renderComparePage];
-  const pages = LOCALES.flatMap((locale) => [...articles.map((render) => render(site, locale)), ...tools.map((t) => renderToolPage(site, locale, t))]);
+  const articles = [renderStartPage, renderTeachersPage, renderStudentsPage, renderArabicPage, renderComparePage, renderAnswerList];
+  const pages = LOCALES.flatMap((locale) => [...articles.map((render) => render(site, locale)), ...ANSWERS.map((a) => renderAnswerPage(site, locale, a)), ...tools.map((t) => renderToolPage(site, locale, t))]);
   const paths = pages.filter((p) => p.fileName.startsWith('en/')).map((p) => p.fileName.slice(3).replace(/index\.html$/, ''));
   return [
     ...pages,

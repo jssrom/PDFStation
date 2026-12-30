@@ -542,6 +542,8 @@ export function CampusToolPanels({
               { value: 'ara+eng', label: 'العربية + EN' },
               { value: 'ara', label: 'العربية' },
               { value: 'eng', label: 'English' },
+              // The Android app cannot download, and only carries Arabic and English.
+              ...(inAndroidApp() ? [] : [{ value: 'fas+eng' as const, label: 'فارسی' }, { value: 'urd+eng' as const, label: 'اردو' }]),
             ]}
           />
         </div>

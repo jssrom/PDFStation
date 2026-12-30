@@ -1,5 +1,6 @@
 import { PDFBool, PDFDict, PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { openLocalPdfJsDocument } from '../rendering/pdfjsLoader';
+import { languageOfText, type ScriptLanguage } from './arabicLanguages';
 import { savePdfClean } from './pdfCleanSave';
 
 /**
@@ -21,18 +22,20 @@ function hasPdfName(raw: string, name: string): boolean {
   return new RegExp(`/${name}(?=[\\s/<>\\[\\]()%])`).test(raw);
 }
 
-/** 'ar' or 'en' from the text of the first pages, or null when there is (almost) no text. */
-export async function detectPdfTextLanguage(bytes: Uint8Array, maxPages = 2): Promise<'ar' | 'en' | null> {
+/** 'ar', 'fa', 'ur' or 'en' from the text of the first pages, or null when there is (almost) no text. */
+export async function detectPdfTextLanguage(bytes: Uint8Array, maxPages = 2): Promise<ScriptLanguage | 'en' | null> {
   const doc = await openLocalPdfJsDocument(bytes);
   try {
     let arabic = 0;
     let latin = 0;
+    let text = '';
     for (let i = 1; i <= Math.min(maxPages, doc.numPages); i += 1) {
       const page = await doc.getPage(i);
       try {
         const tc = await page.getTextContent();
         for (const it of tc.items) {
           const s = it.str ?? '';
+          text += `${s} `;
           arabic += (s.match(/[\u0621-\u064A\u066E-\u06D3\uFB50-\uFDFF\uFE70-\uFEFF]/g) ?? []).length;
           latin += (s.match(/[A-Za-z]/g) ?? []).length;
         }
@@ -42,7 +45,7 @@ export async function detectPdfTextLanguage(bytes: Uint8Array, maxPages = 2): Pr
     }
     if (arabic + latin < 12) return null;
     // Arabic documents often quote Latin course codes and e-mail addresses.
-    return arabic >= latin * 0.4 ? 'ar' : 'en';
+    return arabic >= latin * 0.4 ? languageOfText(text) : 'en';
   } finally {
     await doc.destroy();
   }

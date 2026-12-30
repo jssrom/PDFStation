@@ -7,6 +7,7 @@ import { isSameDrawing } from './letterPictures';
 import type { Cluster, TextLine } from './lineLayout';
 import { canWrite, type PageProgram } from './moveInFile';
 import { boxOf, isArabicLine, paragraphsOf, type PageLook, type SeenLine } from './pageLook';
+import { languageOfText } from '../../utils/arabicLanguages';
 import { correctSpelling } from './spellingRules';
 
 /**
@@ -89,6 +90,7 @@ export const mayTurnYears = (look: PageLook): boolean => look.lines.some((s) => 
 
 function findOn(look: PageLook, written: readonly (WrittenLetter | null)[], letters: FileLetters, anew: ReadonlySet<SeenLine>): readonly Found[] {
   const out: Found[] = [];
+  const isArabic = languageOfText(look.items.map((it) => it.text).join(' ')) === 'ar';
   for (const s of look.lines) {
     if (anew.has(s)) continue;
     const words = wordsOfLine(look.page, s.line);
@@ -102,7 +104,7 @@ function findOn(look: PageLook, written: readonly (WrittenLetter | null)[], lett
       const next = words[i - 1];
       // Only the very next word counts, not one behind a word that could not be read.
       const beside = next !== undefined && !s.line.clusters.some((c) => c.kind !== 'space' && c.x0 > next.x1 - 0.5 && c.x1 < word.x0 + 0.5);
-      const correct = correctSpelling(text, beside ? textOfWord(next) : null);
+      const correct = !isArabic ? null : correctSpelling(text, beside ? textOfWord(next) : null);
       if (correct !== null) out.push({ ...place, kind: 'spelling', key: `h${text}`, from: text, to: correct });
     });
     const numbers = numbersOf(s.line);

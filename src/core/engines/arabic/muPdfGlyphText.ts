@@ -68,7 +68,7 @@ const LTR_JOINER_RX = /[.,:/\\@_\-+&=#~?%'\u2019\u066B\u066C]/;
 
 interface Glyph {
   /** Position along the line and across it, with the text turned upright. */
-  readonly along: number;
+  along: number;
   readonly across: number;
   advance: number;
   readonly size: number;
@@ -76,6 +76,7 @@ interface Glyph {
   readonly originX: number;
   readonly originY: number;
   readonly font: string;
+  readonly gid: number;
   /** Glyphs drawn by one text call share a number: a base and its dots nearly always do. */
   readonly call: number;
   text: string;
@@ -143,6 +144,7 @@ function readGlyphs(page: MuPdfGlyphPage, runtime: MuPdfDeviceRuntime): Glyph[] 
           originX: m[4],
           originY: m[5],
           font: font.getName(),
+          gid,
           call,
           text: char,
         };
@@ -154,6 +156,13 @@ function readGlyphs(page: MuPdfGlyphPage, runtime: MuPdfDeviceRuntime): Glyph[] 
     if (drawn.every((g) => g.advance < g.size * 0.01)) {
       for (const g of drawn) if (/[\p{L}\p{N}]/u.test(g.text)) g.advance = g.size * 0.45;
     }
+    // Chrome can put the space of "هذه كلمة" somewhere else, when the ك reaches over it. It was drawn between the two.
+    drawn.forEach((g, i) => {
+      const [a, b] = [drawn[i - 1], drawn[i + 1]];
+      if (g.text.trim().length > 0 || a === undefined || b === undefined || a.text.trim().length === 0 || b.text.trim().length === 0 || a.across !== b.across) return;
+      const [left, right] = a.along < b.along ? [a, b] : [b, a];
+      if (g.along < left.along || g.along > right.along) g.along = right.along - 0.001;
+    });
     glyphs.push(...drawn);
   };
   const onStroke: StrokeTextCallback = (text, _stroke, ctm) => {
@@ -172,7 +181,7 @@ function readGlyphs(page: MuPdfGlyphPage, runtime: MuPdfDeviceRuntime): Glyph[] 
   } finally {
     device.destroy?.();
   }
-  return dropOverprinted(glyphs);
+  return withoutStretches(flattenMarks(dropOverprinted(glyphs)));
 }
 
 /** Text drawn twice at nearly the same place (fill plus outline, a shadow, false bold) is one text. */
@@ -189,6 +198,74 @@ function dropOverprinted(glyphs: readonly Glyph[]): Glyph[] {
     if (!copy) seen.set(key, [...near, g]);
     return !copy;
   });
+}
+
+/** Signs that people do write between two Arabic letters. Any other sign there has no meaning. */
+const BETWEEN_LETTERS_RX = /[\d\s.,;:!?()[\]{}/\-\u2010-\u2015+=\u00D7\u00F7"'%\u2026\u00AB\u00BB\u201C-\u201F]/;
+const isArabicSign = (text: string): boolean => /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
+const isArabicBase = (g: Glyph): boolean => ARABIC_BASE_RX.test(plainLetters(g.text));
+
+/**
+ * Some fonts (Amiri) give their vowel marks a width, and the file moves them back over the letter. A
+ * sign without a meaning that lies on top of a letter is such a mark.
+ */
+function flattenMarks(glyphs: readonly Glyph[]): readonly Glyph[] {
+  for (const letters of groupBy(glyphs, (g) => g.call).values()) {
+    const bases = letters.filter((g) => isArabicBase(g) && g.advance > 0);
+    if (bases.length === 0) continue;
+    for (const g of letters) {
+      if (g.advance <= 0 || isArabicSign(g.text) || BETWEEN_LETTERS_RX.test(g.text)) continue;
+      const covered = bases.some((b) => Math.abs(b.across - g.across) < b.size && Math.min(b.along + b.advance, g.along + g.advance) - Math.max(b.along, g.along) > Math.min(g.advance, b.advance) * 0.55);
+      if (covered) g.advance = 0;
+    }
+  }
+  return glyphs;
+}
+
+/**
+ * Justified Arabic is made wider with small strokes between two joined letters (ـــ). LibreOffice
+ * writes them under the name of whatever glyph comes to hand, so "التقرير" came out as "التقريppر".
+ * One and the same glyph, several times in a row and always between two Arabic letters, is a stroke. A
+ * sign that can be meant, such as ".." or "11", has to overlap itself too, which written text never does.
+ */
+function withoutStretches(glyphs: readonly Glyph[]): Glyph[] {
+  const drop = new Set<Glyph>();
+  const ends = new Map<Glyph, readonly [Glyph, Glyph]>();
+  const inside = new Map<string, { readonly runs: Glyph[][]; elsewhere: number }>();
+  const lines = [...groupBy(glyphs.filter((g) => g.advance > 0), (g) => `${String(g.angle)}|${String(Math.round(g.across))}`).values()];
+  const touches = (a: Glyph | undefined, b: Glyph | undefined): boolean => a !== undefined && b !== undefined && b.along - (a.along + a.advance) < Math.max(a.size, b.size) * 0.12;
+  const overlaps = (run: readonly Glyph[]): boolean => run.some((g, i) => { const next = run[i + 1]; return next !== undefined && next.along - g.along < g.advance * 0.8; });
+  for (const line of lines) {
+    line.sort((a, b) => a.along - b.along);
+    for (let i = 0; i < line.length;) {
+      const first = line[i];
+      let end = i + 1;
+      if (first === undefined) break;
+      while (line[end]?.gid === first.gid && line[end]?.font === first.font && touches(line[end - 1], line[end])) end += 1;
+      if (!isArabicSign(first.text)) {
+        const key = `${first.font}|${String(first.gid)}`;
+        const seen = inside.get(key) ?? { runs: [], elsewhere: 0 };
+        const [left, right] = [line[i - 1], line[end]];
+        if (touches(left, first) && touches(line[end - 1], right) && left !== undefined && right !== undefined && isArabicBase(left) && isArabicBase(right)) { seen.runs.push(line.slice(i, end)); ends.set(first, [left, right]); }
+        else seen.elsewhere += 1;
+        inside.set(key, seen);
+      }
+      i = end;
+    }
+  }
+  for (const { runs, elsewhere } of inside.values()) {
+    const text = runs[0]?.[0]?.text ?? '';
+    const long = runs.filter((r) => r.length > 1 && (!BETWEEN_LETTERS_RX.test(text) || overlaps(r))).length;
+    // A letter that the file does not name can come twice in a row as well, but seldom on one page.
+    const enough = runs.some(overlaps) ? 1 : text === LOST ? 3 : BETWEEN_LETTERS_RX.test(text) ? Infinity : 1;
+    if (long >= enough && elsewhere <= runs.length * 0.1) for (const run of runs) {
+      for (const g of run) drop.add(g);
+      // The letter takes the room of its stroke, so that no gap is left in the word.
+      const [left, right] = (run[0] === undefined ? undefined : ends.get(run[0])) ?? [];
+      if (left !== undefined && right !== undefined) left.advance = Math.max(left.advance, right.along - left.along);
+    }
+  }
+  return drop.size === 0 ? [...glyphs] : glyphs.filter((g) => !drop.has(g));
 }
 
 type OriginLookup = (g: Glyph) => string;
@@ -283,6 +360,86 @@ function findBase(mark: Glyph, bases: readonly Glyph[], sameCall: readonly Glyph
   return best;
 }
 
+/**
+ * What dots, hamzas and rings make of the shape under them: one below turns ح into ج. LibreOffice names a
+ * dot after the first letter it was drawn on, so in "الأدوات" the د was called أ after the hamza beside it.
+ */
+type Dots = 'one-below' | 'one-above' | 'two-above' | 'two-below' | 'three-above' | 'three-below' | 'hamza-above' | 'hamza-below' | 'madda';
+const SHAPES: readonly (readonly [bare: string, dotted: Partial<Record<Dots, string>>])[] = [
+  ['\u066E\u0649', { 'one-below': 'ب', 'one-above': 'ن', 'two-above': 'ت', 'two-below': 'ي', 'three-above': 'ث', 'three-below': 'پ', 'hamza-above': 'ئ' }],
+  ['ح', { 'one-below': 'ج', 'one-above': 'خ', 'three-below': 'چ' }],
+  ['د', { 'one-above': 'ذ' }], ['ر', { 'one-above': 'ز', 'three-above': 'ژ' }], ['س', { 'three-above': 'ش' }], ['ص', { 'one-above': 'ض' }], ['ط', { 'one-above': 'ظ' }], ['ع', { 'one-above': 'غ' }],
+  ['\u06A1\u066F', { 'one-above': 'ف', 'two-above': 'ق' }], ['ا', { 'hamza-above': 'أ', 'hamza-below': 'إ', madda: 'آ' }], ['و', { 'hamza-above': 'ؤ' }], ['ه', { 'two-above': 'ة' }],
+];
+interface Shape { readonly shape: number; readonly dots: Dots | null }
+const SHAPE_OF: ReadonlyMap<string, Shape> = new Map(SHAPES.flatMap(([bare, dotted], shape): readonly (readonly [string, Shape])[] => [
+  ...Array.from(bare, (c) => [c, { shape, dots: null }] as const),
+  ...Object.entries(dotted).map(([dots, c]) => [c, { shape, dots: dots as Dots }] as const),
+]));
+const withDots = (under: Shape, dots: Dots): string | undefined => SHAPES[under.shape]?.[1][dots];
+const shapeOf = (text: string): Shape | undefined => { const letters = baseLetters(text); return letters.length === 1 ? SHAPE_OF.get(letters) : undefined; };
+
+/** What each dot of a font means, from the letters it stands on where the file is clear about them. */
+function learnDots(attached: ReadonlyMap<Glyph, readonly Glyph[]>, lookup: OriginLookup): ReadonlyMap<string, Dots> {
+  const votes = new Map<string, Map<Dots | 'none', number>>();
+  for (const [base, marks] of attached) {
+    const under = shapeOf(base.text);
+    for (const m of marks) {
+      if (isMark(m)) continue;
+      const name = baseLetters(lookup(m));
+      if (name.length === 0) continue;
+      const said = shapeOf(name);
+      // A vowel mark stands on every letter, on those that have no dots too.
+      const unknown = under === undefined && !isArabicSign(base.text);
+      const vote = said === undefined || said.dots === null || (under === undefined && !unknown) ? 'none' : unknown || said.shape === under?.shape ? said.dots : null;
+      if (vote === null) continue;
+      const count = votes.get(dotKey(m)) ?? new Map<Dots | 'none', number>();
+      count.set(vote, (count.get(vote) ?? 0) + 1);
+      votes.set(dotKey(m), count);
+    }
+  }
+  const out = new Map<string, Dots>();
+  for (const [key, count] of votes) {
+    const [first] = [...count].sort((a, b) => b[1] - a[1]);
+    const others = [...count.values()].reduce((a, b) => a + b, 0) - (first?.[1] ?? 0);
+    if (first !== undefined && first[0] !== 'none' && first[1] >= 2 && first[1] >= others * 4) out.set(key, first[0]);
+  }
+  return out;
+}
+
+/**
+ * Puts each dot on a letter that can have it. The hamza of "أد" often hangs nearer to the د, which never
+ * has one, and a letter has its dots only once.
+ */
+function placeDots(marks: readonly Glyph[], bases: readonly Glyph[], dots: ReadonlyMap<string, Dots>, attached: Map<Glyph, Glyph[]>): void {
+  // A letter that has its own dots already is not given another one.
+  const taken = new Set([...attached].flatMap(([base, list]) => (list.some((m) => !marks.includes(m) && dotsOf(m, dots) !== undefined) ? [base] : [])));
+  const choices = marks.flatMap((mark) => {
+    const kind = dotsOf(mark, dots);
+    if (kind === undefined) return [];
+    const near = bases.flatMap((base) => {
+      const under = shapeOf(base.text);
+      if (under === undefined || withDots(under, kind) === undefined || base.angle !== mark.angle || Math.abs(base.across - mark.across) > base.size * 1.2) return [];
+      const distance = Math.max(base.along - mark.along, mark.along - (base.along + base.advance), 0);
+      return distance <= base.size * 0.5 ? [{ base, distance }] : [];
+    }).sort((a, b) => a.distance - b.distance);
+    return near.length === 0 ? [] : [{ mark, near }];
+  });
+  // First the dots that leave no doubt.
+  for (const { mark, near } of choices.sort((a, b) => a.near.length - b.near.length || (a.near[0]?.distance ?? 0) - (b.near[0]?.distance ?? 0))) {
+    const base = (near.find((n) => !taken.has(n.base)) ?? near[0])?.base;
+    if (base === undefined) continue;
+    taken.add(base);
+    for (const [owner, list] of attached) if (list.includes(mark)) attached.set(owner, list.filter((m) => m !== mark));
+    attached.set(base, [...(attached.get(base) ?? []), mark]);
+  }
+}
+
+/** A hamza that the file names as one needs no learning. */
+const HAMZAS: Readonly<Record<string, Dots>> = { '\u0654': 'hamza-above', '\u0655': 'hamza-below', '\u0653': 'madda' };
+const dotsOf = (g: Glyph, dots: ReadonlyMap<string, Dots>): Dots | undefined => HAMZAS[markText(g)] ?? dots.get(dotKey(g));
+const dotKey = (g: Glyph): string => `${g.font}|${String(g.gid)}`;
+
 interface NamedGlyphs {
   readonly placed: readonly Placed[];
   readonly letters: number;
@@ -290,7 +447,10 @@ interface NamedGlyphs {
 }
 
 function nameGlyphs(glyphs: readonly Glyph[], lookup: OriginLookup): NamedGlyphs {
-  const bases = glyphs.filter((g) => !takesNoRoom(g));
+  // Amiri draws the long stroke of "لك" apart. The file gives it the name of its letter, which would then be there twice.
+  const isStroke = (g: Glyph, i: number): boolean => (g.text === LOST || !isArabicSign(g.text)) && [glyphs[i - 1], glyphs[i + 1]].some((o) => o !== undefined && o.call === g.call && o.text !== LOST && o.advance > 0 && isArabicBase(o)
+    && Math.abs(o.across - g.across) < 0.1 && o.text === lookup(g) && [o.text, ''].includes(lookup(o)) && Math.min(Math.abs(o.along - g.along - g.advance), Math.abs(g.along - o.along - o.advance)) < g.size * 0.03);
+  const bases = glyphs.filter((g, i) => !takesNoRoom(g) && !isStroke(g, i));
   const basesByCall = groupBy(bases, (b) => b.call);
   const attached = new Map<Glyph, Glyph[]>();
   for (const g of glyphs) {
@@ -299,17 +459,53 @@ function nameGlyphs(glyphs: readonly Glyph[], lookup: OriginLookup): NamedGlyphs
     if (base !== undefined) attached.set(base, [...(attached.get(base) ?? []), g]);
   }
 
+  const dots = learnDots(attached, lookup);
+  // Only dots whose name cannot be right where they hang are looked at again.
+  const astray = [...attached].flatMap(([base, marks]) => {
+    const under = shapeOf(base.text);
+    return under === undefined ? [] : marks.filter((m) => { const kind = dotsOf(m, dots); const said = shapeOf(lookup(m)); return kind !== undefined && (withDots(under, kind) === undefined || (said !== undefined && said.shape !== under.shape)); });
+  });
+  if (astray.length > 0) placeDots(astray, bases, dots, attached);
+  const moved = new Set(astray);
+  // A shape that has its dots drawn apart is bare wherever it stands without them, whatever it is called.
+  const dottedApart = new Set([...attached].flatMap(([base, marks]) => (marks.some((m) => dotsOf(m, dots) !== undefined) ? [dotKey(base)] : [])));
+
+  // A glyph under a wrong name ("'" for the end of لا) is called by its letter where it has a hamza. That tells its shape.
+  const shapes = new Map<string, Set<number>>();
+  for (const g of bases) {
+    if (isArabicSign(g.text)) continue;
+    for (const m of attached.get(g) ?? []) { const said = shapeOf(lookup(m)); if (said !== undefined) shapes.set(dotKey(g), (shapes.get(dotKey(g)) ?? new Set()).add(said.shape)); }
+  }
+  const bareShape = (g: Glyph): string | undefined => {
+    const [shape, ...others] = shapes.get(dotKey(g)) ?? [];
+    return shape === undefined || others.length > 0 || isArabicSign(g.text) ? undefined : SHAPES[shape]?.[0].at(-1);
+  };
+
   let letters = 0;
   let lost = 0;
   const placed = bases.map((g): Placed => {
-    const raw = plainLetters(g.text);
+    const raw = bareShape(g) ?? plainLetters(g.text);
     const marks = attached.get(g) ?? [];
     const usable = (s: string): boolean => !s.includes(LOST) && ARABIC_BASE_RX.test(s.normalize('NFKC'));
-    const fromMark = marks.map(lookup).find(usable);
+    const under = shapeOf(raw);
+    // The name on a dot can belong to another letter. The shape under it cannot.
+    const fits = (s: string): boolean => { const said = shapeOf(s); return under === undefined || said === undefined || said.shape === under.shape; };
+    const says = marks.map(lookup).filter(usable);
+    const fromMark = says.find(fits);
     const fromBase = lookup(g);
+    const kind = marks.filter((m) => moved.has(m) || says.length === 0).map((m) => dotsOf(m, dots)).find((d) => d !== undefined);
+    const drawn = under === undefined ? undefined
+      : kind !== undefined ? withDots(under, kind)
+        : dottedApart.has(dotKey(g)) && !marks.some((m) => !isMark(m)) ? SHAPES[under.shape]?.[0].replace(/[\u066E\u06A1\u066F\u0649]/g, '') || undefined : undefined;
     let text = raw;
     let named = !raw.includes(LOST) && !DOTLESS_RX.test(raw);
-    if (fromMark !== undefined) {
+    if (drawn !== undefined) {
+      // The vowel marks that belong to it are kept.
+      text = `${drawn}${[...new Set(says.filter(fits).flatMap((s) => Array.from(plainLetters(s).normalize('NFC').matchAll(/[\u064B-\u0652\u0670]/g), (m) => m[0])))].join('')}`;
+      named = true;
+    } else if (says.length > 0 && fromMark === undefined) {
+      named = true;
+    } else if (fromMark !== undefined) {
       text = orderCluster(raw, fromMark);
       named = true;
     } else if (usable(fromBase) && (!named || !baseLetters(fromBase).includes(baseLetters(raw).charAt(0)))) {
@@ -377,11 +573,17 @@ function rowToPieces(row: readonly Placed[]): Placed[][] {
   const hasSpaces = row.some((p) => p.text.trim().length === 0);
   for (const p of row) {
     if (p.text.trim().length === 0) {
+      // A long stroke (ك) may reach over the space. Its word ends where the space begins.
+      const before = word.at(-1)?.glyph;
+      const room = before === undefined ? 0 : p.glyph.along - before.along;
+      if (before !== undefined && room > before.advance * 0.35 && room < before.advance) before.advance = room;
       if (word.length > 0) words.push(word);
       word = [];
       continue;
     }
-    if (word.length > 0 && p.glyph.along - end > p.glyph.size * (hasSpaces ? 0.9 : 0.2)) {
+    // The letters of an Arabic word touch, or nearly do, whatever the line is stretched to.
+    const arabic = isArabicSign(p.text) && isArabicSign(word.at(-1)?.text ?? '');
+    if (word.length > 0 && p.glyph.along - end > p.glyph.size * (hasSpaces && !arabic ? 0.9 : 0.2)) {
       words.push(word);
       word = [];
     }

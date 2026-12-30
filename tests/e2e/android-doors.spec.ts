@@ -63,7 +63,7 @@ test('results go to Downloads and to the share menu through the app', async ({ p
   const card = page.getByTestId('result-card');
   await card.getByRole('button', { name: /^Download/ }).first().click();
   await expect.poll(async () => (await handedOver(page)).length, { timeout: 20_000 }).toBe(1);
-  await card.getByRole('button', { name: /share/i }).first().click();
+  await card.getByRole('button', { name: /^(?:Share|Send by)/ }).first().click();
   await expect.poll(async () => (await handedOver(page)).length, { timeout: 20_000 }).toBe(2);
   const [saved, sent] = await handedOver(page);
   expect(saved).toMatchObject({ how: 'save', type: 'application/pdf', message: 'Saved in Downloads' });

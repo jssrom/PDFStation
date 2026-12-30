@@ -1,3 +1,4 @@
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
 import { zipSync, type Zippable } from 'fflate';
 import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
@@ -494,6 +495,7 @@ export async function exportPressCorrectionsPackPdf(
   const outDoc = await PDFDocument.create();
   const bold = await outDoc.embedFont(StandardFonts.HelveticaBold);
   const reg = await outDoc.embedFont(StandardFonts.Helvetica);
+  const typed = await createAnyTextWriter(outDoc, pins.map((p) => p.instruction));
 
   let page = outDoc.addPage(PageSizes.A4);
   const { width, height } = page.getSize();
@@ -548,8 +550,9 @@ export async function exportPressCorrectionsPackPdf(
       font: bold,
       color: rgb(0.41, 0.21, 0.87),
     });
-    page.drawText(sanitizeForWinAnsi(`Instruction: ${pin.instruction}`).slice(0, 62), {
+    typed.write(page, `Instruction: ${pin.instruction}`, {
       x: tx,
+      maxWidth: page.getWidth() - margin - 10 - tx,
       y: y - 46,
       size: 9.5,
       font: reg,

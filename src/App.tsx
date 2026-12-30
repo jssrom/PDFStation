@@ -215,6 +215,8 @@ const MULTI_DOC_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) =>
 const SAME_PAGE_COMPARE_TOOLS = new Set<ActiveWorkspaceTool>(TOOL_REGISTRY.filter((t) => t.supportsBeforeAfter === true).map((t) => t.id));
 
 /** Fingers, not a mouse: phones and tablets hear "tap", not "drag" or "press Ctrl". */
+/** Tools that make a file smaller or cut it: no need to send anyone to them for being big. */
+const LIGHTER: ReadonlySet<ActiveWorkspaceTool> = new Set<ActiveWorkspaceTool>(['split', 'split-by-size', 'split-by-bookmarks', 'compress']);
 const IS_TOUCH_DEVICE = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 function makeJobId(): JobId {
@@ -1417,8 +1419,6 @@ export function App() {
     return affected.filter((d) => d.report.hasDigitalSignature && !acknowledgedSignedDocIds.has(d.id));
   }, [acknowledgedSignedDocIds, activeTool, docs, targetDoc]);
 
-  const totalLoadedBytes = useMemo(() => docs.reduce((sum, d) => sum + d.report.fileSizeBytes, 0), [docs]);
-  const isHeavyForDevice = capabilities.isMobile && totalLoadedBytes >= 35 * 1024 * 1024;
 
   /** Runs one job in the worker and shows its result. */
   const runOperation = useCallback(
@@ -2559,12 +2559,6 @@ export function App() {
               );
             })()}
 
-            {isHeavyForDevice && (
-              <div className="alert-banner alert-banner--warn" style={{ marginBlockStart: '0.75rem' }} role="alert">
-                <span>⚡ {isAr ? `تنبيه ذاكرة الهاتف: حجم الملفات (${formatBytes(totalLoadedBytes)}) كبير. قسّم الملف أولاً، أو اضغطه بخيار «لواتساب والبريد».` : `Mobile RAM Guard: Loaded files (${formatBytes(totalLoadedBytes)}) are heavy. Split the file first, or compress it with “For WhatsApp and email”.`}</span>
-              </div>
-            )}
-
             <InspectionAlerts
               reports={docs.map((d) => d.report)}
               acknowledgedSignedDocIds={acknowledgedSignedDocIds}
@@ -2577,6 +2571,7 @@ export function App() {
                 });
               }}
               onJumpToFlatten={() => { selectTool('flatten'); }}
+              onSplit={LIGHTER.has(activeTool) ? null : () => { selectTool('split'); }}
             />
 
             {(activeTool === 'visual-diff' || activeTool === 'replace-page' || activeTool === 'collate-duplex' || activeTool === 'translated-layout-check') && (

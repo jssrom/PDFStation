@@ -92,6 +92,8 @@ export function selectOptimalOcrBackend(
   visionCaps: AppleVisionOcrCapabilities,
 ): 'apple-vision' | 'tesseract-wasm' {
   if (!visionCaps.supported) return 'tesseract-wasm';
+  // It reads neither Persian nor Urdu.
+  if (/fas|urd/.test(language)) return 'tesseract-wasm';
   const wantsArabic = language.toLowerCase().includes('ara');
   if (wantsArabic && !visionCaps.supportsArabic) return 'tesseract-wasm';
   return 'apple-vision';

@@ -1,3 +1,4 @@
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
 import { zipSync, type Zippable } from 'fflate';
 import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
@@ -20,7 +21,6 @@ import {
   containsArabicScript,
   getLocalIsoDate,
   sanitizeFileName,
-  sanitizeForWinAnsi,
   sanitizeZipEntryName,
 } from '../../utils/securityUtils';
 import { escapeCsvCell } from '../campus/extractionEngine';
@@ -671,11 +671,12 @@ export async function executePrintHandoffPackage(
   const ticketDoc = await PDFDocument.create();
   const font = await ticketDoc.embedFont(StandardFonts.Helvetica);
   const bold = await ticketDoc.embedFont(StandardFonts.HelveticaBold);
+  const typed = await createAnyTextWriter(ticketDoc, [ticket.jobName, ticket.clientName, ticket.approvedFile, ticket.pressStock, ...warnings]);
   const p = ticketDoc.addPage(PageSizes.A4);
   const { width, height } = p.getSize();
   p.drawRectangle({ x: 0, y: height - 76, width, height: 76, color: rgb(0.05, 0.14, 0.26) });
   p.drawText('PRINT PRODUCTION HANDOFF TICKET', { x: 48, y: height - 42, size: 17, font: bold, color: rgb(1, 1, 1) });
-  p.drawText(sanitizeForWinAnsi(`${ticket.jobName}  •  Client: ${ticket.clientName}  •  ${ticket.generatedDate}`), { x: 48, y: height - 62, size: 10, font, color: rgb(0.84, 0.92, 1) });
+  typed.write(p, `${ticket.jobName}  •  Client: ${ticket.clientName}  •  ${ticket.generatedDate}`, { x: 48, maxWidth: width - 96, y: height - 62, size: 10, font, color: rgb(0.84, 0.92, 1) });
 
   let y = height - 114;
   const rows: readonly [string, string][] = [
@@ -687,14 +688,14 @@ export async function executePrintHandoffPackage(
   ];
   for (const [k, v] of rows) {
     p.drawText(`${k}:`, { x: 48, y, size: 11, font: bold, color: rgb(0.18, 0.24, 0.34) });
-    p.drawText(sanitizeForWinAnsi(v), { x: 195, y, size: 11, font, color: rgb(0.08, 0.12, 0.2) });
+    typed.write(p, v, { x: 195, maxWidth: width - 243, y, size: 11, font, color: rgb(0.08, 0.12, 0.2) });
     y -= 24;
   }
   y -= 12;
   p.drawText('Unresolved Press Warnings:', { x: 48, y, size: 12, font: bold, color: warnings.length > 0 ? rgb(0.65, 0.25, 0.04) : rgb(0.04, 0.45, 0.28) });
   y -= 20;
   for (const w of warnings.length > 0 ? warnings : ['None — ready for press RIP.']) {
-    p.drawText(sanitizeForWinAnsi(`- ${w}`).slice(0, 88), { x: 48, y, size: 10, font, color: rgb(0.18, 0.24, 0.34) });
+    typed.write(p, `- ${w}`, { x: 48, maxWidth: width - 96, y, size: 10, font, color: rgb(0.18, 0.24, 0.34) });
     y -= 17;
   }
 

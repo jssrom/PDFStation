@@ -1,3 +1,4 @@
+import { persianDigits } from '../../utils/arabicLanguages';
 import { reverseGraphemeClusters } from '../../utils/securityUtils';
 import { repairAppleLigatureTranspositions } from './arabicTextCore';
 
@@ -155,6 +156,7 @@ export function scoreLineReversal(rawLine: string): number {
   if (!ARABIC_LETTER_REGEX.test(rawLine)) return 0;
 
   let score = 0;
+  let endsInLamAlef = 0;
   const rawTokens = rawLine.split(/\s+/).filter((t) => ARABIC_LETTER_REGEX.test(t));
 
   for (const rawTok of rawTokens) {
@@ -177,7 +179,8 @@ export function scoreLineReversal(rawLine: string): number {
       if (norm.endsWith('ة') || norm.endsWith('ى')) score -= 2.5;
 
       // Definite article "ال" belongs at the START of Arabic words; "لا" at the END of a 4+ letter word is reversed "ال"
-      if (norm.length >= 4 && norm.endsWith('لا') && !norm.startsWith('ال')) score += 2;
+      // "كاملاً" and "قليلا" end like that too, so one such word is no proof, and one with a tanween is none at all.
+      if (norm.length >= 4 && norm.endsWith('لا') && !norm.startsWith('ال') && !/\u064B/.test(rawTok)) endsInLamAlef += 1;
       if (norm.length >= 4 && norm.startsWith('ال')) score -= 1.5;
 
       // Dictionary check (normal vs reversed)
@@ -189,7 +192,7 @@ export function scoreLineReversal(rawLine: string): number {
     }
   }
 
-  return score;
+  return score + (endsInLamAlef > 1 || score > 0 ? endsInLamAlef * 2 : 0);
 }
 
 /**
@@ -365,7 +368,7 @@ export function runArabicRepairPipeline(
   });
 
   return {
-    repairedText: finalText,
+    repairedText: persianDigits(finalText),
     diagnostics: {
       linesProcessed: rawLines.length,
       linesReversed,

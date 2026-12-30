@@ -1,8 +1,9 @@
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
 import { PDFDocument, PDFName, PageSizes, StandardFonts, rgb } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
 import type { OutputArtifact } from '../../types';
 import type { RedactionBox } from '../../types.campus';
-import { getLocalIsoDate, sanitizeFileName, sanitizeForWinAnsi } from '../../utils/securityUtils';
+import { getLocalIsoDate, sanitizeFileName } from '../../utils/securityUtils';
 import { savePdfClean } from '../../utils/pdfCleanSave';
 
 function toIndependentBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -43,13 +44,15 @@ export async function executeFormulaIndexPdf(
   const outDoc = await PDFDocument.create();
   const bold = await outDoc.embedFont(StandardFonts.HelveticaBold);
   const reg = await outDoc.embedFont(StandardFonts.Helvetica);
+  const typed = await createAnyTextWriter(outDoc, [sheetTitle, ...entries.flatMap((e) => [e.title, e.variablesAndUnits])]);
 
   let page = outDoc.addPage(PageSizes.A4);
   const { width, height } = page.getSize();
   const margin = 36;
   page.drawRectangle({ x: 0, y: height - 64, width, height: 64, color: rgb(0.06, 0.08, 0.17) });
-  page.drawText(sanitizeForWinAnsi(sheetTitle || 'Formula & Variables Index').slice(0, 60), {
+  typed.write(page, sheetTitle || 'Formula & Variables Index', {
     x: margin,
+    right: width - margin,
     y: height - 38,
     size: 16,
     font: bold,
@@ -123,23 +126,24 @@ export async function executeFormulaIndexPdf(
     }
 
     const metaX = margin + 232;
-    page.drawText(
-      sanitizeForWinAnsi(`${String(i + 1)}. ${entry.title || `Formula #${String(i + 1)}`}`).slice(
-        0,
-        44,
-      ),
+    typed.write(
+      page,
+      `${String(i + 1)}. ${entry.title || `Formula #${String(i + 1)}`}`,
       {
         x: metaX,
+        right: width - margin - 10,
         y: y - 24,
         size: 11,
         font: bold,
         color: rgb(0.1, 0.11, 0.22),
       },
     );
-    page.drawText(
-      sanitizeForWinAnsi(`Variables & Units: ${entry.variablesAndUnits || '-'}`).slice(0, 52),
+    typed.write(
+      page,
+      `Variables & Units: ${entry.variablesAndUnits || '-'}`,
       {
         x: metaX,
+        right: width - margin - 10,
         y: y - 46,
         size: 9.5,
         font: reg,

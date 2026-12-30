@@ -23,7 +23,9 @@ import {
   saveArtifactsToDesktopFolder,
   type DirectoryHandleLike,
 } from '@core/utils/uxPolishBatch3Utils';
+import { ArabicScoreAfter } from './ArabicScore';
 import { Icon } from './Icon';
+import { LeftAsItWas } from './LeftAsItWas';
 import { ReadabilityLoupeModal } from './ReadabilityLoupeModal';
 import { ResultThumbnail } from './ResultThumbnail';
 import { getPostSaveLocationHint } from '@core/utils/workspaceUxUtils';
@@ -61,6 +63,9 @@ function probeNativeFileShare(mimeType: OutputArtifact['mimeType']): boolean {
     return false;
   }
 }
+
+/** On a phone, sending the file on is what most people do next. */
+const IS_PHONE = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 export interface ResultCardProps {
   readonly result: OperationResult;
@@ -370,9 +375,10 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
           {result.direction.fixedCount > 0 && <li>{isAr ? `أُعيد إلى مكانه: ${String(result.direction.fixedCount)}. الحروف والخطوط كما هي.` : `Put back in place: ${String(result.direction.fixedCount)}. Letters and fonts are the same.`}</li>}
           {result.direction.newWords > 0 && <li>{isAr ? `كلمات أو سطور كُتبت من جديد: ${String(result.direction.newWords)}` : `Words or lines written again: ${String(result.direction.newWords)}`}</li>}
           {result.direction.fixedCount + result.direction.newWords > 0 && <li>{isAr ? 'يبقى النص قابلاً للبحث والنسخ.' : 'The text can still be searched and copied.'}</li>}
-          {result.direction.unchangedPages.length > 0 && <li>{isAr ? 'بقيت كما هي لأن نتيجتها لم تكن مضمونة: الصفحة ' : 'Left as they were, because the result was not certain: page '}{result.direction.unchangedPages.join(isAr ? '، ' : ', ')}</li>}
         </ul>
       )}
+      {result.direction?.mode === 'fix' && <LeftAsItWas direction={result.direction} isAr={isAr} {...(onJumpToFixTool !== undefined ? { onJumpToFixTool } : {})} />}
+      {result.direction?.mode === 'fix' && result.artifacts[0] !== undefined && <ArabicScoreAfter before={result.direction.scoreBefore} buffer={result.artifacts[0].buffer} />}
 
       {result.strippedLinksCount !== undefined && (
         <p className="alert-body">
@@ -586,6 +592,19 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
         </div>
       )}
 
+      {result.artifacts.length > 1 && result.artifacts.length <= 20 && shareSupportByIdx.every(Boolean) && !inAndroidApp() && (
+        <button
+          type="button"
+          className="btn btn--primary result-share-all"
+          disabled={(result.redactionReport?.missedTerms.length ?? 0) > 0 && !partialRedactionConfirmed}
+          onClick={() => {
+            const files = result.artifacts.map((a, i) => new File([a.buffer], sanitizeFileName(customNames[i] ?? a.fileName, extensionForMime(a.mimeType)), { type: a.mimeType }));
+            navigator.share({ files }).catch(() => { /* closed without sharing */ });
+          }}
+        >
+          <Icon name="share" size={18} /> {isAr ? `أرسل الملفات كلها (${String(result.artifacts.length)})` : `Send all files (${String(result.artifacts.length)})`}
+        </button>
+      )}
       {result.artifacts.map((artifact, idx) => {
         const safeFinalName = sanitizeFileName(customNames[idx] ?? artifact.fileName, extensionForMime(artifact.mimeType));
         const isPdf = artifact.mimeType === 'application/pdf';
@@ -628,15 +647,20 @@ export function ResultCard({ result, canCompareBeforeAfter, onOpenBeforeAfter, o
             </div>
             {/* Three choices. Everything else waits under "More options". */}
             <div className="result-primary-actions">
+              {IS_PHONE && shareSupportByIdx[idx] === true && (
+                <button type="button" className="btn btn--primary result-share-btn" disabled={(result.redactionReport?.missedTerms.length ?? 0) > 0 && !partialRedactionConfirmed} onClick={() => { void handleShare(artifact, safeFinalName); }}>
+                  <Icon name="share" size={20} /> {isAr ? 'أرسل عبر واتساب أو البريد…' : 'Send by WhatsApp or email…'}
+                </button>
+              )}
               <button
                 type="button"
-                className="btn btn--primary result-download-btn"
+                className={`btn ${IS_PHONE && shareSupportByIdx[idx] === true ? '' : 'btn--primary '}result-download-btn`}
                 disabled={(result.redactionReport?.missedTerms.length ?? 0) > 0 && !partialRedactionConfirmed}
                 onClick={() => { triggerArtifactDownload({ ...artifact, fileName: safeFinalName }); setDownloadedItem({ index: idx, fileName: safeFinalName }); onArtifactDownloaded?.(safeFinalName); }}
               >
                 <Icon name="download" size={18} /> {dict.actions.download}
               </button>
-              {shareSupportByIdx[idx] === true && (
+              {!IS_PHONE && shareSupportByIdx[idx] === true && (
                 <button type="button" className="btn" disabled={(result.redactionReport?.missedTerms.length ?? 0) > 0 && !partialRedactionConfirmed} onClick={() => { void handleShare(artifact, safeFinalName); }}>
                   <Icon name="share" size={17} /> {isAr ? 'مشاركة' : 'Share'}
                 </button>

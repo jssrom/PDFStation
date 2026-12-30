@@ -1,4 +1,5 @@
-import fontkit from '@pdf-lib/fontkit';
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
+import fontkit from '../../utils/arabicFontkit';
 import {
   PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PageSizes, StandardFonts, rgb,
   type PDFFont, type PDFImage,
@@ -330,12 +331,12 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
       cover.drawLine({ start: { x: 48, y }, end: { x: width - 48, y }, thickness: 0.75, color: rgb(0.7, 0.76, 0.84) });
       y -= 22;
       const summaryLine = totalEntries.map(([cur, sum]) => `${formatCurrencyTotal(sum, cur)} ${cur}`).join('   |   ');
-      cover.drawText(`Totals by Currency: ${summaryLine}`, { x: 48, y, size: 12, font: bold, color: rgb(0.05, 0.36, 0.24) });
+      drawBiDiText(cover, fmt(`Totals by Currency: ${summaryLine}`), { x: 48, y, size: 12, font: bold, color: rgb(0.05, 0.36, 0.24) });
       const taxEntries = Object.entries(taxTotals);
       if (taxEntries.length > 0) {
         y -= 18;
         const taxLine = taxEntries.map(([cur, sum]) => `${formatCurrencyTotal(sum, cur)} ${cur}`).join('   |   ');
-        cover.drawText(`Tax Totals by Currency: ${taxLine}`, { x: 48, y, size: 10.5, font, color: rgb(0.24, 0.32, 0.44) });
+        drawBiDiText(cover, fmt(`Tax Totals by Currency: ${taxLine}`), { x: 48, y, size: 10.5, font, color: rgb(0.24, 0.32, 0.44) });
       } else if ((op.vatRatePercent ?? 0) > 0) {
         const vatSummary = computeReceiptExpenseVatSummary(op.receipts, op.vatRatePercent ?? 5, op.vatMode ?? 'inclusive');
         if (vatSummary.rows.length > 0) {
@@ -343,7 +344,7 @@ export async function executeReceiptsBinder(op: Extract<EverydayToolOperation, {
           const vatLine = vatSummary.rows
             .map((row) => `Subtotal ${formatMoneyByCurrency(row.subtotal, row.currency)} + VAT(${String(vatSummary.vatRatePercent)}%) ${formatMoneyByCurrency(row.vatAmount, row.currency)} = ${formatMoneyByCurrency(row.grandTotal, row.currency)} ${row.currency}`)
             .join(' | ');
-          cover.drawText(sanitizeForWinAnsi(vatLine).slice(0, 105), { x: 48, y, size: 9.5, font, color: rgb(0.24, 0.32, 0.44) });
+          drawBiDiText(cover, fmt(vatLine).slice(0, 105), { x: 48, y, size: 9.5, font, color: rgb(0.24, 0.32, 0.44) });
         }
       }
       if (duplicates.length > 0) {
@@ -403,6 +404,7 @@ export async function executeQrStamper(op: Extract<EverydayToolOperation, { read
   const qr = generateQrMatrix(op.payload);
   const doc = await PDFDocument.load(getBytes(sourceBuffers, op.documentId), { updateMetadata: false });
   const font = await doc.embedFont(StandardFonts.Helvetica);
+  const typed = await createAnyTextWriter(doc, [op.caption]);
 
   const qrSizePt = Math.max(54, Math.min(200, op.sizeMm * MM_TO_PT));
   const quietZone = 4;
@@ -443,11 +445,11 @@ export async function executeQrStamper(op: Extract<EverydayToolOperation, { read
       }
     }
 
-    const cleanCap = sanitizeForWinAnsi(op.caption);
+    const cleanCap = op.caption.trim();
     if (cleanCap.length > 0) {
-      const tw = font.widthOfTextAtSize(cleanCap, 8);
+      const tw = typed.width(cleanCap, font, 8);
       const capPos = visualToPdfCoords(geom, vx0 + Math.max(0, (qrSizePt - tw) / 2), vy0 - 11);
-      page.drawText(cleanCap, { x: capPos.x, y: capPos.y, rotate: capPos.rotate, size: 8, font, color: rgb(0.25, 0.3, 0.38) });
+      typed.write(page, cleanCap, { x: capPos.x, y: capPos.y, rotate: capPos.rotate, size: 8, font, color: rgb(0.25, 0.3, 0.38) });
     }
   }
 

@@ -1,4 +1,4 @@
-import { TOOL_JOB_GROUPS, getToolEntry } from '../core/registry/toolRegistry';
+import { TOOL_JOB_GROUPS, getToolEntry, isForSpecialists } from '../core/registry/toolRegistry';
 import type { ActiveWorkspaceTool } from '../core/types.unified';
 import { button, escapeHtml, pageHref, promise, questions, renderPage, type PageLocale, type SiteFile, type SiteInfo } from './layout';
 import { toolPicture } from './pictures';
@@ -24,9 +24,11 @@ ${button(site, locale, isAr ? 'افتح محطة PDF' : 'Open PDF Station')}
 <p>${isAr ? 'كثيراً ما يبقى الاسم أو الرقم تحت المربع ويمكن نسخه.' : 'The name or number is often still there under the box and can be copied.'} <a href="${pageHref(site, locale, toolPath('check-redaction'))}">${isAr ? 'فحص الطمس يكشفه ويحذفه نهائياً.' : 'Check Redaction finds it and removes it for good.'}</a></p>
 ${picture('check-redaction', isAr)}
 ${TOOL_JOB_GROUPS.map((g) => {
-    const list = menu.filter((t) => t.group === g.id);
+    const list = menu.filter((t) => t.group === g.id && !isForSpecialists(t.id));
     return list.length === 0 ? '' : `<h2>${escapeHtml(isAr ? g.titleAr : g.titleEn)}</h2>\n${toolCards(site, locale, list)}`;
-  }).join('\n')}`,
+  }).join('\n')}
+<h2>${isAr ? 'أدوات أخرى للمتخصصين' : 'More tools for specialists'}</h2>
+${toolCards(site, locale, menu.filter((t) => isForSpecialists(t.id)))}`,
     jsonLd: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: 'PDF Station', alternateName: 'محطة PDF', url: `${site.origin}${site.base}`, inLanguage: ['ar', 'en'] }],
   });
 };

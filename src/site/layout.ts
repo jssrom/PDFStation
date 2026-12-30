@@ -74,8 +74,8 @@ export function renderPage(site: SiteInfo, locale: PageLocale, page: PageContent
   const data = [...page.jsonLd, ...(page.path === '' ? [] : [breadcrumb])]
     .map((d) => `<script type="application/ld+json">${JSON.stringify(d).replace(/</g, '\\u003c')}</script>`).join('\n');
   const footer: readonly (readonly [string, string])[] = isAr
-    ? [['كل الأدوات', ''], ['للمعلمين', 'teachers/'], ['للطلاب', 'students/'], ['النص العربي', 'arabic-text/'], ['مقارنة', 'compare/']]
-    : [['All tools', ''], ['For teachers', 'teachers/'], ['For students', 'students/'], ['Arabic text', 'arabic-text/'], ['Comparison', 'compare/']];
+    ? [['كل الأدوات', ''], ['للمعلمين', 'teachers/'], ['للطلاب', 'students/'], ['النص العربي', 'arabic-text/'], ['أسئلة وأجوبة', 'answers/'], ['مقارنة', 'compare/']]
+    : [['All tools', ''], ['For teachers', 'teachers/'], ['For students', 'students/'], ['Arabic text', 'arabic-text/'], ['Answers', 'answers/'], ['Comparison', 'compare/']];
   return {
     fileName: `${locale}/${page.path}index.html`,
     source: `<!doctype html>

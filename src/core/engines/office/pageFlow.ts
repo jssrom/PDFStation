@@ -48,7 +48,7 @@ export function flowOfPage<T>(
     const last = out.at(-1);
     // A sentence that runs on into the next column.
     if (last?.kind === 'text' && next.kind === 'text' && last.paragraph.heading === 0 && next.paragraph.heading === 0
-      && last.paragraph.rtl === next.paragraph.rtl && /\p{L}/u.test(next.paragraph.text) && !/[.!?؟:؛)\]»"”]$/.test(last.paragraph.text)) {
+      && last.paragraph.rtl === next.paragraph.rtl && /\p{L}/u.test(next.paragraph.text) && !/[.!?؟:؛)\]»"”\u06D4]$/.test(last.paragraph.text)) {
       out[out.length - 1] = { kind: 'text', paragraph: { ...last.paragraph, text: joinText(last.paragraph.text, next.paragraph.text) } };
     } else out.push(next);
     out.push(...rest);

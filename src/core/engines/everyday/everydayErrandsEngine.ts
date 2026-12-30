@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import { zipSync, type Zippable } from 'fflate';
 import { safeUnzlibSync } from '../../utils/safeInflate';
 import {
@@ -33,6 +33,8 @@ import {
   sanitizeZipEntryName,
 } from '../../utils/securityUtils';
 import { executeTargetSizeCompress } from '../campus/academicEngine';
+import { readPicture } from '../campus/readablePicture';
+import { tidyOcrText } from '../campus/tidyOcrText';
 import { prepareLocalOcrWorkerOptions } from '../campus/ocrAssetCache';
 import { executeNormalizePages } from '../campus/studyEngine';
 import { executeStructuralOperation, type ProgressCallback } from '../structural/structuralEngine';
@@ -442,9 +444,8 @@ export async function executePhotoToText(
     },
   });
   try {
-    const blob = new Blob([op.photoBuffer], { type: op.photoMimeType });
-    const res = await worker.recognize(blob);
-    const text = res.data.text.trim();
+    const { read } = await readPicture(new Uint8Array(op.photoBuffer), op.photoMimeType, async (picture) => (await worker.recognize(picture)).data, { turn: true });
+    const text = tidyOcrText(read.text).trim();
     const txtBytes = new TextEncoder().encode(`\uFEFF${text}`);
     onProgress(100, 'done');
     return {

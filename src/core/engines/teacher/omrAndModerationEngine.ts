@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import { zipSync, type Zippable } from 'fflate';
 import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';

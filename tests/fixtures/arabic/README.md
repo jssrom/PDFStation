@@ -48,3 +48,7 @@ contributors.
 2. Add it to `ALL_FIXTURES` in `tests/unit/arabicRealFiles.test.ts` (a test fails if you forget).
 3. Add a row to the right table above, with its licence. Only add files you made yourself or that
    have an open licence, and never real personal data.
+
+`libreoffice-justified.pdf`, `libreoffice-lists.pdf` and `chrome-noto-naskh.pdf` were written for this project
+(LibreOffice 24 and Chrome). The first has filler strokes in its justified lines, under the names of other
+letters; the second has two lists and bold words; the third names the dots of its letters after other letters.

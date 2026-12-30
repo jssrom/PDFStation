@@ -1,7 +1,7 @@
 import { Links, OfficePackage, XML_HEAD, xmlEscape } from './officePackage';
 import type { OfficeTable } from './officeTable';
 import type { EncodedPicture } from './pageArt';
-import type { OfficeParagraph } from './textLines';
+import type { ListPoint, OfficeParagraph } from './textLines';
 
 /** Writes a Word document: paragraphs, headings, tables and pictures, one part of it for each page. */
 
@@ -18,6 +18,23 @@ const EMU = 12700;
 const MARGIN = 56.7;
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
 const twips = (pt: number): string => String(Math.round(pt * TWIPS));
+
+/** The lists of the document: Word keeps how they look, and where each one starts, in a file of its own. */
+class WordLists {
+  private readonly known = new Map<string, { readonly num: number; readonly point: ListPoint }>();
+  get isEmpty(): boolean { return this.known.size === 0; }
+  point(point: ListPoint): string {
+    // All bullets are one list. Each numbered list begins with its own number.
+    const key = point.kind === 'bullet' ? 'bullet' : String(point.id);
+    let list = this.known.get(key);
+    if (list === undefined) { list = { num: this.known.size + 1, point }; this.known.set(key, list); }
+    return `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${String(list.num)}"/></w:numPr>`;
+  }
+  xml(): string {
+    const looks = [...this.known.values()].map(({ num, point }) => `<w:abstractNum w:abstractNumId="${String(num)}"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="${String(point.start)}"/><w:numFmt w:val="${point.kind === 'bullet' ? 'bullet' : point.kind === '123' ? 'decimal' : 'hindiNumbers'}"/><w:lvlText w:val="${point.kind === 'bullet' ? '•' : '%1.'}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="567" w:hanging="397"/></w:pPr></w:lvl></w:abstractNum>`);
+    return `<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${looks.join('')}${[...this.known.values()].map(({ num }) => `<w:num w:numId="${String(num)}"><w:abstractNumId w:val="${String(num)}"/></w:num>`).join('')}</w:numbering>`;
+  }
+}
 
 /** A page of a size that Word can hold; anything else becomes A4. */
 function paperOf(page: WordPage): { readonly w: number; readonly h: number } {
@@ -50,8 +67,8 @@ export function writeDocx(pages: readonly WordPage[], title: string, look: WordL
     const props = `${bold ? '<w:b/><w:bCs/>' : ''}${rtl ? '<w:rtl/>' : ''}`;
     return `<w:r>${props === '' ? '' : `<w:rPr>${props}</w:rPr>`}<w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
   };
-  const paragraph = (inside: string, props: { readonly style?: string; readonly breaks?: boolean; readonly rtl?: boolean; readonly tight?: boolean; readonly side?: string; readonly section?: string } = {}): string =>
-    `<w:p><w:pPr>${props.style ?? ''}${props.breaks === true ? '<w:pageBreakBefore/>' : ''}${props.rtl === true ? '<w:bidi/>' : ''}${props.tight === true ? '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' : ''}${props.side ?? ''}${props.section ?? ''}</w:pPr>${inside}</w:p>`;
+  const paragraph = (inside: string, props: { readonly style?: string; readonly breaks?: boolean; readonly rtl?: boolean; readonly tight?: boolean; readonly side?: string; readonly section?: string; readonly list?: string } = {}): string =>
+    `<w:p><w:pPr>${props.style ?? ''}${props.breaks === true ? '<w:pageBreakBefore/>' : ''}${props.list ?? ''}${props.rtl === true ? '<w:bidi/>' : ''}${props.tight === true ? '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>' : ''}${props.side ?? ''}${props.section ?? ''}</w:pPr>${inside}</w:p>`;
   /**
    * In a right-to-left paragraph Word takes "left" for the side where the line starts, which is the
    * right side of the page. A paragraph that starts where it always does needs nothing.
@@ -103,6 +120,7 @@ export function writeDocx(pages: readonly WordPage[], title: string, look: WordL
     return `<w:sectPr><w:pgSz w:w="${twips(w)}" w:h="${twips(h)}"${w > h ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>${anyRtl ? '<w:bidi/>' : ''}</w:sectPr>`;
   };
 
+  const lists = new WordLists();
   const body: string[] = [];
   pages.forEach((page, i) => {
     const paper = paperOf(page);
@@ -129,7 +147,8 @@ export function writeDocx(pages: readonly WordPage[], title: string, look: WordL
       } else {
         const p = part.paragraph;
         const style = p.heading === 1 ? '<w:pStyle w:val="Heading1"/>' : p.heading === 2 ? '<w:pStyle w:val="Heading2"/>' : '';
-        body.push(paragraph(textRun(p.text, p.rtl, false), { style, breaks, rtl: p.rtl, side: p.centered === true ? '<w:jc w:val="center"/>' : '' }));
+        const inside = (p.runs ?? [{ text: p.text, bold: false }]).map((run) => textRun(run.text, p.rtl, run.bold)).join('');
+        body.push(paragraph(inside, { style, ...(p.list === undefined ? {} : { list: lists.point(p.list) }), breaks, rtl: p.rtl, side: p.centered === true ? '<w:jc w:val="center"/>' : p.justified === true ? '<w:jc w:val="both"/>' : '' }));
       }
       breaks = false;
     });
@@ -142,6 +161,10 @@ export function writeDocx(pages: readonly WordPage[], title: string, look: WordL
     `<w:style w:type="paragraph" w:styleId="Heading${String(id)}"><w:name w:val="heading ${String(id)}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="${String(above)}" w:after="${String(below)}"/><w:outlineLvl w:val="${String(id - 1)}"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="${half(size)}"/><w:szCs w:val="${half(size)}"/></w:rPr></w:style>`;
   pack.part('word/document.xml', 'wordprocessingml.document.main', `${XML_HEAD}<w:document ${NS}><w:body>${body.join('')}${sectionOf(lastPage)}</w:body></w:document>`);
   pack.part('word/styles.xml', 'wordprocessingml.styles', `${XML_HEAD}<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${look.font}" w:hAnsi="${look.font}" w:cs="${look.font}" w:eastAsia="${look.font}"/><w:sz w:val="${half(look.size)}"/><w:szCs w:val="${half(look.size)}"/><w:lang w:val="${lang}" w:bidi="ar-OM"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>${heading(1, look.size * 1.5, 240, 120)}${heading(2, look.size * 1.17, 200, 80)}</w:styles>`);
+  if (!lists.isEmpty) {
+    links.add('numbering', 'numbering.xml');
+    pack.part('word/numbering.xml', 'wordprocessingml.numbering', `${XML_HEAD}${lists.xml()}`);
+  }
   pack.links('word/document.xml', links);
   return pack.finish('word/document.xml', title, lang);
 }

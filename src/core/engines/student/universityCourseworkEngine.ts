@@ -1,4 +1,5 @@
-import fontkit from '@pdf-lib/fontkit';
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
+import fontkit from '../../utils/arabicFontkit';
 import {
   PDFArray,
   PDFDict,
@@ -103,6 +104,8 @@ export async function executeWeeklyReadingPacket(
     bold = await outDoc.embedFont(StandardFonts.HelveticaBold);
   }
 
+  const footers = await createAnyTextWriter(outDoc, input.excerpts.flatMap((e) => [e.sourceCitation, e.readingTitle, e.usagePermission, e.originalPageRange]));
+
   const drawTextSmart = async (
     page: ReturnType<PDFDocument['addPage']>,
     text: string,
@@ -183,8 +186,9 @@ export async function executeWeeklyReadingPacket(
         outDoc.addPage(cp);
         const { width: pw } = cp.getSize();
         cp.drawRectangle({ x: 18, y: 8, width: pw - 36, height: 16, color: rgb(0.96, 0.97, 0.99), opacity: 0.92 });
-        cp.drawText(sanitizeForWinAnsi(footerLabel).slice(0, 120), {
+        footers.write(cp, footerLabel, {
           x: 24,
+          maxWidth: pw - 48,
           y: 12,
           size: 7.5,
           font: regular,

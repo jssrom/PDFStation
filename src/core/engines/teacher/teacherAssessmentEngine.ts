@@ -1,4 +1,5 @@
-import fontkit from '@pdf-lib/fontkit';
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
+import fontkit from '../../utils/arabicFontkit';
 import { zipSync, type Zippable } from 'fflate';
 import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
@@ -406,8 +407,10 @@ export async function executeGradeReportPdf(
 
   // Header band
   page.drawRectangle({ x: 0, y: height - 86, width, height: 86, color: rgb(0.01, 0.36, 0.56) });
-  page.drawText(sanitizeForWinAnsi(op.courseTitle.trim() || 'Department Grade Report'), {
+  const typed = await createAnyTextWriter(doc, [op.courseTitle]);
+  typed.write(page, op.courseTitle.trim() || 'Department Grade Report', {
     x: margin,
+    right: width - margin,
     y: height - 46,
     size: 20,
     font: bold,

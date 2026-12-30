@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import { deleteBeforeOverwriting } from '../campus/contentRemoval';
 import { removeFromDescriptions } from '../campus/invisibleCopies';
 import { sameWordsTester } from '../../utils/sameWords';

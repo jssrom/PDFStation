@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from './arabicFontkit';
 import type { PDFDropdown, PDFTextField} from 'pdf-lib';
 import {
   PDFDict, PDFHexString, PDFName, TextAlignment, defaultTextFieldAppearanceProvider, type PDFDocument, type PDFFont, type PDFWidgetAnnotation,

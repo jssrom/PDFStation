@@ -6,7 +6,7 @@ export type NoteInsertMode = 'after-each' | 'every-n' | 'at-end';
 export type FrontMatterStyle = 'roman' | 'arabic-abjad';
 export type SignaturePlacement = 'bottom-start' | 'bottom-center' | 'bottom-end';
 export type ScannerFilter = 'original' | 'bw-crisp' | 'high-contrast' | 'whiteboard-clean';
-export type OcrLanguage = 'ara' | 'eng' | 'ara+eng';
+export type OcrLanguage = 'ara' | 'eng' | 'ara+eng' | 'fas+eng' | 'urd+eng';
 
 export interface BookmarkNodeInput {
   readonly id: string;

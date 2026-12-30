@@ -1,3 +1,4 @@
+import type { OcrLanguage } from '@core/types.campus';
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { inAndroidApp } from '@pwa/androidApp';
 import type {
@@ -108,7 +109,7 @@ export interface EverydayOptionsState {
   readonly letterSenderTitle: string;
   readonly letterDetails: string;
   readonly letterIncludeStamp: boolean;
-  readonly photoOcrLanguage: 'ara+eng' | 'ara' | 'eng';
+  readonly photoOcrLanguage: OcrLanguage;
   readonly photoOcrAllowDownload: boolean;
   readonly photoOcrFileName: string | null;
   readonly attachmentsMode: 'extract' | 'attach';
@@ -1237,6 +1238,7 @@ export function EverydayToolPanels({
             { value: 'ara+eng' as const, label: 'العربية + EN' },
             { value: 'ara' as const, label: 'العربية' },
             { value: 'eng' as const, label: 'English' },
+            ...(inAndroidApp() ? [] : [{ value: 'fas+eng' as const, label: 'فارسی' }, { value: 'urd+eng' as const, label: 'اردو' }]),
           ]}
         />
         {!inAndroidApp() && (

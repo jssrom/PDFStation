@@ -1,4 +1,5 @@
-import fontkit from '@pdf-lib/fontkit';
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
+import fontkit from '../../utils/arabicFontkit';
 import { zipSync, type Zippable } from 'fflate';
 import { PDFDocument, PageSizes, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
@@ -386,9 +387,11 @@ export async function executeCheatSheetBuilder(
   const pageH = PageSizes.A4[1];
   const colW = (pageW - margin * 2 - gap * (cols - 1)) / cols;
 
+  const typed = await createAnyTextWriter(outDoc, [op.title]);
   let page = outDoc.addPage(PageSizes.A4);
-  page.drawText(sanitizeForWinAnsi(op.title.trim() || 'A4 Revision Cheat Sheet'), {
+  typed.write(page, op.title.trim() || 'A4 Revision Cheat Sheet', {
     x: margin,
+    right: pageW - margin,
     y: pageH - 30,
     size: 13,
     font: bold,

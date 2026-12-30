@@ -1,3 +1,4 @@
+import { needsUrduFont } from './arabicLanguages';
 import { isUniversityLabModeActive } from './preferencesStore';
 
 export interface LocalArabicFontAsset {
@@ -15,6 +16,19 @@ export const BUNDLED_LOCAL_ARABIC_FONT: LocalArabicFontAsset = {
   relativePath: 'fonts/DejaVuSans-ArabicLatin.ttf',
   format: 'ttf',
 };
+
+/** Urdu needs ے ہ and ۔, which the usual font does not have. It is only fetched when a text holds them. */
+const URDU_FONT_PATH = 'fonts/Cairo-Urdu.ttf';
+let urduWanted = false;
+let cachedUrduFontBytes: ArrayBuffer | null = null;
+
+/** Called with what is about to be written. A font the person chose always comes first. */
+export function chooseArabicFontFor(texts: string): void {
+  urduWanted = needsUrduFont(texts);
+}
+export function setUrduFontBytesForTesting(bytes: ArrayBuffer | null): void {
+  cachedUrduFontBytes = bytes;
+}
 
 const USER_FONT_CACHE_NAME = 'pdftoolbox-arabic-font-v1';
 const USER_FONT_CACHE_URL = '/__pdftoolbox_persisted_arabic_font__';
@@ -88,9 +102,8 @@ export async function clearPersistedUserArabicFont(): Promise<void> {
   }
 }
 
-function buildBundledFontCandidateUrls(customAssetUrl?: string): readonly string[] {
+function buildBundledFontCandidateUrls(customAssetUrl?: string, rel = BUNDLED_LOCAL_ARABIC_FONT.relativePath): readonly string[] {
   if (customAssetUrl !== undefined && customAssetUrl.length > 0) return [customAssetUrl];
-  const rel = BUNDLED_LOCAL_ARABIC_FONT.relativePath;
   const out: string[] = [];
 
   if (typeof document !== 'undefined' && document.baseURI.length > 0) {
@@ -121,11 +134,31 @@ function isValidTrueTypeOrOpenTypeHeader(buf: ArrayBuffer): boolean {
   return isTtf || isTrue || isOtf;
 }
 
+async function fetchFont(urls: readonly string[]): Promise<ArrayBuffer | null> {
+  for (const url of urls) {
+    if (url.startsWith('http') && typeof self !== 'undefined' && 'location' in self && self.location.origin !== 'null' && !url.startsWith(self.location.origin)) continue;
+    try {
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (!res.ok) continue;
+      const buf = await res.arrayBuffer();
+      if (isValidTrueTypeOrOpenTypeHeader(buf)) return buf;
+    } catch {
+      // Try next URL
+    }
+  }
+  return null;
+}
+
 export async function loadOnDemandLocalArabicFontBytes(
   customAssetUrl?: string,
 ): Promise<{ readonly bytes: ArrayBuffer | null; readonly source: 'session-ttf' | 'bundled-local' | 'fallback-canvas' }> {
   if (cachedUserVectorFontBytes !== null && cachedUserVectorFontBytes.byteLength > 0) {
     return { bytes: cachedUserVectorFontBytes.slice(0), source: 'session-ttf' };
+  }
+  if (urduWanted && customAssetUrl === undefined) {
+    if (cachedUrduFontBytes === null && typeof globalThis.fetch !== 'undefined') cachedUrduFontBytes = await fetchFont(buildBundledFontCandidateUrls(undefined, URDU_FONT_PATH));
+    // Without it (offline, before it was ever used) most of the text can still be written.
+    if (cachedUrduFontBytes !== null) return { bytes: cachedUrduFontBytes.slice(0), source: 'bundled-local' };
   }
   if (cachedBundledFontBytes !== null && cachedBundledFontBytes.byteLength > 0) {
     return { bytes: cachedBundledFontBytes.slice(0), source: 'bundled-local' };
@@ -135,26 +168,10 @@ export async function loadOnDemandLocalArabicFontBytes(
   }
 
   if (bundledFontLoadPromise === null) {
-    bundledFontLoadPromise = (async (): Promise<ArrayBuffer | null> => {
-      const urls = buildBundledFontCandidateUrls(customAssetUrl);
-      for (const url of urls) {
-        if (url.startsWith('http') && typeof self !== 'undefined' && 'location' in self && self.location.origin !== 'null') {
-          if (!url.startsWith(self.location.origin)) continue;
-        }
-        try {
-          const res = await fetch(url, { credentials: 'same-origin' });
-          if (!res.ok) continue;
-          const buf = await res.arrayBuffer();
-          if (isValidTrueTypeOrOpenTypeHeader(buf)) {
-            cachedBundledFontBytes = buf.slice(0);
-            return buf;
-          }
-        } catch {
-          // Try next URL
-        }
-      }
-      return null;
-    })();
+    bundledFontLoadPromise = fetchFont(buildBundledFontCandidateUrls(customAssetUrl)).then((buf) => {
+      if (buf !== null) cachedBundledFontBytes = buf.slice(0);
+      return buf;
+    });
   }
 
   const loaded = await bundledFontLoadPromise;

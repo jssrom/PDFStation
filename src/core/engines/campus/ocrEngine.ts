@@ -1,6 +1,7 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import {
   PDFDocument,
+  degrees,
   setCharacterSqueeze,
   StandardFonts,
   rgb,
@@ -10,7 +11,7 @@ import {
 import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { CampusToolOperation } from '../../types.campus';
-import { resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
+import { chooseArabicFontFor, resolveDefaultArabicFontBytes } from '../../utils/localArabicFontLoader';
 import { containsArabicScript, prepareArabicPdfText, sanitizeForWinAnsi } from '../../utils/securityUtils';
 import type { ProgressCallback } from '../structural/structuralEngine';
 import { openMuPdfRasterSession } from '../raster/mupdfRasterizer';
@@ -19,6 +20,8 @@ import {
   recognizePngWithAppleVision,
   selectOptimalOcrBackend,
 } from '../../desktop/nativeOsBridge';
+import { readPicture } from './readablePicture';
+import { tidyOcrText } from './tidyOcrText';
 import { prepareLocalOcrWorkerOptions } from './ocrAssetCache';
 import { savePdfClean } from '../../utils/pdfCleanSave';
 
@@ -37,7 +40,7 @@ interface TesseractWorkerOptions {
 
 interface TesseractWorkerLike {
   recognize(image: Blob): Promise<{
-    readonly data: { readonly text: string; readonly lines?: readonly TesseractLineLike[] };
+    readonly data: { readonly text: string; readonly confidence?: number; readonly lines?: readonly TesseractLineLike[] };
   }>;
   terminate(): Promise<void>;
 }
@@ -159,6 +162,8 @@ export function drawLogicalInvisibleOcrLine(
   size: number,
   /** Width of the line in the scan. The text is squeezed to fit it, as Tesseract does. */
   maxWidth?: number,
+  /** How many degrees the line falls to the right on the page. */
+  falls = 0,
 ): void {
   const clean = logicalText.replace(/\s+/g, ' ').trim();
   if (clean.length === 0) return;
@@ -174,7 +179,9 @@ export function drawLogicalInvisibleOcrLine(
   if (scale < 1) page.pushOperators(setCharacterSqueeze(Math.round(scale * 1000) / 10));
   let cursor = x;
   for (const t of runs) {
-    page.drawText(t, { x: cursor, y, ...style });
+    const along = cursor - x;
+    const angle = (falls * Math.PI) / 180;
+    page.drawText(t, { x: x + along * Math.cos(angle), y: y - along * Math.sin(angle), ...style, ...(falls === 0 ? {} : { rotate: degrees(-falls) }) });
     cursor += font.widthOfTextAtSize(t, size) * scale;
   }
   if (scale < 1) page.pushOperators(setCharacterSqueeze(100));
@@ -225,8 +232,9 @@ export async function executeOfflineOcr(
     throw new PdfToolboxDomainError('UNKNOWN_PROCESSING_ERROR', `Missing document: ${op.documentId}`);
   }
 
+  if (op.language.startsWith('urd')) chooseArabicFontFor('ے');
   const unicodeBytes = await resolveDefaultArabicFontBytes(op.arabicFontBytes);
-  const requestsArabic = op.language.toLowerCase().includes('ara');
+  const requestsArabic = /ara|fas|urd/.test(op.language);
 
   // F21: Never produce a "searchable" Arabic PDF with zero embedded Arabic characters!
   if (requestsArabic && unicodeBytes === null) {
@@ -253,7 +261,7 @@ export async function executeOfflineOcr(
       pngBase64: btoa(chunks.join('')),
       imageWidthPx: widthPx,
       imageHeightPx: heightPx,
-      preferredLanguages: op.language.toLowerCase().includes('ara') ? ['ar-SA', 'en-US'] : ['en-US'],
+      preferredLanguages: requestsArabic ? ['ar-SA', 'en-US'] : ['en-US'],
     });
     if (visionLines === null || visionLines.length === 0) return null;
     const mapped: TesseractLineLike[] = visionLines.map((ln) => ({
@@ -308,11 +316,10 @@ export async function executeOfflineOcr(
         Math.max(1, Math.round((pngRendered.pageWidthPt * op.dpi) / 72)),
         Math.max(1, Math.round((pngRendered.pageHeightPt * op.dpi) / 72)),
       );
-      const recognized =
-        visionOut !== null
-          ? { data: visionOut }
-          : await tesseractWorker.recognize(new Blob([pngCopy.buffer], { type: 'image/png' }));
-      const pageText = recognized.data.text.trim();
+      const { read, prepared: picture } = visionOut !== null
+        ? { read: visionOut, prepared: null }
+        : await readPicture(pngCopy, 'image/png', async (image) => (await tesseractWorker.recognize(image)).data, { turn: false });
+      const pageText = tidyOcrText(read.text).trim();
       transcripts.push(`--- Page ${String(i + 1)} ---\n${pageText}`);
 
       const embedded = await outDoc.embedJpg(jpgRendered.bytes);
@@ -324,23 +331,30 @@ export async function executeOfflineOcr(
         height: pngRendered.pageHeightPt,
       });
 
-      const lines = recognized.data.lines;
+      const lines = read.lines;
+      // The page keeps its own picture. A crooked page was read straight, so its words are laid back at the angle of their lines.
+      const dots = picture === null ? scale : picture.width / pngRendered.pageWidthPt;
+      const tilt = ((picture?.degrees ?? 0) * Math.PI) / 180;
+      const onPage = (px: number, py: number): readonly [number, number] => {
+        const [mx, my] = [pngRendered.pageWidthPt / 2, pngRendered.pageHeightPt / 2];
+        const [x, y] = [px / dots - mx, py / dots - my];
+        return [mx + x * Math.cos(tilt) - y * Math.sin(tilt), pngRendered.pageHeightPt - (my + x * Math.sin(tilt) + y * Math.cos(tilt))];
+      };
       if (lines !== undefined && lines.length > 0) {
         for (const line of lines) {
           const safeLine =
             unicodeBytes !== null
-              ? prepareArabicPdfText(line.text.trim())
+              ? prepareArabicPdfText(tidyOcrText(line.text).trim())
               : sanitizeForWinAnsi(line.text);
           if (safeLine.length === 0) continue;
           embeddedTotalChars += safeLine.length;
           if (containsArabicScript(safeLine)) {
             embeddedArabicChars += (safeLine.match(/[\u0600-\u06FF]/g) ?? []).length;
           }
-          const lx = Math.max(4, line.bbox.x0 / scale);
-          const ly = Math.max(4, pngRendered.pageHeightPt - line.bbox.y1 / scale);
-          const lh = Math.max(6, Math.min(28, (line.bbox.y1 - line.bbox.y0) / scale));
-          const lw = Math.max(12, (line.bbox.x1 - line.bbox.x0) / scale);
-          drawLogicalInvisibleOcrLine(outPage, safeLine, hiddenFont, lx, ly, lh * 0.78, lw);
+          const [x, y] = onPage(line.bbox.x0, line.bbox.y1);
+          const lh = Math.max(6, Math.min(28, (line.bbox.y1 - line.bbox.y0) / dots));
+          const lw = Math.max(12, (line.bbox.x1 - line.bbox.x0) / dots);
+          drawLogicalInvisibleOcrLine(outPage, safeLine, hiddenFont, Math.max(4, x), Math.max(4, y), lh * 0.78, lw, picture?.degrees ?? 0);
         }
       } else {
         const safeFallback =

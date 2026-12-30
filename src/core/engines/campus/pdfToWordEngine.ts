@@ -7,6 +7,7 @@ import { readOfficePages, type OfficePage } from '../office/officeReader';
 import { rowsOfTable, writeTable, type OfficeTable } from '../office/officeTable';
 import { flowOfPage } from '../office/pageFlow';
 import { besideEachOther, choosePictures, wordsOutside, type PagePicture } from '../office/pagePictures';
+import { findLists } from '../office/wordLists';
 import type { FoundTable } from '../office/tableFinder';
 import { bodySizeOf, linesWithMetrics } from '../office/textLines';
 import { boxOfItem, familyOf } from '../office/textStyles';
@@ -132,9 +133,13 @@ export async function executePdfToWord(
       'This PDF has no text, only page images (a scan). Run Extract Text (OCR) first, then convert the result to Word.',
     );
   }
+  // Lists can go on over the end of a page, so they are looked for in the whole document.
+  const paragraphs = findLists(pages.flatMap((p) => p.parts.flatMap((part) => (part.kind === 'paragraph' ? [part.paragraph] : []))));
+  let at = 0;
+  const written = pages.map((p): WordPage => ({ ...p, parts: p.parts.map((part) => { if (part.kind !== 'paragraph') return part; const paragraph = paragraphs[at] ?? part.paragraph; at += 1; return { ...part, paragraph }; }) }));
   const usual = [...fonts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Arial';
   const size = sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)] ?? 11;
-  const bytes = writeDocx(pages, op.outputFileName.replace(/\.docx$/i, ''), { font: WORD_FONTS.has(usual) ? usual : 'Arial', size: Math.min(14, Math.max(9.5, Math.round(size * 2) / 2)) });
+  const bytes = writeDocx(written, op.outputFileName.replace(/\.docx$/i, ''), { font: WORD_FONTS.has(usual) ? usual : 'Arial', size: Math.min(14, Math.max(9.5, Math.round(size * 2) / 2)) });
   onProgress(100, 'done');
   return {
     extractedText: previews.join('\n\n').slice(0, 20000),

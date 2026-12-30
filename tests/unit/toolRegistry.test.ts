@@ -3,6 +3,7 @@ import {
   getPrimaryToolFor,
   getVisibleSidebarToolCount,
   getVisibleSidebarTools,
+  isForSpecialists,
   TOOL_JOB_GROUPS,
   TOOL_REGISTRY,
 } from '@core/registry/toolRegistry';
@@ -19,9 +20,13 @@ describe('Modular Tool Registry (Job Groups, Folded Modes & Audience Filters)', 
     }
   });
 
-  it('folds near-duplicate tools into primary mode-switched entries (140 registered, 77 visible)', () => {
+  it('folds near-duplicate tools into primary mode-switched entries (140 registered, 42 shown to everyone)', () => {
     expect(TOOL_REGISTRY.length).toBe(140);
-    expect(getVisibleSidebarToolCount(false)).toBe(77);
+    expect(getVisibleSidebarToolCount(false)).toBe(42);
+    // The rest waits in one group for specialists. Together they are the whole menu, so nothing is lost.
+    const menu = getVisibleSidebarTools('all', false);
+    expect(menu.filter((t) => isForSpecialists(t.id))).toHaveLength(menu.length - 42);
+    expect(menu.length).toBeGreaterThan(65);
     expect(getPrimaryToolFor('compress-target-size').id).toBe('compress');
     expect(getPrimaryToolFor('redact-by-search').id).toBe('true-redaction');
     expect(getPrimaryToolFor('per-page-qr').id).toBe('qr-stamper');
@@ -51,6 +56,11 @@ describe('Modular Tool Registry (Job Groups, Folded Modes & Audience Filters)', 
       ['clean-notebook-scans', 'camera-scanner'],
       ['attendance-from-scan', 'signin-sheet-generator'],
       ['report-card-merge', 'class-list-personalize'],
+      ['tap-to-grade', 'exam-builder'],
+      ['omr-bubble-reader', 'exam-builder'],
+      ['private-feedback-return', 'exam-builder'],
+      ['grade-report-pdf', 'exam-builder'],
+      ['exam-room-labels', 'exam-builder'],
     ];
     for (const [child, parent] of folds) {
       expect(getPrimaryToolFor(child as never).id).toBe(parent);

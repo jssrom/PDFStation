@@ -1,4 +1,5 @@
-import fontkit from '@pdf-lib/fontkit';
+import { createAnyTextWriter } from '../../utils/anyTextWriter';
+import fontkit from '../../utils/arabicFontkit';
 import { zipSync, type Zippable } from 'fflate';
 import {
   PDFArray,
@@ -263,6 +264,8 @@ export async function executeImageOcclusionCards(
   const font = await outDoc.embedFont(StandardFonts.Helvetica);
   const bold = await outDoc.embedFont(StandardFonts.HelveticaBold);
 
+  const typed = await createAnyTextWriter(outDoc, [op.deckTitle, ...op.masks.map((m) => m.label)]);
+
   const pageCache = new Map<number, { readonly width: number; readonly height: number; readonly rgba: Uint8ClampedArray }>();
   const ankiZip: Zippable = {};
   const ankiCsv = ['Card #,Question Image,Answer Label,Original Slide Page'];
@@ -312,14 +315,14 @@ export async function executeImageOcclusionCards(
         const page = outDoc.addPage([PageSizes.A4[1], PageSizes.A4[0]]);
         const { width, height } = page.getSize();
         page.drawRectangle({ x: 0, y: height - 42, width, height: 42, color: accent });
-        page.drawText(sanitizeForWinAnsi(heading), { x: 28, y: height - 27, size: 13, font: bold, color: rgb(1, 1, 1) });
+        typed.write(page, heading, { x: 28, right: width - 28, y: height - 27, size: 13, font: bold, color: rgb(1, 1, 1) });
         const availW = width - 56;
         const availH = height - 92;
         const sc = Math.min(availW / Math.max(1, emb.width), availH / Math.max(1, emb.height));
         const dw = emb.width * sc;
         const dh = emb.height * sc;
         page.drawImage(emb, { x: (width - dw) / 2, y: 36 + (availH - dh) / 2, width: dw, height: dh });
-        page.drawText(sanitizeForWinAnsi(footer), { x: 28, y: 14, size: 9.5, font, color: rgb(0.3, 0.36, 0.46) });
+        typed.write(page, footer, { x: 28, right: width - 28, y: 14, size: 9.5, font, color: rgb(0.3, 0.36, 0.46) });
       };
 
       drawSlideCard(
@@ -660,9 +663,9 @@ export async function executeArabicTechGlossary(
       page = doc.addPage(PageSizes.A4);
       y = height - 56;
     }
-    page.drawText(sanitizeForWinAnsi(item.englishTerm).slice(0, 30), { x: margin + 6, y, size: 10, font: regular, color: rgb(0.12, 0.16, 0.24) });
-    page.drawText(sanitizeForWinAnsi(item.symbol || '—').slice(0, 14), { x: margin + 185, y, size: 10, font: bold, color: rgb(0.01, 0.41, 0.63) });
-    page.drawText(sanitizeForWinAnsi(item.pageRef || '—').slice(0, 10), { x: margin + 260, y, size: 10, font: regular, color: rgb(0.35, 0.4, 0.48) });
+    drawBiDiText(page, fmt(item.englishTerm).slice(0, 30), { x: margin + 6, y, size: 10, font: regular, color: rgb(0.12, 0.16, 0.24) });
+    drawBiDiText(page, fmt(item.symbol || '—').slice(0, 14), { x: margin + 185, y, size: 10, font: bold, color: rgb(0.01, 0.41, 0.63) });
+    drawBiDiText(page, fmt(item.pageRef || '—').slice(0, 10), { x: margin + 260, y, size: 10, font: regular, color: rgb(0.35, 0.4, 0.48) });
     const arSafe = fmt(item.arabicTerm);
     const arW = measureBiDiTextWidth(arSafe, regular, 10.5, 'rtl');
     drawBiDiText(page, arSafe, { x: Math.max(margin + 315, width - margin - 6 - arW), y, size: 10.5, font: regular, color: rgb(0.08, 0.14, 0.24), baseDir: 'rtl' });
@@ -844,13 +847,14 @@ export async function executeSubmissionReceipt(
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const mono = await doc.embedFont(StandardFonts.Courier);
+  const typed = await createAnyTextWriter(doc, [receipt.courseName, receipt.fileName, ...lms.issues.map((i) => i.message)]);
   const page = doc.addPage(PageSizes.A4);
   const { width, height } = page.getSize();
   const margin = 48;
 
   page.drawRectangle({ x: 0, y: height - 80, width, height: 80, color: receipt.passedAllRules ? rgb(0.02, 0.37, 0.27) : rgb(0.57, 0.25, 0.05) });
   page.drawText('LOCAL SUBMISSION VERIFICATION RECEIPT', { x: margin, y: height - 42, size: 17, font: bold, color: rgb(1, 1, 1) });
-  page.drawText(sanitizeForWinAnsi(`${receipt.courseName}  •  ${receipt.passedAllRules ? 'PASSED ALL RULES' : 'HAS WARNINGS / FAILURES'}`), { x: margin, y: height - 64, size: 10.5, font, color: rgb(0.9, 0.96, 0.94) });
+  typed.write(page, `${receipt.courseName}  •  ${receipt.passedAllRules ? 'PASSED ALL RULES' : 'HAS WARNINGS / FAILURES'}`, { x: margin, maxWidth: width - margin * 2, y: height - 64, size: 10.5, font, color: rgb(0.9, 0.96, 0.94) });
 
   let y = height - 118;
   const fields: readonly [string, string][] = [
@@ -862,7 +866,7 @@ export async function executeSubmissionReceipt(
   ];
   for (const [k, v] of fields) {
     page.drawText(`${k}:`, { x: margin, y, size: 11, font: bold, color: rgb(0.18, 0.24, 0.34) });
-    page.drawText(sanitizeForWinAnsi(v), { x: margin + 135, y, size: 11, font, color: rgb(0.08, 0.12, 0.2) });
+    typed.write(page, v, { x: margin + 135, maxWidth: width - margin * 2 - 135, y, size: 11, font, color: rgb(0.08, 0.12, 0.2) });
     y -= 24;
   }
 
@@ -877,7 +881,7 @@ export async function executeSubmissionReceipt(
   for (const iss of lms.issues) {
     if (y < 60) break;
     const tag = iss.severity === 'pass' ? '[PASS]' : iss.severity === 'warn' ? '[WARN]' : '[FAIL]';
-    page.drawText(sanitizeForWinAnsi(`${tag} ${iss.message}`).slice(0, 92), { x: margin, y, size: 9.5, font, color: rgb(0.16, 0.22, 0.3) });
+    typed.write(page, `${tag} ${iss.message}`, { x: margin, maxWidth: width - margin * 2, y, size: 9.5, font, color: rgb(0.16, 0.22, 0.3) });
     y -= 16;
   }
 

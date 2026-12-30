@@ -1,4 +1,4 @@
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '../../utils/arabicFontkit';
 import { safeUnzlibSync } from '../../utils/safeInflate';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFonts, degrees, rgb } from 'pdf-lib';
 import { PdfToolboxDomainError } from '../../errors';
