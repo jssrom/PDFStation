@@ -1,5 +1,24 @@
 # Changelog
 
+## [5.13.0] — 2026-12-30
+
+### New
+
+- Persian and Urdu files: their own digits, full stop, font and picture reading, and no Arabic spelling rules
+- Photos and scans are made straight and white before their text is read
+- Word files from Arabic PDFs keep lists, bold words and even edges, and letters come out right
+- Ten pages that answer common questions about PDF files, in Arabic and English
+- A menu of 42 tools, one tool for exams and marking, and the rest in a group for specialists
+- Plain names for the files of a batch
+- Say what stayed unrepaired and why, score the Arabic of a file, repair many files at once
+
+### Fixes
+
+- Read justified Arabic from LibreOffice without the filler strokes, and dots by the letter under them
+- Keep Arabic titles, captions and names in every small tool
+
+---
+
 ## [5.12.0] — 2026-12-28
 
 ### New
