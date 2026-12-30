@@ -59,7 +59,7 @@ test('offers to turn the design of the pages around, and does it only when asked
   await expect(page.getByText('Put back in place: 17.')).toBeVisible({ timeout: 30_000 });
 });
 
-test('offers one font, one kind of digits and hamza corrections, and writes what is ticked', async ({ page }) => {
+test('offers one font, one kind of digits and spelling corrections, and writes what is ticked', async ({ page }) => {
   await open(page, 'direction/chrome-two-fonts', 'en');
   const panel = page.getByTestId('fix-direction');
   const font = panel.getByRole('checkbox', { name: /Use one font: .*Amiri.*Tajawal/ });
@@ -67,7 +67,7 @@ test('offers one font, one kind of digits and hamza corrections, and writes what
   await expect(font).not.toBeChecked();
   await font.check();
   await panel.getByRole('checkbox', { name: 'Write all numbers like this: 123' }).check();
-  await panel.getByRole('checkbox', { name: 'Correct hamza mistakes (8)' }).check();
+  await panel.getByRole('checkbox', { name: 'Correct spelling mistakes (8)' }).check();
   await panel.getByRole('button', { name: 'Before and after' }).click();
   await expect(page.getByTestId('direction-pictures').locator('img')).toHaveCount(2, { timeout: 20_000 });
   await panel.getByRole('button', { name: 'Fix what is ticked (10)' }).click();
