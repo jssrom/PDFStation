@@ -34,6 +34,7 @@ import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
 import { LiveLayoutDiagram } from './LiveLayoutDiagram';
 import { VisualCropHandles } from './VisualCropHandles';
 import { SignaturePad } from './SignaturePad';
+import { NumberInput } from './NumberInput';
 
 export interface CampusOptionsState {
   readonly nupSlidesPerPage: NupSlidesPerPage;
@@ -265,11 +266,11 @@ export function CampusToolPanels({
             <div className="form-grid">
               <label className="field">
                 <span>{isAr ? 'سعر الورقة الواحدة' : 'Price per sheet'}</span>
-                <input type="number" min={0} step={0.01} className="text-input" value={printPricePerSheet} onChange={(e) => { setPrintPricePerSheet(Math.max(0, Number(e.target.value) || 0)); }} />
+                <NumberInput min={0} step={0.01} className="text-input" value={printPricePerSheet} onChange={(e) => { setPrintPricePerSheet(Math.max(0, Number(e.target.value) || 0)); }} />
               </label>
               <label className="field">
                 <span>{isAr ? 'الحد الأقصى للميزانية' : 'Budget limit'}</span>
-                <input type="number" min={0} step={0.25} className="text-input" value={printBudgetLimit} onChange={(e) => { setPrintBudgetLimit(Math.max(0, Number(e.target.value) || 0)); }} />
+                <NumberInput min={0} step={0.25} className="text-input" value={printBudgetLimit} onChange={(e) => { setPrintBudgetLimit(Math.max(0, Number(e.target.value) || 0)); }} />
               </label>
               <label className="checkbox-label" style={{ alignSelf: 'end' }}>
                 <input type="checkbox" checked={printDoubleSided} onChange={(e) => { setPrintDoubleSided(e.target.checked); }} />
@@ -343,11 +344,11 @@ export function CampusToolPanels({
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'هامش الأمان (نقطة)' : 'Padding (pt)'}</span>
-            <input type="number" min={0} max={48} className="text-input" value={campus.cropPaddingPt} onChange={(e) => { onChange('cropPaddingPt', Math.max(0, Number(e.target.value) || 0)); }} />
+            <NumberInput min={0} max={48} className="text-input" value={campus.cropPaddingPt} onChange={(e) => { onChange('cropPaddingPt', Math.max(0, Number(e.target.value) || 0)); }} />
           </label>
           <label className="field">
             <span>{isAr ? 'حساسية الأبيض (200-252)' : 'White Threshold'}</span>
-            <input type="number" min={200} max={252} className="text-input" value={campus.cropWhiteThreshold} onChange={(e) => { onChange('cropWhiteThreshold', Math.min(252, Math.max(200, Number(e.target.value) || 242))); }} />
+            <NumberInput min={200} max={252} className="text-input" value={campus.cropWhiteThreshold} onChange={(e) => { onChange('cropWhiteThreshold', Math.min(252, Math.max(200, Number(e.target.value) || 242))); }} />
           </label>
         </div>
         <label className="checkbox-label">
@@ -386,7 +387,7 @@ export function CampusToolPanels({
         {campus.noteInsertMode !== 'after-each' && (
           <label className="field">
             <span>N</span>
-            <input type="number" min={1} className="text-input" value={campus.noteInterval} onChange={(e) => { onChange('noteInterval', Math.max(1, Number(e.target.value) || 1)); }} />
+            <NumberInput min={1} className="text-input" value={campus.noteInterval} onChange={(e) => { onChange('noteInterval', Math.max(1, Number(e.target.value) || 1)); }} />
           </label>
         )}
       </div>
@@ -424,7 +425,7 @@ export function CampusToolPanels({
         </label>
         <label className="field">
           <span>{isAr ? 'الهامش (ملم)' : 'Margin (mm)'}</span>
-          <input type="number" min={0} max={30} className="text-input" value={campus.normalizeMarginMm} onChange={(e) => { onChange('normalizeMarginMm', Math.max(0, Number(e.target.value) || 0)); }} />
+          <NumberInput min={0} max={30} className="text-input" value={campus.normalizeMarginMm} onChange={(e) => { onChange('normalizeMarginMm', Math.max(0, Number(e.target.value) || 0)); }} />
         </label>
         </div>
       </div>
@@ -436,7 +437,7 @@ export function CampusToolPanels({
       <div className="tool-panel">
         <label className="field" style={{ maxInlineSize: '260px' }}>
           <span>{isAr ? 'الحجم الأقصى المطلوب (MB)' : 'Target Max Size (MB)'}</span>
-          <input type="number" min={0.2} max={100} step={0.5} className="text-input" value={campus.targetSizeMb} onChange={(e) => { onChange('targetSizeMb', Math.max(0.2, Number(e.target.value) || 2)); }} />
+          <NumberInput min={0.2} max={100} step={0.5} className="text-input" value={campus.targetSizeMb} onChange={(e) => { onChange('targetSizeMb', Math.max(0.2, Number(e.target.value) || 2)); }} />
         </label>
         <div className="actions-row" style={{ marginBlockStart: 0 }}>
           {[1, 2, 5, 10].map((mb) => (
@@ -496,8 +497,8 @@ export function CampusToolPanels({
   if (activeTool === 'mixed-numbering') {
     return (
       <div className="tool-panel form-grid">
-        <label className="field"><span>{isAr ? 'استثناء أول N صفحة' : 'Skip First N'}</span><input type="number" min={0} className="text-input" value={campus.mixedSkipFirst} onChange={(e) => { onChange('mixedSkipFirst', Math.max(0, Number(e.target.value) || 0)); }} /></label>
-        <label className="field"><span>{isAr ? 'نهاية التمهيد' : 'Front Matter End'}</span><input type="number" min={0} className="text-input" value={campus.mixedFrontMatterEnd} onChange={(e) => { onChange('mixedFrontMatterEnd', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+        <label className="field"><span>{isAr ? 'استثناء أول N صفحة' : 'Skip First N'}</span><NumberInput min={0} className="text-input" value={campus.mixedSkipFirst} onChange={(e) => { onChange('mixedSkipFirst', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+        <label className="field"><span>{isAr ? 'نهاية التمهيد' : 'Front Matter End'}</span><NumberInput min={0} className="text-input" value={campus.mixedFrontMatterEnd} onChange={(e) => { onChange('mixedFrontMatterEnd', Math.max(0, Number(e.target.value) || 0)); }} /></label>
         <label className="field"><span>{isAr ? 'نمط التمهيد' : 'Front Style'}</span><select className="select-input" value={campus.mixedFrontStyle} onChange={(e) => { onChange('mixedFrontStyle', e.target.value as FrontMatterStyle); }}><option value="roman">i, ii, iii</option><option value="arabic-abjad">أ، ب، ج</option></select></label>
         <label className="field"><span>{isAr ? 'أرقام المتن' : 'Main Digits'}</span><select className="select-input" value={campus.mixedMainDigits} onChange={(e) => { onChange('mixedMainDigits', e.target.value as 'arabic-indic' | 'western'); }}><option value="western">1, 2, 3</option><option value="arabic-indic">١، ٢، ٣</option></select></label>
         <MoreSettings><label className="field"><span>{isAr ? 'خط عربي' : 'Arabic Font'}</span><FilePick accept=".ttf,.otf" onChange={handleFontFile} fileName={arabicFontName} /></label></MoreSettings>
@@ -510,12 +511,12 @@ export function CampusToolPanels({
       <div className="tool-panel">
         <SignaturePad hasSignature={hasSignaturePng} onCapturePng={onCaptureSignature} onClear={onClearSignature} />
         <div className="form-grid">
-          <label className="field"><span>{isAr ? 'رقم الصفحة' : 'Page'}</span><input type="number" min={1} className="text-input" value={campus.sigPageNumber} onChange={(e) => { onChange('sigPageNumber', Math.max(1, Number(e.target.value) || 1)); }} /></label>
+          <label className="field"><span>{isAr ? 'رقم الصفحة' : 'Page'}</span><NumberInput min={1} className="text-input" value={campus.sigPageNumber} onChange={(e) => { onChange('sigPageNumber', Math.max(1, Number(e.target.value) || 1)); }} /></label>
           <label className="field"><span>{isAr ? 'الموضع' : 'Placement'}</span><select className="select-input" value={campus.sigPlacement} onChange={(e) => { onChange('sigPlacement', e.target.value as SignaturePlacement); }}><option value="bottom-end">{isAr ? 'أسفل النهاية' : 'Bottom Right'}</option><option value="bottom-center">{isAr ? 'أسفل المنتصف' : 'Bottom Center'}</option><option value="bottom-start">{isAr ? 'أسفل البداية' : 'Bottom Left'}</option></select></label>
         </div>
         <label className="checkbox-label"><input type="checkbox" checked={campus.sigIncludeDate} onChange={(e) => { onChange('sigIncludeDate', e.target.checked); }} /><span>{isAr ? 'إضافة تاريخ اليوم' : 'Add today’s date'}</span></label>
         <MoreSettings>
-          <label className="field" style={{ maxInlineSize: '180px' }}><span>{isAr ? 'العرض (نقطة)' : 'Width (pt)'}</span><input type="number" min={50} max={300} className="text-input" value={campus.sigWidthPt} onChange={(e) => { onChange('sigWidthPt', Math.max(50, Number(e.target.value) || 140)); }} /></label>
+          <label className="field" style={{ maxInlineSize: '180px' }}><span>{isAr ? 'العرض (نقطة)' : 'Width (pt)'}</span><NumberInput min={50} max={300} className="text-input" value={campus.sigWidthPt} onChange={(e) => { onChange('sigWidthPt', Math.max(50, Number(e.target.value) || 140)); }} /></label>
         </MoreSettings>
       </div>
     );
@@ -736,9 +737,9 @@ export function CampusToolPanels({
         <ul className="doc-list">
           {campus.redactionBoxes.map((box, idx) => (
             <li key={idx} className="doc-item">
-              <label className="field" style={{ inlineSize: '74px' }}><span>{isAr ? 'صفحة' : 'Pg'}</span><input type="number" min={1} className="text-input" value={box.pageIndex + 1} onChange={(e) => { onChange('redactionBoxes', campus.redactionBoxes.map((b, i) => (i === idx ? { ...b, pageIndex: Math.max(0, (Number(e.target.value) || 1) - 1) } : b))); }} /></label>
+              <label className="field" style={{ inlineSize: '74px' }}><span>{isAr ? 'صفحة' : 'Pg'}</span><NumberInput min={1} className="text-input" value={box.pageIndex + 1} onChange={(e) => { onChange('redactionBoxes', campus.redactionBoxes.map((b, i) => (i === idx ? { ...b, pageIndex: Math.max(0, (Number(e.target.value) || 1) - 1) } : b))); }} /></label>
               {(['xRatio', 'yRatio', 'widthRatio', 'heightRatio'] as const).map((field) => (
-                <label key={field} className="field" style={{ inlineSize: '74px' }}><span>{field.slice(0, 1).toUpperCase()}%</span><input type="number" min={0} max={100} className="text-input" value={Math.round(box[field] * 100)} onChange={(e) => { onChange('redactionBoxes', campus.redactionBoxes.map((b, i) => (i === idx ? { ...b, [field]: Math.min(1, Math.max(0, (Number(e.target.value) || 0) / 100)) } : b))); }} /></label>
+                <label key={field} className="field" style={{ inlineSize: '74px' }}><span>{field.slice(0, 1).toUpperCase()}%</span><NumberInput min={0} max={100} className="text-input" value={Math.round(box[field] * 100)} onChange={(e) => { onChange('redactionBoxes', campus.redactionBoxes.map((b, i) => (i === idx ? { ...b, [field]: Math.min(1, Math.max(0, (Number(e.target.value) || 0) / 100)) } : b))); }} /></label>
               ))}
               <button type="button" className="icon-btn" onClick={() => { onChange('redactionBoxes', campus.redactionBoxes.filter((_, i) => i !== idx)); }}>×</button>
             </li>
@@ -753,7 +754,7 @@ export function CampusToolPanels({
       <div className="tool-panel">
         <div className="form-grid">
           {([['stripTopMm', isAr ? 'أعلى (ملم)' : 'Top (mm)'], ['stripBottomMm', isAr ? 'أسفل (ملم)' : 'Bottom (mm)'], ['stripLeftMm', isAr ? 'يسار (ملم)' : 'Left (mm)'], ['stripRightMm', isAr ? 'يمين (ملم)' : 'Right (mm)']] as const).map(([key, label]) => (
-            <label key={key} className="field"><span>{label}</span><input type="number" min={0} max={80} className="text-input" value={campus[key]} onChange={(e) => { onChange(key, Math.max(0, Number(e.target.value) || 0)); }} /></label>
+            <label key={key} className="field"><span>{label}</span><NumberInput min={0} max={80} className="text-input" value={campus[key]} onChange={(e) => { onChange(key, Math.max(0, Number(e.target.value) || 0)); }} /></label>
           ))}
         </div>
         <label className="checkbox-label"><input type="checkbox" checked={campus.stripWhiteout} onChange={(e) => { onChange('stripWhiteout', e.target.checked); }} /><span>{isAr ? 'أبقِ حجم الصفحة A4 واترك مكان الترويسة أبيض بدلاً من قصّها (يُحذف النص من الملف في الحالتين)' : 'Keep the A4 size and leave the header area white instead of cropping it (the text is deleted from the file either way)'}</span></label>

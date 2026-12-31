@@ -28,7 +28,7 @@ import {
   type CategorizedSticker,
   type StickerSkillCategory,
 } from '@core/utils/commentBankStore';
-import { parseCsvRows } from '@core/utils/csvUtils';
+import { parseCsvRows, studentColumns } from '@core/utils/csvUtils';
 import { auditExamFormsBalance } from '@core/utils/examBalanceAudit';
 import {
   analyzeCohortAssessmentLoad,
@@ -67,6 +67,7 @@ import { SecondaryToolsGroup } from './SecondaryToolsGroup';
 import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
 import { downloadBlob } from '@ui/utils/safeDownload';
 import { SegmentedControl } from './SegmentedControl';
+import { NumberInput } from './NumberInput';
 
 export interface Stage6OptionsState {
   // Teacher 1: Exam Builder
@@ -343,8 +344,8 @@ export function TeacherToolPanels({
           <label className="field"><span>{isAr ? 'اسم/رقم الطالب' : 'Student Label'}</span><input type="text" className="text-input" value={stage6.gradeStudentLabel} onChange={(e) => { onChange('gradeStudentLabel', e.target.value); }} placeholder="Student #104201" /></label>
           {activeGradeTool === 'score' && (
             <>
-              <label className="field"><span>{isAr ? 'الدرجة المستحقة' : 'Points Earned'}</span><input type="number" min={0} step={0.5} className="text-input" value={gradePointsEarned} onChange={(e) => { setGradePointsEarned(Number(e.target.value) || 0); }} /></label>
-              <label className="field"><span>{isAr ? 'الدرجة القصوى' : 'Max Points'}</span><input type="number" min={0} step={0.5} className="text-input" value={gradePointsMax} onChange={(e) => { setGradePointsMax(Number(e.target.value) || 0); }} /></label>
+              <label className="field"><span>{isAr ? 'الدرجة المستحقة' : 'Points Earned'}</span><NumberInput min={0} step={0.5} className="text-input" value={gradePointsEarned} onChange={(e) => { setGradePointsEarned(Number(e.target.value) || 0); }} /></label>
+              <label className="field"><span>{isAr ? 'الدرجة القصوى' : 'Max Points'}</span><NumberInput min={0} step={0.5} className="text-input" value={gradePointsMax} onChange={(e) => { setGradePointsMax(Number(e.target.value) || 0); }} /></label>
             </>
           )}
           {activeGradeTool === 'comment' && (
@@ -513,7 +514,7 @@ export function TeacherToolPanels({
           <summary>{isAr ? `🔬 تدقيق تقرير المختبر (وحدات القياس، اللايقين، المعايرة — ${String(labObservations.length)} ملاحظة)` : `🔬 Audit a Lab Report (Units, Uncertainty & Calibration Tags — ${String(labObservations.length)})`}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'رقم الصفحة' : 'Page #'}</span><input type="number" min={1} className="text-input" value={labObsPage} onChange={(e) => { setLabObsPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'رقم الصفحة' : 'Page #'}</span><NumberInput min={1} className="text-input" value={labObsPage} onChange={(e) => { setLabObsPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
               <label className="field">
                 <span>{isAr ? 'معيار المختبر' : 'Lab criterion'}</span>
                 <select className="select-input" value={labObsCrit} onChange={(e) => { setLabObsCrit(e.target.value as LabAuditCriterion); }}>
@@ -601,7 +602,7 @@ export function TeacherToolPanels({
                     </button>
                   ))}
                 </div>
-                <input type="number" min={1} max={100} className="text-input" style={{ inlineSize: '68px' }} value={row.pointsMax} onChange={(e) => {
+                <NumberInput min={1} max={100} className="text-input" style={{ inlineSize: '68px' }} value={row.pointsMax} onChange={(e) => {
                   const mx = Math.max(1, Number(e.target.value) || 5);
                   onChange('gradeRubricRows', stage6.gradeRubricRows.map((r, i) => (i === idx ? { ...r, pointsMax: mx, pointsEarned: Math.min(r.pointsEarned, mx) } : r)));
                 }} />
@@ -632,7 +633,7 @@ export function TeacherToolPanels({
     return (
       <div className="tool-panel form-grid">
         <label className="field"><span>{isAr ? 'عنوان الاختبار' : 'Exam Title'}</span><input type="text" className="text-input" value={stage6.bubbleExamTitle} onChange={(e) => { onChange('bubbleExamTitle', e.target.value); }} placeholder="Final Exam — OMR Sheet" /></label>
-        <label className="field"><span>{isAr ? 'عدد الأسئلة (10–100)' : 'Number of Questions (10–100)'}</span><input type="number" min={10} max={100} className="text-input" value={stage6.bubbleQuestionCount} onChange={(e) => { onChange('bubbleQuestionCount', Math.min(100, Math.max(10, Number(e.target.value) || 40))); }} /></label>
+        <label className="field"><span>{isAr ? 'عدد الأسئلة (10–100)' : 'Number of Questions (10–100)'}</span><NumberInput min={10} max={100} className="text-input" value={stage6.bubbleQuestionCount} onChange={(e) => { onChange('bubbleQuestionCount', Math.min(100, Math.max(10, Number(e.target.value) || 40))); }} /></label>
         <label className="field">
           <span>{isAr ? 'عدد الخيارات لكل سؤال' : 'Choices per Question'}</span>
           <select className="select-input" value={stage6.bubbleChoices} onChange={(e) => { onChange('bubbleChoices', Number(e.target.value) as 4 | 5); }}>
@@ -790,7 +791,7 @@ export function TeacherToolPanels({
               <option value="top-left">{isAr ? 'أعلى اليسار' : 'Top Left'}</option>
             </select>
           </label>
-          <label className="field"><span>{isAr ? 'الحجم (مم)' : 'Size (mm)'}</span><input type="number" min={18} max={50} className="text-input" value={stage6.perPageQrSizeMm} onChange={(e) => { onChange('perPageQrSizeMm', Math.min(50, Math.max(18, Number(e.target.value) || 24))); }} /></label>
+          <label className="field"><span>{isAr ? 'الحجم (مم)' : 'Size (mm)'}</span><NumberInput min={18} max={50} className="text-input" value={stage6.perPageQrSizeMm} onChange={(e) => { onChange('perPageQrSizeMm', Math.min(50, Math.max(18, Number(e.target.value) || 24))); }} /></label>
         </div>
       </div>
     );
@@ -824,8 +825,8 @@ export function TeacherToolPanels({
       <div className="tool-panel">
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'بادئة الرمز السري' : 'Blind Code Prefix'}</span><input type="text" dir="ltr" className="text-input" value={stage6.anonCodePrefix} onChange={(e) => { onChange('anonCodePrefix', e.target.value); }} placeholder="ANON" /></label>
-          <label className="field"><span>{isAr ? 'موقع غطاء الاسم من الأعلى (%)' : 'Mask Top Offset (%)'}</span><input type="number" min={0} max={40} className="text-input" value={Math.round(stage6.anonMaskTopRatio * 100)} onChange={(e) => { onChange('anonMaskTopRatio', Math.min(0.4, Math.max(0, (Number(e.target.value) || 0) / 100))); }} /></label>
-          <label className="field"><span>{isAr ? 'ارتفاع غطاء الاسم (%)' : 'Mask Height (%)'}</span><input type="number" min={4} max={20} className="text-input" value={Math.round(stage6.anonMaskHeightRatio * 100)} onChange={(e) => { onChange('anonMaskHeightRatio', Math.min(0.2, Math.max(0.04, (Number(e.target.value) || 8) / 100))); }} /></label>
+          <label className="field"><span>{isAr ? 'موقع غطاء الاسم من الأعلى (%)' : 'Mask Top Offset (%)'}</span><NumberInput min={0} max={40} className="text-input" value={Math.round(stage6.anonMaskTopRatio * 100)} onChange={(e) => { onChange('anonMaskTopRatio', Math.min(0.4, Math.max(0, (Number(e.target.value) || 0) / 100))); }} /></label>
+          <label className="field"><span>{isAr ? 'ارتفاع غطاء الاسم (%)' : 'Mask Height (%)'}</span><NumberInput min={4} max={20} className="text-input" value={Math.round(stage6.anonMaskHeightRatio * 100)} onChange={(e) => { onChange('anonMaskHeightRatio', Math.min(0.2, Math.max(0.04, (Number(e.target.value) || 8) / 100))); }} /></label>
         </div>
         <SegmentedControl
           label={isAr ? 'معالجة الصفحات المدوّرة (90°/180°/270°)' : 'Rotated page handling'}
@@ -940,7 +941,7 @@ export function TeacherToolPanels({
               { value: 'A3' as const, label: 'A3' },
             ]}
           />
-          <label className="field"><span>{isAr ? 'عدد الصفحات (1–20)' : 'Pages (1–20)'}</span><input type="number" min={1} max={20} className="text-input" value={stage6.practicePageCount} onChange={(e) => { onChange('practicePageCount', Math.min(20, Math.max(1, Number(e.target.value) || 1))); }} /></label>
+          <label className="field"><span>{isAr ? 'عدد الصفحات (1–20)' : 'Pages (1–20)'}</span><NumberInput min={1} max={20} className="text-input" value={stage6.practicePageCount} onChange={(e) => { onChange('practicePageCount', Math.min(20, Math.max(1, Number(e.target.value) || 1))); }} /></label>
           <label className="field"><span>{isAr ? 'عنوان الورقة (اختياري)' : 'Header Title (Optional)'}</span><input type="text" className="text-input" value={stage6.practiceTitle} onChange={(e) => { onChange('practiceTitle', e.target.value); }} /></label>
           <MoreSettings><label className="field"><span>{isAr ? 'خط عربي مخصص .ttf (اختياري — يُرسم العربي تلقائياً بخط الجهاز)' : 'Custom Arabic .ttf Font (Optional — uses device Arabic font automatically)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
@@ -964,7 +965,7 @@ export function TeacherToolPanels({
               { value: 'rtl' as const, label: 'العربية (RTL)' },
             ]}
           />
-          <label className="field"><span>{isAr ? 'عدد المقاعد في كل صف بالمخطط' : 'Seats per Row in Plan'}</span><input type="number" min={2} max={8} className="text-input" value={stage6.roomSeatsPerRow} onChange={(e) => { onChange('roomSeatsPerRow', Math.min(8, Math.max(2, Number(e.target.value) || 4))); }} /></label>
+          <label className="field"><span>{isAr ? 'عدد المقاعد في كل صف بالمخطط' : 'Seats per Row in Plan'}</span><NumberInput min={2} max={8} className="text-input" value={stage6.roomSeatsPerRow} onChange={(e) => { onChange('roomSeatsPerRow', Math.min(8, Math.max(2, Number(e.target.value) || 4))); }} /></label>
           <MoreSettings><label className="field"><span>{isAr ? 'خط عربي (اختياري)' : 'Arabic Font (Optional)'}</span><FilePick accept=".ttf,.otf" onChange={handleFont} fileName={arabicFontName} /></label></MoreSettings>
         </div>
         <label className="checkbox-label">
@@ -988,7 +989,7 @@ export function TeacherToolPanels({
           loadActivePdfBuffer={loadActivePdfBuffer}
         />
         <div className="form-grid">
-          <label className="field"><span>{isAr ? 'عدد الأسئلة في الورقة (10–100)' : 'Questions per sheet (10–100)'}</span><input type="number" min={10} max={100} className="text-input" value={stage6.omrReadQuestionCount} onChange={(e) => { onChange('omrReadQuestionCount', Math.min(100, Math.max(10, Number(e.target.value) || 30))); }} /></label>
+          <label className="field"><span>{isAr ? 'عدد الأسئلة في الورقة (10–100)' : 'Questions per sheet (10–100)'}</span><NumberInput min={10} max={100} className="text-input" value={stage6.omrReadQuestionCount} onChange={(e) => { onChange('omrReadQuestionCount', Math.min(100, Math.max(10, Number(e.target.value) || 30))); }} /></label>
           <SegmentedControl
             label={isAr ? 'عدد الخيارات لكل سؤال' : 'Choices per question'}
             value={stage6.omrReadChoices}
@@ -1149,7 +1150,7 @@ export function TeacherToolPanels({
                   )}
 
                   <div className="form-grid">
-                    <label className="field"><span>{isAr ? 'رقم السؤال للتعديل' : 'Question #'}</span><input type="number" min={1} className="text-input" value={simQuestionNum} onChange={(e) => { setSimQuestionNum(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+                    <label className="field"><span>{isAr ? 'رقم السؤال للتعديل' : 'Question #'}</span><NumberInput min={1} className="text-input" value={simQuestionNum} onChange={(e) => { setSimQuestionNum(Math.max(1, Number(e.target.value) || 1)); }} /></label>
                     <label className="field">
                       <span>{isAr ? 'الإجابة الثانية المقبولة' : 'Second accepted choice'}</span>
                       <select className="select-input" value={simExtraChoice} onChange={(e) => { setSimExtraChoice(e.target.value); }}>
@@ -1204,7 +1205,7 @@ export function TeacherToolPanels({
     return (
       <div className="tool-panel">
         <div className="form-grid">
-          <label className="field"><span>{isAr ? 'هامش الفرق المسموح (درجات)' : 'Allowed variance tolerance (points)'}</span><input type="number" min={0} max={50} step={0.5} className="text-input" value={stage6.modTolerancePoints} onChange={(e) => { onChange('modTolerancePoints', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+          <label className="field"><span>{isAr ? 'هامش الفرق المسموح (درجات)' : 'Allowed variance tolerance (points)'}</span><NumberInput min={0} max={50} step={0.5} className="text-input" value={stage6.modTolerancePoints} onChange={(e) => { onChange('modTolerancePoints', Math.max(0, Number(e.target.value) || 0)); }} /></label>
           <SegmentedControl
             label={isAr ? 'آلية حسم الدرجة المعتمدة' : 'Agreed mark strategy'}
             value={stage6.modStrategy}
@@ -1267,7 +1268,7 @@ export function TeacherToolPanels({
                           <span style={{ minInlineSize: '140px' }}>
                             <strong>{row.studentCode}</strong> · {row.criterion} (A:{row.scoreA ?? '—'} / B:{row.scoreB ?? '—'})
                           </span>
-                          <input type="number" step={0.5} className="text-input" style={{ maxInlineSize: '82px' }} value={dec.agreedScore} onChange={(e) => { updateDec({ agreedScore: Number(e.target.value) || 0 }); }} title={isAr ? 'الدرجة المعتمدة' : 'Agreed Score'} />
+                          <NumberInput step={0.5} className="text-input" style={{ maxInlineSize: '82px' }} value={dec.agreedScore} onChange={(e) => { updateDec({ agreedScore: Number(e.target.value) || 0 }); }} title={isAr ? 'الدرجة المعتمدة' : 'Agreed Score'} />
                           <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '140px' }} value={dec.arbitrationReason} onChange={(e) => { updateDec({ arbitrationReason: e.target.value }); }} placeholder={isAr ? 'سبب قرار التحكيم' : 'Arbitration decision reason'} />
                           <input type="date" className="text-input" style={{ maxInlineSize: '145px' }} value={dec.approvedDateIso} onChange={(e) => { updateDec({ approvedDateIso: e.target.value }); }} />
                         </li>
@@ -1295,7 +1296,7 @@ export function TeacherToolPanels({
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
               <label className="field"><span>{isAr ? 'بذرة العينة (للتكرار والتوثيق)' : 'Reproducible sample seed'}</span><input type="text" dir="ltr" className="text-input" value={modSampleSeed} onChange={(e) => { setModSampleSeed(e.target.value); }} /></label>
-              <label className="field"><span>{isAr ? 'هامش القرب من حد التقدير (±%)' : 'Boundary proximity margin (±%)'}</span><input type="number" min={0} max={5} step={0.5} className="text-input" value={modBoundaryMargin} onChange={(e) => { setModBoundaryMargin(Math.min(5, Math.max(0, Number(e.target.value) || 0))); }} /></label>
+              <label className="field"><span>{isAr ? 'هامش القرب من حد التقدير (±%)' : 'Boundary proximity margin (±%)'}</span><NumberInput min={0} max={5} step={0.5} className="text-input" value={modBoundaryMargin} onChange={(e) => { setModBoundaryMargin(Math.min(5, Math.max(0, Number(e.target.value) || 0))); }} /></label>
             </div>
             <EditableCsvTable
               label={isAr ? 'جدول الدرجات المجهول (Code, Score)' : 'Blind Marks Table (Code, Score)'}
@@ -1487,7 +1488,7 @@ export function TeacherToolPanels({
           <summary>{isAr ? '🔁 متابعة التسليمات المعدّلة (ربط الملاحظة السابقة بالمقطع المعدّل: تمت المعالجة / لم يُحل)' : '🔁 Track Revised Submissions (Pair Earlier Feedback with Changed Passages)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'الصفحة' : 'Page #'}</span><input type="number" min={1} className="text-input" value={newRevPageNum} onChange={(e) => { setNewRevPageNum(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'الصفحة' : 'Page #'}</span><NumberInput min={1} className="text-input" value={newRevPageNum} onChange={(e) => { setNewRevPageNum(Math.max(1, Number(e.target.value) || 1)); }} /></label>
               <label className="field"><span>{isAr ? 'الملاحظة السابقة' : 'Earlier feedback note'}</span><input type="text" className="text-input" value={newRevOldNote} onChange={(e) => { setNewRevOldNote(e.target.value); }} /></label>
               <label className="field"><span>{isAr ? 'المقطع المعدّل في النسخة الجديدة' : 'Changed passage in resubmission'}</span><input type="text" className="text-input" value={newRevNewPassage} onChange={(e) => { setNewRevNewPassage(e.target.value); }} /></label>
             </div>
@@ -1558,8 +1559,8 @@ export function TeacherToolPanels({
   if (activeTool === 'verify-scanned-split') {
     return (
       <div className="tool-panel form-grid">
-        <label className="field"><span>{isAr ? 'عدد الطلاب الحاضرين المتوقع' : 'Expected submissions (from attendance)'}</span><input type="number" min={1} max={500} className="text-input" value={stage6.verifySplitExpectedCount} onChange={(e) => { onChange('verifySplitExpectedCount', Math.max(1, Number(e.target.value) || 1)); }} /></label>
-        <label className="field"><span>{isAr ? 'عدد الصفحات المتوقع لكل ورقة اختبار' : 'Expected pages per student paper'}</span><input type="number" min={1} max={50} className="text-input" value={stage6.verifySplitExpectedPages} onChange={(e) => { onChange('verifySplitExpectedPages', Math.max(1, Number(e.target.value) || 2)); }} /></label>
+        <label className="field"><span>{isAr ? 'عدد الطلاب الحاضرين المتوقع' : 'Expected submissions (from attendance)'}</span><NumberInput min={1} max={500} className="text-input" value={stage6.verifySplitExpectedCount} onChange={(e) => { onChange('verifySplitExpectedCount', Math.max(1, Number(e.target.value) || 1)); }} /></label>
+        <label className="field"><span>{isAr ? 'عدد الصفحات المتوقع لكل ورقة اختبار' : 'Expected pages per student paper'}</span><NumberInput min={1} max={50} className="text-input" value={stage6.verifySplitExpectedPages} onChange={(e) => { onChange('verifySplitExpectedPages', Math.max(1, Number(e.target.value) || 2)); }} /></label>
         <label className="field"><span>{isAr ? 'بادئة كود الغلاف (اختياري للتحقق)' : 'Expected cover code prefix (optional)'}</span><input type="text" dir="ltr" className="text-input" value={stage6.verifySplitCodePrefix} onChange={(e) => { onChange('verifySplitCodePrefix', e.target.value); }} placeholder="ANON-" /></label>
       </div>
     );
@@ -1644,7 +1645,7 @@ export function TeacherToolPanels({
             <div className="form-grid">
               <label className="field"><span>{isAr ? 'الموضوع' : 'Topic'}</span><input type="text" className="text-input" value={newQTopic} onChange={(e) => { setNewQTopic(e.target.value); }} placeholder="Thermodynamics" /></label>
               <label className="field"><span>{isAr ? 'الصعوبة' : 'Difficulty'}</span><select className="select-input" value={newQDiff} onChange={(e) => { setNewQDiff(e.target.value as QuestionDifficulty); }}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></label>
-              <label className="field"><span>{isAr ? 'الدرجات' : 'Points'}</span><input type="number" min={1} max={100} className="text-input" value={newQPoints} onChange={(e) => { setNewQPoints(Math.max(1, Number(e.target.value) || 5)); }} /></label>
+              <label className="field"><span>{isAr ? 'الدرجات' : 'Points'}</span><NumberInput min={1} max={100} className="text-input" value={newQPoints} onChange={(e) => { setNewQPoints(Math.max(1, Number(e.target.value) || 5)); }} /></label>
               <label className="field"><span>{isAr ? 'رمز كتلة مقفلة (اختياري للنص+أسئلته)' : 'Locked block ID (keeps passage + follow-ups together)'}</span><input type="text" className="text-input" value={newQBlockId} onChange={(e) => { setNewQBlockId(e.target.value); }} placeholder="Block-A" /></label>
             </div>
             <label className="field"><span>{isAr ? 'نص السؤال' : 'Question prompt'}</span><textarea className="text-input" rows={2} value={newQPrompt} onChange={(e) => { setNewQPrompt(e.target.value); }} /></label>
@@ -1791,8 +1792,8 @@ export function TeacherToolPanels({
       <div className="tool-panel">
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'اسم المقرر والقسم' : 'Course & department title'}</span><input type="text" className="text-input" value={stage6.gradeReportCourse} onChange={(e) => { onChange('gradeReportCourse', e.target.value); }} placeholder="CS 201 — Midterm Report" /></label>
-          <label className="field"><span>{isAr ? 'الدرجة العظمى' : 'Maximum score'}</span><input type="number" min={1} max={1000} className="text-input" value={stage6.gradeReportMaxScore} onChange={(e) => { onChange('gradeReportMaxScore', Math.max(1, Number(e.target.value) || 100)); }} /></label>
-          <label className="field"><span>{isAr ? 'نسبة النجاح (%)' : 'Pass threshold (%)'}</span><input type="number" min={10} max={100} className="text-input" value={stage6.gradeReportPassPct} onChange={(e) => { onChange('gradeReportPassPct', Math.min(100, Math.max(10, Number(e.target.value) || 60))); }} /></label>
+          <label className="field"><span>{isAr ? 'الدرجة العظمى' : 'Maximum score'}</span><NumberInput min={1} max={1000} className="text-input" value={stage6.gradeReportMaxScore} onChange={(e) => { onChange('gradeReportMaxScore', Math.max(1, Number(e.target.value) || 100)); }} /></label>
+          <label className="field"><span>{isAr ? 'نسبة النجاح (%)' : 'Pass threshold (%)'}</span><NumberInput min={10} max={100} className="text-input" value={stage6.gradeReportPassPct} onChange={(e) => { onChange('gradeReportPassPct', Math.min(100, Math.max(10, Number(e.target.value) || 60))); }} /></label>
           <label className="field">
             <span>{isAr ? 'عمود الدرجة' : 'Score column'}</span>
             <select
@@ -1911,7 +1912,7 @@ export function TeacherToolPanels({
               { value: 'rtl' as const, label: 'العربية (عمود التوقيع يساراً)' },
             ]}
           />
-          <label className="field"><span>{isAr ? 'عدد الصفوف في كل صفحة' : 'Student rows per page'}</span><input type="number" min={5} max={40} className="text-input" value={stage6.attendScanRowsPerPage} onChange={(e) => { onChange('attendScanRowsPerPage', Math.min(40, Math.max(5, Number(e.target.value) || 24))); }} /></label>
+          <label className="field"><span>{isAr ? 'عدد الصفوف في كل صفحة' : 'Student rows per page'}</span><NumberInput min={5} max={40} className="text-input" value={stage6.attendScanRowsPerPage} onChange={(e) => { onChange('attendScanRowsPerPage', Math.min(40, Math.max(5, Number(e.target.value) || 24))); }} /></label>
         </div>
         <label className="field">
           <span>{isAr ? 'قائمة الطلاب المطابقة لترتيب الكشف (الاسم، الرقم)' : 'Class roster matching sheet order (Name,ID)'}</span>
@@ -1971,10 +1972,10 @@ export function TeacherToolPanels({
                     homePracticeStep: parentFollowUpHomeStep,
                     teacherNote: stage6.reportCardIntro,
                     language: stage6.reportCardLang,
-                    otherClassStudentNames: parseCsvRows(stage6.reportCardCsv)
-                      .slice(1)
-                      .map((r) => (r[0] ?? '').trim())
-                      .filter((nm) => nm.length >= 2),
+                    otherClassStudentNames: ((rows) => {
+                      const columns = studentColumns(rows[0] ?? []);
+                      return rows.slice(columns.hasHeader ? 1 : 0).map((r) => (r[columns.name] ?? '').trim()).filter((nm) => nm.length >= 2);
+                    })(parseCsvRows(stage6.reportCardCsv)),
                   });
                   const pdfArt = out.artifacts[0];
                   if (pdfArt !== undefined) {

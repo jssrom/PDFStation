@@ -71,6 +71,7 @@ import { PrintSheetDiagram } from './PrintSheetDiagram';
 import { DesignerCheckDrawers } from './DesignerCheckDrawers';
 import { downloadBlob } from '@ui/utils/safeDownload';
 import { SegmentedControl } from './SegmentedControl';
+import { NumberInput } from './NumberInput';
 
 export interface DesignerOptionsState {
   readonly bleedMm: number;
@@ -259,11 +260,11 @@ export function DesignerToolPanels({
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'هامش التجاوز للطباعة (مم)' : 'Bleed Margin (mm)'} <GlossaryTerm term="bleed" /></span>
-            <input type="number" min={0} max={15} step={0.5} className="text-input" value={designer.bleedMm} onChange={(e) => { onChange('bleedMm', Math.min(15, Math.max(0, Number(e.target.value) || 0))); }} />
+            <NumberInput min={0} max={15} step={0.5} className="text-input" value={designer.bleedMm} onChange={(e) => { onChange('bleedMm', Math.min(15, Math.max(0, Number(e.target.value) || 0))); }} />
           </label>
           <label className="field">
             <span>{isAr ? 'طول علامة القص (مم)' : 'Crop Mark Length (mm)'}</span>
-            <input type="number" min={3} max={12} step={1} className="text-input" value={designer.markLengthMm} onChange={(e) => { onChange('markLengthMm', Math.min(12, Math.max(3, Number(e.target.value) || 5))); }} />
+            <NumberInput min={3} max={12} step={1} className="text-input" value={designer.markLengthMm} onChange={(e) => { onChange('markLengthMm', Math.min(12, Math.max(3, Number(e.target.value) || 5))); }} />
           </label>
         </div>
         <SegmentedControl
@@ -283,9 +284,9 @@ export function DesignerToolPanels({
           <summary>{isAr ? '✨ قياس خلوص التشطيبات (الفويل والبارز والقص — القفز لأضيق نقطة)' : '✨ Measure Finishing Clearance (Foil, Emboss & Trim — Jump to Tightest Point)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'سماحية المطبعة (مم)' : 'Supplier tolerance (mm)'}</span><input type="number" min={0.5} max={15} step={0.5} className="text-input" value={finishToleranceMm} onChange={(e) => { setFinishToleranceMm(Math.max(0.5, Number(e.target.value) || 3)); }} /></label>
-              <label className="field"><span>{isAr ? 'موضع الفويل X (مم)' : 'Foil shape X (mm)'}</span><input type="number" min={0} max={200} className="text-input" value={finishFoilXMm} onChange={(e) => { setFinishFoilXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
-              <label className="field"><span>{isAr ? 'موضع البارز Emboss X (مم)' : 'Emboss shape X (mm)'}</span><input type="number" min={0} max={200} className="text-input" value={finishEmbossXMm} onChange={(e) => { setFinishEmbossXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'سماحية المطبعة (مم)' : 'Supplier tolerance (mm)'}</span><NumberInput min={0.5} max={15} step={0.5} className="text-input" value={finishToleranceMm} onChange={(e) => { setFinishToleranceMm(Math.max(0.5, Number(e.target.value) || 3)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع الفويل X (مم)' : 'Foil shape X (mm)'}</span><NumberInput min={0} max={200} className="text-input" value={finishFoilXMm} onChange={(e) => { setFinishFoilXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع البارز Emboss X (مم)' : 'Emboss shape X (mm)'}</span><NumberInput min={0} max={200} className="text-input" value={finishEmbossXMm} onChange={(e) => { setFinishEmbossXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
             </div>
             {(() => {
               const trimW = activePageGeometryMm?.widthMm ?? 210;
@@ -594,7 +595,7 @@ export function DesignerToolPanels({
       <div className="tool-panel form-grid">
         <label className="field">
           <span>{isAr ? 'عرض شريط التجاوز المراد فحصه (مم)' : 'Outer bleed band width to sample (mm)'}</span>
-          <input type="number" min={1} max={12} step={0.5} className="text-input" value={designer.bleedCheckBandMm} onChange={(e) => { onChange('bleedCheckBandMm', Math.min(12, Math.max(1, Number(e.target.value) || 3))); }} />
+          <NumberInput min={1} max={12} step={0.5} className="text-input" value={designer.bleedCheckBandMm} onChange={(e) => { onChange('bleedCheckBandMm', Math.min(12, Math.max(1, Number(e.target.value) || 3))); }} />
         </label>
         <p className="field-hint" style={{ alignSelf: 'end', margin: 0 }}>
           {isAr ? 'يفحص الحواف الأربع فعلياً لتمييز التجاوز المرسوم عن الهوامش البيضاء الفارغة.' : 'Samples actual pixels on all 4 outer edges to catch white/empty bleed borders.'}
@@ -645,7 +646,7 @@ export function DesignerToolPanels({
     return (
       <div className="tool-panel">
         <div className="form-grid">
-          <label className="field"><span>{isAr ? 'رقم الصفحة المراد فصل ألواحها' : 'Page number to separate'}</span><input type="number" min={1} className="text-input" value={designer.sepPageNumber} onChange={(e) => { onChange('sepPageNumber', Math.max(1, Number(e.target.value) || 1)); }} /></label>
+          <label className="field"><span>{isAr ? 'رقم الصفحة المراد فصل ألواحها' : 'Page number to separate'}</span><NumberInput min={1} className="text-input" value={designer.sepPageNumber} onChange={(e) => { onChange('sepPageNumber', Math.max(1, Number(e.target.value) || 1)); }} /></label>
           <fieldset className="permissions-fieldset">
             <legend>{isAr ? 'ألواح CMYK المطلوب معاينتها' : 'Process plates to preview'}</legend>
             <div className="actions-row" style={{ marginBlockStart: 0 }}>
@@ -667,9 +668,9 @@ export function DesignerToolPanels({
           <summary>{isAr ? '⠿ فحص طبقة برايل البارزة (تقاطع القص والطي — اعتماد النص اللمسي عبر مختص)' : '⠿ Prepare a Braille Overlay (Check Trim & Fold Intersections — Specialist Approval Required)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'موضع لوح برايل X (مم)' : 'Braille zone X (mm)'}</span><input type="number" min={0} max={200} className="text-input" value={brailleRegionXMm} onChange={(e) => { setBrailleRegionXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
-              <label className="field"><span>{isAr ? 'موضع لوح برايل Y (مم)' : 'Braille zone Y (mm)'}</span><input type="number" min={0} max={280} className="text-input" value={brailleRegionYMm} onChange={(e) => { setBrailleRegionYMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
-              <label className="field"><span>{isAr ? 'موضع خط الطي X (مم)' : 'Fold line X (mm)'}</span><input type="number" min={10} max={280} className="text-input" value={brailleFoldXMm} onChange={(e) => { setBrailleFoldXMm(Math.max(10, Number(e.target.value) || 105)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع لوح برايل X (مم)' : 'Braille zone X (mm)'}</span><NumberInput min={0} max={200} className="text-input" value={brailleRegionXMm} onChange={(e) => { setBrailleRegionXMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع لوح برايل Y (مم)' : 'Braille zone Y (mm)'}</span><NumberInput min={0} max={280} className="text-input" value={brailleRegionYMm} onChange={(e) => { setBrailleRegionYMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'موضع خط الطي X (مم)' : 'Fold line X (mm)'}</span><NumberInput min={10} max={280} className="text-input" value={brailleFoldXMm} onChange={(e) => { setBrailleFoldXMm(Math.max(10, Number(e.target.value) || 105)); }} /></label>
             </div>
             {(() => {
               const rep = auditBrailleOverlayIntersections(
@@ -702,7 +703,7 @@ export function DesignerToolPanels({
       <div className="tool-panel form-grid">
         <label className="field">
           <span>{isAr ? 'أقل سماكة مسموحة للخط المتجه (pt)' : 'Minimum safe vector stroke width (pt)'}</span>
-          <input type="number" min={0.05} max={2} step={0.05} className="text-input" value={designer.hairlineMinPt} onChange={(e) => { onChange('hairlineMinPt', Math.min(2, Math.max(0.05, Number(e.target.value) || 0.25))); }} />
+          <NumberInput min={0.05} max={2} step={0.05} className="text-input" value={designer.hairlineMinPt} onChange={(e) => { onChange('hairlineMinPt', Math.min(2, Math.max(0.05, Number(e.target.value) || 0.25))); }} />
         </label>
         <p className="field-hint" style={{ alignSelf: 'end', margin: 0 }}>
           {isAr ? 'ينشئ بروفة تنبيه PDF وتقرير CSV بكل الخطوط الدقيقة التي قد تختفي في المطبعة.' : 'Exports an annotated proof PDF + CSV listing strokes thinner than your print limit.'}
@@ -727,9 +728,9 @@ export function DesignerToolPanels({
           <summary>{isAr ? '🌐 معاينة متزامنة للغات البديلة (ربط مراسي الصور + كشف قص التسميات)' : '🌐 Synchronized Alternate-Language Preview (Image Anchor Sync & Clipped Captions)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'أسطر التسمية الأصلية' : 'Base caption lines'}</span><input type="number" min={1} max={10} className="text-input" value={altLangBaseLines} onChange={(e) => { setAltLangBaseLines(Math.max(1, Number(e.target.value) || 1)); }} /></label>
-              <label className="field"><span>{isAr ? 'أسطر التسمية المترجمة' : 'Translated caption lines'}</span><input type="number" min={1} max={10} className="text-input" value={altLangTranslatedLines} onChange={(e) => { setAltLangTranslatedLines(Math.max(1, Number(e.target.value) || 1)); }} /></label>
-              <label className="field"><span>{isAr ? 'الحد الأقصى للأسطر قبل القص' : 'Max caption lines in frame'}</span><input type="number" min={1} max={10} className="text-input" value={altLangMaxLines} onChange={(e) => { setAltLangMaxLines(Math.max(1, Number(e.target.value) || 2)); }} /></label>
+              <label className="field"><span>{isAr ? 'أسطر التسمية الأصلية' : 'Base caption lines'}</span><NumberInput min={1} max={10} className="text-input" value={altLangBaseLines} onChange={(e) => { setAltLangBaseLines(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'أسطر التسمية المترجمة' : 'Translated caption lines'}</span><NumberInput min={1} max={10} className="text-input" value={altLangTranslatedLines} onChange={(e) => { setAltLangTranslatedLines(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'الحد الأقصى للأسطر قبل القص' : 'Max caption lines in frame'}</span><NumberInput min={1} max={10} className="text-input" value={altLangMaxLines} onChange={(e) => { setAltLangMaxLines(Math.max(1, Number(e.target.value) || 2)); }} /></label>
             </div>
             {syncRep.diffs.map((d) => (
               <div key={d.anchorId} className={d.clippedCaption ? 'alert-banner alert-banner--warn' : 'alert-banner alert-banner--safe'} role="status">
@@ -771,8 +772,8 @@ export function DesignerToolPanels({
           <summary>{isAr ? '🔷 محاكي إزاحة مسار الشعار (مرجع 120×60 pt — ΔX / ΔY)' : '🔷 Vector Logo Offset Simulator (120×60 pt reference — ΔX / ΔY)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'إزاحة X بعد التصدير (pt)' : 'Post-export X offset (pt)'}</span><input type="number" step={0.25} className="text-input" value={vecAfterOffsetX} onChange={(e) => { setVecAfterOffsetX(Number(e.target.value) || 0); }} /></label>
-              <label className="field"><span>{isAr ? 'إزاحة Y بعد التصدير (pt)' : 'Post-export Y offset (pt)'}</span><input type="number" step={0.25} className="text-input" value={vecAfterOffsetY} onChange={(e) => { setVecAfterOffsetY(Number(e.target.value) || 0); }} /></label>
+              <label className="field"><span>{isAr ? 'إزاحة X بعد التصدير (pt)' : 'Post-export X offset (pt)'}</span><NumberInput step={0.25} className="text-input" value={vecAfterOffsetX} onChange={(e) => { setVecAfterOffsetX(Number(e.target.value) || 0); }} /></label>
+              <label className="field"><span>{isAr ? 'إزاحة Y بعد التصدير (pt)' : 'Post-export Y offset (pt)'}</span><NumberInput step={0.25} className="text-input" value={vecAfterOffsetY} onChange={(e) => { setVecAfterOffsetY(Number(e.target.value) || 0); }} /></label>
             </div>
             {(() => {
               const cmp = compareVectorLogoPaths(
@@ -1072,7 +1073,7 @@ export function DesignerToolPanels({
       <div className="tool-panel form-grid">
         <label className="field">
           <span>{isAr ? 'الحد الأقصى لمجموع أحبار CMYK (%)' : 'Max Total Ink Coverage Limit (%)'}</span>
-          <input type="number" min={200} max={360} step={10} className="text-input" value={designer.inkMaxTacPercent} onChange={(e) => { onChange('inkMaxTacPercent', Math.min(360, Math.max(200, Number(e.target.value) || 300))); }} />
+          <NumberInput min={200} max={360} step={10} className="text-input" value={designer.inkMaxTacPercent} onChange={(e) => { onChange('inkMaxTacPercent', Math.min(360, Math.max(200, Number(e.target.value) || 300))); }} />
         </label>
         <p className="field-hint" style={{ alignSelf: 'end', margin: 0 }}>
           {isAr ? 'ترفض أغلب المطابع التجارية تغطية حبر تتجاوز 300%؛ ستظهر البقع الزائدة باللون الأحمر.' : 'Most commercial offset presses reject ink coverage above 300%; excess spots are highlighted in red.'}
@@ -1186,7 +1187,7 @@ export function DesignerToolPanels({
       <div className="tool-panel form-grid">
         <label className="field">
           <span>{isAr ? 'الحد الأدنى لدقة الطباعة (PPI)' : 'Minimum print resolution threshold (PPI)'} <GlossaryTerm term="dpi" /></span>
-          <input type="number" min={72} max={600} step={25} className="text-input" value={designer.lowResMinPpi} onChange={(e) => { onChange('lowResMinPpi', Math.min(600, Math.max(72, Number(e.target.value) || 300))); }} />
+          <NumberInput min={72} max={600} step={25} className="text-input" value={designer.lowResMinPpi} onChange={(e) => { onChange('lowResMinPpi', Math.min(600, Math.max(72, Number(e.target.value) || 300))); }} />
         </label>
         <p className="field-hint" style={{ alignSelf: 'end', margin: 0 }}>
           {isAr ? 'يضع شارة PPI فوق كل صورة ويؤطّر الصور المنخفضة بالأحمر مع تقرير CSV.' : 'Draws an effective PPI callout on every placed image, highlighting anything below threshold in red.'}
@@ -1195,11 +1196,11 @@ export function DesignerToolPanels({
           <summary>{isAr ? '📏 حاسبة دقة الصور بعد التكبير ومسافة المشاهدة (اللوحات والبنرات)' : '📏 Effective PPI After Scaling & Viewing Distance Calculator'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'عرض الصورة (px)' : 'Image Width (px)'}</span><input type="number" min={100} className="text-input" value={scaleImgPxW} onChange={(e) => { setScaleImgPxW(Math.max(100, Number(e.target.value) || 1000)); }} /></label>
-              <label className="field"><span>{isAr ? 'ارتفاع الصورة (px)' : 'Image Height (px)'}</span><input type="number" min={100} className="text-input" value={scaleImgPxH} onChange={(e) => { setScaleImgPxH(Math.max(100, Number(e.target.value) || 1000)); }} /></label>
-              <label className="field"><span>{isAr ? 'عرض اللوحة النهائي (مم)' : 'Final Print Width (mm)'}</span><input type="number" min={10} className="text-input" value={scaleFinalWidthMm} onChange={(e) => { setScaleFinalWidthMm(Math.max(10, Number(e.target.value) || 300)); }} /></label>
-              <label className="field"><span>{isAr ? 'ارتفاع اللوحة النهائي (مم)' : 'Final Print Height (mm)'}</span><input type="number" min={10} className="text-input" value={scaleFinalHeightMm} onChange={(e) => { setScaleFinalHeightMm(Math.max(10, Number(e.target.value) || 200)); }} /></label>
-              <label className="field"><span>{isAr ? 'مسافة المشاهدة (متر)' : 'Viewing Distance (m)'}</span><input type="number" min={0.25} step={0.25} className="text-input" value={scaleViewDistM} onChange={(e) => { setScaleViewDistM(Math.max(0.25, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'عرض الصورة (px)' : 'Image Width (px)'}</span><NumberInput min={100} className="text-input" value={scaleImgPxW} onChange={(e) => { setScaleImgPxW(Math.max(100, Number(e.target.value) || 1000)); }} /></label>
+              <label className="field"><span>{isAr ? 'ارتفاع الصورة (px)' : 'Image Height (px)'}</span><NumberInput min={100} className="text-input" value={scaleImgPxH} onChange={(e) => { setScaleImgPxH(Math.max(100, Number(e.target.value) || 1000)); }} /></label>
+              <label className="field"><span>{isAr ? 'عرض اللوحة النهائي (مم)' : 'Final Print Width (mm)'}</span><NumberInput min={10} className="text-input" value={scaleFinalWidthMm} onChange={(e) => { setScaleFinalWidthMm(Math.max(10, Number(e.target.value) || 300)); }} /></label>
+              <label className="field"><span>{isAr ? 'ارتفاع اللوحة النهائي (مم)' : 'Final Print Height (mm)'}</span><NumberInput min={10} className="text-input" value={scaleFinalHeightMm} onChange={(e) => { setScaleFinalHeightMm(Math.max(10, Number(e.target.value) || 200)); }} /></label>
+              <label className="field"><span>{isAr ? 'مسافة المشاهدة (متر)' : 'Viewing Distance (m)'}</span><NumberInput min={0.25} step={0.25} className="text-input" value={scaleViewDistM} onChange={(e) => { setScaleViewDistM(Math.max(0.25, Number(e.target.value) || 1)); }} /></label>
             </div>
             {(() => {
               const ppiRes = calculateScaledPrintPpi({
@@ -1233,9 +1234,9 @@ export function DesignerToolPanels({
                   <option value="qr-code">QR Code (21–41 modules)</option>
                 </select>
               </label>
-              <label className="field"><span>{isAr ? 'العرض المطبوع النهائي (مم)' : 'Final printed width (mm)'}</span><input type="number" min={8} step={0.5} className="text-input" value={barcodeWidthMm} onChange={(e) => { setBarcodeWidthMm(Math.max(8, Number(e.target.value) || 30)); }} /></label>
-              <label className="field"><span>{isAr ? 'عدد الوحدات Modules' : 'Module count'}</span><input type="number" min={11} max={177} className="text-input" value={barcodeModules} onChange={(e) => { setBarcodeModules(Math.max(11, Number(e.target.value) || 95)); }} /></label>
-              <label className="field"><span>{isAr ? 'المنطقة الهادئة Quiet Zone (مم)' : 'Quiet zone each side (mm)'}</span><input type="number" min={0} step={0.2} className="text-input" value={barcodeQuietMm} onChange={(e) => { setBarcodeQuietMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'العرض المطبوع النهائي (مم)' : 'Final printed width (mm)'}</span><NumberInput min={8} step={0.5} className="text-input" value={barcodeWidthMm} onChange={(e) => { setBarcodeWidthMm(Math.max(8, Number(e.target.value) || 30)); }} /></label>
+              <label className="field"><span>{isAr ? 'عدد الوحدات Modules' : 'Module count'}</span><NumberInput min={11} max={177} className="text-input" value={barcodeModules} onChange={(e) => { setBarcodeModules(Math.max(11, Number(e.target.value) || 95)); }} /></label>
+              <label className="field"><span>{isAr ? 'المنطقة الهادئة Quiet Zone (مم)' : 'Quiet zone each side (mm)'}</span><NumberInput min={0} step={0.2} className="text-input" value={barcodeQuietMm} onChange={(e) => { setBarcodeQuietMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
             </div>
             {(() => {
               const barAudit = auditBarcodeGeometryAtScale({
@@ -1268,8 +1269,7 @@ export function DesignerToolPanels({
       <div className="tool-panel">
         <label className="field" style={{ maxInlineSize: '280px' }}>
           <span>{isAr ? 'حد حجم النص الصغير للأسود الغني (pt)' : 'Small-text Rich-Black threshold (pt)'}</span>
-          <input
-            type="number"
+          <NumberInput
             min={6}
             max={36}
             step={1}
@@ -1407,17 +1407,17 @@ export function DesignerToolPanels({
   if (activeTool === 'grid-guides-overlay') {
     return (
       <div className="tool-panel form-grid">
-        <label className="field"><span>{isAr ? 'الهامش (مم)' : 'Page margin (mm)'}</span><input type="number" min={0} max={50} className="text-input" value={designer.guideMarginMm} onChange={(e) => { onChange('guideMarginMm', Math.min(50, Math.max(0, Number(e.target.value) || 15))); }} /></label>
-        <label className="field"><span>{isAr ? 'عدد الأعمدة (1–12)' : 'Columns (1–12)'}</span><input type="number" min={1} max={12} className="text-input" value={designer.guideColumns} onChange={(e) => { onChange('guideColumns', Math.min(12, Math.max(1, Number(e.target.value) || 3))); }} /></label>
-        <label className="field"><span>{isAr ? 'الفجوة بين الأعمدة (مم)' : 'Column gutter (mm)'}</span><input type="number" min={0} max={20} className="text-input" value={designer.guideGutterMm} onChange={(e) => { onChange('guideGutterMm', Math.min(20, Math.max(0, Number(e.target.value) || 5))); }} /></label>
-        <label className="field"><span>{isAr ? 'شبكة الأسطر (pt — 0 لإخفائها)' : 'Baseline grid (pt — 0 off)'}</span><input type="number" min={0} max={48} className="text-input" value={designer.guideBaselinePt} onChange={(e) => { onChange('guideBaselinePt', Math.min(48, Math.max(0, Number(e.target.value) || 0))); }} /></label>
+        <label className="field"><span>{isAr ? 'الهامش (مم)' : 'Page margin (mm)'}</span><NumberInput min={0} max={50} className="text-input" value={designer.guideMarginMm} onChange={(e) => { onChange('guideMarginMm', Math.min(50, Math.max(0, Number(e.target.value) || 15))); }} /></label>
+        <label className="field"><span>{isAr ? 'عدد الأعمدة (1–12)' : 'Columns (1–12)'}</span><NumberInput min={1} max={12} className="text-input" value={designer.guideColumns} onChange={(e) => { onChange('guideColumns', Math.min(12, Math.max(1, Number(e.target.value) || 3))); }} /></label>
+        <label className="field"><span>{isAr ? 'الفجوة بين الأعمدة (مم)' : 'Column gutter (mm)'}</span><NumberInput min={0} max={20} className="text-input" value={designer.guideGutterMm} onChange={(e) => { onChange('guideGutterMm', Math.min(20, Math.max(0, Number(e.target.value) || 5))); }} /></label>
+        <label className="field"><span>{isAr ? 'شبكة الأسطر (pt — 0 لإخفائها)' : 'Baseline grid (pt — 0 off)'}</span><NumberInput min={0} max={48} className="text-input" value={designer.guideBaselinePt} onChange={(e) => { onChange('guideBaselinePt', Math.min(48, Math.max(0, Number(e.target.value) || 0))); }} /></label>
         <details className="result-more-menu" data-drawer-id="drawer-tile-seams" style={{ gridColumn: '1 / -1' }}>
           <summary>{isAr ? '🧱 فحص فواصل ألواح العرض العريض (إزاحة الفاصل بعيداً عن الوجوه والنصوص والباركود)' : '🧱 Check Wide-Display Tile Seams (Shift Joins Away from Faces, Text & Codes)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'العرض الكلي (مم)' : 'Total width (mm)'}</span><input type="number" min={300} step={50} className="text-input" value={tileTotalWidthMm} onChange={(e) => { setTileTotalWidthMm(Math.max(300, Number(e.target.value) || 2400)); }} /></label>
-              <label className="field"><span>{isAr ? 'عرض اللوح (مم)' : 'Panel width (mm)'}</span><input type="number" min={100} step={25} className="text-input" value={tilePanelWidthMm} onChange={(e) => { setTilePanelWidthMm(Math.max(100, Number(e.target.value) || 850)); }} /></label>
-              <label className="field"><span>{isAr ? 'التداخل Overlap (مم)' : 'Overlap (mm)'}</span><input type="number" min={0} max={100} step={5} className="text-input" value={tileOverlapMm} onChange={(e) => { setTileOverlapMm(Math.max(0, Number(e.target.value) || 30)); }} /></label>
+              <label className="field"><span>{isAr ? 'العرض الكلي (مم)' : 'Total width (mm)'}</span><NumberInput min={300} step={50} className="text-input" value={tileTotalWidthMm} onChange={(e) => { setTileTotalWidthMm(Math.max(300, Number(e.target.value) || 2400)); }} /></label>
+              <label className="field"><span>{isAr ? 'عرض اللوح (مم)' : 'Panel width (mm)'}</span><NumberInput min={100} step={25} className="text-input" value={tilePanelWidthMm} onChange={(e) => { setTilePanelWidthMm(Math.max(100, Number(e.target.value) || 850)); }} /></label>
+              <label className="field"><span>{isAr ? 'التداخل Overlap (مم)' : 'Overlap (mm)'}</span><NumberInput min={0} max={100} step={5} className="text-input" value={tileOverlapMm} onChange={(e) => { setTileOverlapMm(Math.max(0, Number(e.target.value) || 30)); }} /></label>
               <label className="field"><span>{isAr ? `إزاحة الفاصل (${String(tileSeamShiftMm)} مم)` : `Shift seam (${String(tileSeamShiftMm)} mm)`}</span><input type="range" min={-200} max={200} step={10} value={tileSeamShiftMm} onChange={(e) => { setTileSeamShiftMm(Number(e.target.value)); }} /></label>
             </div>
             {(() => {
@@ -1568,7 +1568,7 @@ export function DesignerToolPanels({
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
               <label className="field"><span>{isAr ? 'الإصدار' : 'Draft'}</span><input type="text" className="text-input" value={newRevDraft} onChange={(e) => { setNewRevDraft(e.target.value); }} /></label>
-              <label className="field"><span>{isAr ? 'الصفحة' : 'Page'}</span><input type="number" min={1} className="text-input" value={newRevPage} onChange={(e) => { setNewRevPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'الصفحة' : 'Page'}</span><NumberInput min={1} className="text-input" value={newRevPage} onChange={(e) => { setNewRevPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
               <label className="field"><span>{isAr ? 'المراجع' : 'Reviewer'}</span><input type="text" className="text-input" value={newRevAuthor} onChange={(e) => { setNewRevAuthor(e.target.value); }} /></label>
             </div>
             <div className="actions-row" style={{ marginBlockStart: 0 }}>
@@ -1628,7 +1628,7 @@ export function DesignerToolPanels({
           <summary>{isAr ? `📌 جمع تصحيحات المطبعة بدبابيس مرقّمة + تصدير قصاصات الأدلة للمطبعة (${String(pressPins.length)})` : `📌 Collect Press Corrections (Numbered Pins + Cropped Evidence PDF — ${String(pressPins.length)})`}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'الصفحة' : 'Page #'}</span><input type="number" min={1} className="text-input" value={newPinPage} onChange={(e) => { setNewPinPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'الصفحة' : 'Page #'}</span><NumberInput min={1} className="text-input" value={newPinPage} onChange={(e) => { setNewPinPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
               <label className="field"><span>{isAr ? 'تعليمة التصحيح للمطبعة' : 'Correction instruction for printer'}</span><input type="text" className="text-input" value={newPinInstruction} onChange={(e) => { setNewPinInstruction(e.target.value); }} placeholder="Shift gold foil 1 mm right" /></label>
             </div>
             <div className="actions-row" style={{ marginBlockStart: 0 }}>
@@ -1713,8 +1713,8 @@ export function DesignerToolPanels({
           <summary>{isAr ? '📖 نموذج طي الكتيب (وجه/ظهر + تجليد يمين RTL + زحف الورق + ورقة اختبار أول ملزمة)' : '📖 Booklet Fold & Creep Preview + 1st-Signature Test Sheet'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'عدد صفحات الكتيب' : 'Booklet pages'}</span><input type="number" min={4} step={4} className="text-input" value={bookletPagesPreview} onChange={(e) => { setBookletPagesPreview(Math.max(4, Number(e.target.value) || 8)); }} /></label>
-              <label className="field"><span>{isAr ? 'زحف الورق لكل ورقة (مم)' : 'Creep per sheet (mm)'}</span><input type="number" min={0} max={2} step={0.05} className="text-input" value={bookletCreepMm} onChange={(e) => { setBookletCreepMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'عدد صفحات الكتيب' : 'Booklet pages'}</span><NumberInput min={4} step={4} className="text-input" value={bookletPagesPreview} onChange={(e) => { setBookletPagesPreview(Math.max(4, Number(e.target.value) || 8)); }} /></label>
+              <label className="field"><span>{isAr ? 'زحف الورق لكل ورقة (مم)' : 'Creep per sheet (mm)'}</span><NumberInput min={0} max={2} step={0.05} className="text-input" value={bookletCreepMm} onChange={(e) => { setBookletCreepMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
             </div>
             {(() => {
               const plan = computeBookletFoldPlan(bookletPagesPreview, designer.spreadsRtl ? 'rtl' : 'ltr', bookletCreepMm);
@@ -1750,7 +1750,7 @@ export function DesignerToolPanels({
               <div className="form-grid">
                 <label className="field">
                   <span>{isAr ? 'عدد صفحات الكتاب' : 'Total book pages'}</span>
-                  <input type="number" min={4} max={2000} step={2} className="text-input" value={spineCalcPages} onChange={(e) => { setSpineCalcPages(Math.max(4, Number(e.target.value) || 100)); }} />
+                  <NumberInput min={4} max={2000} step={2} className="text-input" value={spineCalcPages} onChange={(e) => { setSpineCalcPages(Math.max(4, Number(e.target.value) || 100)); }} />
                 </label>
                 <label className="field">
                   <span>{isAr ? 'نوع ووزن الورق (GSM)' : 'Paper stock (GSM)'}</span>
@@ -1782,7 +1782,7 @@ export function DesignerToolPanels({
               })()}
             </div>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'سماكة الكعب (مم)' : 'Spine thickness (mm)'}</span><input type="number" min={2} max={60} className="text-input" value={spineThicknessMm} onChange={(e) => { setSpineThicknessMm(Math.max(2, Number(e.target.value) || 12)); }} /></label>
+              <label className="field"><span>{isAr ? 'سماكة الكعب (مم)' : 'Spine thickness (mm)'}</span><NumberInput min={2} max={60} className="text-input" value={spineThicknessMm} onChange={(e) => { setSpineThicknessMm(Math.max(2, Number(e.target.value) || 12)); }} /></label>
               <label className="field"><span>{isAr ? 'صفحات ممتدة مستثناة (مثال: 6, 7)' : 'Excluded spread pages (e.g. 6, 7)'}</span><input type="text" dir="ltr" className="text-input" value={excludedSpreadsText} onChange={(e) => { setExcludedSpreadsText(e.target.value); }} placeholder="6, 7" /></label>
             </div>
             {(() => {
@@ -1836,10 +1836,10 @@ export function DesignerToolPanels({
           <summary>{isAr ? '📕 تخطيط غلاف الكتاب الكامل Jacket Spread (غلاف + طيّات + مفاصل + كعب + تصدير قالب بأبعاد)' : '📕 Plan a Book Jacket Spread (Flaps, Hinges & Spine + Dimensioned Overlay PDF)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'عدد الأوراق (نصف الصفحات)' : 'Sheet/leaf count'}</span><input type="number" min={4} max={1000} className="text-input" value={jacketSheetCount} onChange={(e) => { setJacketSheetCount(Math.max(4, Number(e.target.value) || 120)); }} /></label>
-              <label className="field"><span>{isAr ? 'سماكة الورقة من المطبعة (مم)' : 'Printer caliper (mm/leaf)'}</span><input type="number" min={0.05} max={0.4} step={0.005} className="text-input" value={jacketCaliperMm} onChange={(e) => { setJacketCaliperMm(Math.max(0.05, Number(e.target.value) || 0.11)); }} /></label>
-              <label className="field"><span>{isAr ? 'عرض المفصل Hinge (مم)' : 'Hinge width (mm)'}</span><input type="number" min={4} max={20} className="text-input" value={jacketHingeMm} onChange={(e) => { setJacketHingeMm(Math.max(4, Number(e.target.value) || 8)); }} /></label>
-              <label className="field"><span>{isAr ? 'عرض الطيّة الداخلية Flap (مم)' : 'Flap width (mm)'}</span><input type="number" min={0} max={140} className="text-input" value={jacketFlapMm} onChange={(e) => { setJacketFlapMm(Math.max(0, Number(e.target.value) || 85)); }} /></label>
+              <label className="field"><span>{isAr ? 'عدد الأوراق (نصف الصفحات)' : 'Sheet/leaf count'}</span><NumberInput min={4} max={1000} className="text-input" value={jacketSheetCount} onChange={(e) => { setJacketSheetCount(Math.max(4, Number(e.target.value) || 120)); }} /></label>
+              <label className="field"><span>{isAr ? 'سماكة الورقة من المطبعة (مم)' : 'Printer caliper (mm/leaf)'}</span><NumberInput min={0.05} max={0.4} step={0.005} className="text-input" value={jacketCaliperMm} onChange={(e) => { setJacketCaliperMm(Math.max(0.05, Number(e.target.value) || 0.11)); }} /></label>
+              <label className="field"><span>{isAr ? 'عرض المفصل Hinge (مم)' : 'Hinge width (mm)'}</span><NumberInput min={4} max={20} className="text-input" value={jacketHingeMm} onChange={(e) => { setJacketHingeMm(Math.max(4, Number(e.target.value) || 8)); }} /></label>
+              <label className="field"><span>{isAr ? 'عرض الطيّة الداخلية Flap (مم)' : 'Flap width (mm)'}</span><NumberInput min={0} max={140} className="text-input" value={jacketFlapMm} onChange={(e) => { setJacketFlapMm(Math.max(0, Number(e.target.value) || 85)); }} /></label>
             </div>
             {(() => {
               const plan = calculateBookJacketSpread({
@@ -1936,11 +1936,11 @@ export function DesignerToolPanels({
           />
           <label className="field">
             <span>{isAr ? 'المسافة بين البطاقات (مم)' : 'Gap Between Tiles (mm)'}</span>
-            <input type="number" min={0} max={15} step={1} className="text-input" value={designer.stepGapMm} onChange={(e) => { onChange('stepGapMm', Math.min(15, Math.max(0, Number(e.target.value) || 0))); }} />
+            <NumberInput min={0} max={15} step={1} className="text-input" value={designer.stepGapMm} onChange={(e) => { onChange('stepGapMm', Math.min(15, Math.max(0, Number(e.target.value) || 0))); }} />
           </label>
           <label className="field">
             <span>{isAr ? 'رقم صفحة التصميم المصدر' : 'Source Artwork Page #'}</span>
-            <input type="number" min={1} className="text-input" value={designer.stepSourcePage} onChange={(e) => { onChange('stepSourcePage', Math.max(1, Number(e.target.value) || 1)); }} />
+            <NumberInput min={1} className="text-input" value={designer.stepSourcePage} onChange={(e) => { onChange('stepSourcePage', Math.max(1, Number(e.target.value) || 1)); }} />
           </label>
         </div>
         <label className="checkbox-label">
@@ -1982,11 +1982,11 @@ export function DesignerToolPanels({
     <div className="tool-panel form-grid">
       <label className="field">
         <span>{isAr ? 'رقم الصفحة المراد سحب ألوانها' : 'Page Number to Sample'}</span>
-        <input type="number" min={1} className="text-input" value={designer.palettePageNumber} onChange={(e) => { onChange('palettePageNumber', Math.max(1, Number(e.target.value) || 1)); }} />
+        <NumberInput min={1} className="text-input" value={designer.palettePageNumber} onChange={(e) => { onChange('palettePageNumber', Math.max(1, Number(e.target.value) || 1)); }} />
       </label>
       <label className="field">
         <span>{isAr ? 'عدد الألوان المستخرجة (4–12)' : 'Max Swatches (4–12)'}</span>
-        <input type="number" min={4} max={12} className="text-input" value={designer.paletteMaxColors} onChange={(e) => { onChange('paletteMaxColors', Math.min(12, Math.max(4, Number(e.target.value) || 8))); }} />
+        <NumberInput min={4} max={12} className="text-input" value={designer.paletteMaxColors} onChange={(e) => { onChange('paletteMaxColors', Math.min(12, Math.max(4, Number(e.target.value) || 8))); }} />
       </label>
     </div>
   );

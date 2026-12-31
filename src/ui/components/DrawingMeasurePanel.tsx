@@ -10,6 +10,7 @@ import {
 import { clampCanvasDimensions } from '@core/utils/securityUtils';
 import { useI18n } from '@i18n/I18nProvider';
 import { SegmentedControl } from './SegmentedControl';
+import { NumberInput } from './NumberInput';
 
 export interface DrawingMeasurePanelProps {
   readonly docKey: string | null;
@@ -183,8 +184,7 @@ export function DrawingMeasurePanel({ docKey, loadPdfBuffer }: DrawingMeasurePan
         />
         <label className="field">
           <span>{isAr ? 'الطول الحقيقي المرجعي للمعايرة' : 'Known calibration length'}</span>
-          <input
-            type="number"
+          <NumberInput
             min={0.01}
             step={0.5}
             className="text-input"

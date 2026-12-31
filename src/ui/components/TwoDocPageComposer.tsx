@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { PageReference } from '@core/types';
 import { insertPageAtSlot } from '@core/utils/uxPolishBatch3Utils';
 import { useI18n } from '@i18n/I18nProvider';
+import { NumberInput } from './NumberInput';
 
 export interface TwoDocPageComposerProps {
   readonly pages: readonly PageReference[];
@@ -37,8 +38,7 @@ export function TwoDocPageComposer({
           <strong style={{ fontSize: 'var(--text-xs)' }}>A: <bdi>{docA.fileName}</bdi> ({String(pagesA.length)}p)</strong>
           <label className="field" style={{ marginBlock: '0.35rem' }}>
             <span>{isAr ? 'موضع الإدراج في التسلسل (1..N)' : 'Insert position in workspace (1..N)'}</span>
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={pages.length + 1}
               className="text-input"

@@ -23,6 +23,7 @@ import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { EverydayAndClassroomDrawers } from './EverydayAndClassroomDrawers';
 import { downloadBlob } from '@ui/utils/safeDownload';
 import { SegmentedControl } from './SegmentedControl';
+import { NumberInput } from './NumberInput';
 
 export interface Stage5OptionsState {
   // Browser Batch
@@ -343,7 +344,7 @@ export function StudentToolPanels({
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'الحد الأقصى للحجم في بوابة الجامعة (MB)' : 'Portal Max File Size (MB)'}</span>
-            <input type="number" min={0.5} max={100} step={0.5} className="text-input" value={stage5.lmsMaxSizeMb} onChange={(e) => { onChange('lmsMaxSizeMb', Math.max(0.5, Number(e.target.value) || 5)); }} />
+            <NumberInput min={0.5} max={100} step={0.5} className="text-input" value={stage5.lmsMaxSizeMb} onChange={(e) => { onChange('lmsMaxSizeMb', Math.max(0.5, Number(e.target.value) || 5)); }} />
           </label>
         </div>
         <label className="checkbox-label">
@@ -432,15 +433,15 @@ export function StudentToolPanels({
       <div className="tool-panel form-grid">
         <label className="field">
           <span>{isAr ? 'الحد الأقصى للكلمات لكل فصل' : 'Max Words per Chapter'}</span>
-          <input type="number" min={100} max={100000} step={250} className="text-input" value={stage5.wcLimitPerChapter} onChange={(e) => { onChange('wcLimitPerChapter', Math.max(100, Number(e.target.value) || 5000)); }} />
+          <NumberInput min={100} max={100000} step={250} className="text-input" value={stage5.wcLimitPerChapter} onChange={(e) => { onChange('wcLimitPerChapter', Math.max(100, Number(e.target.value) || 5000)); }} />
         </label>
         <label className="field">
           <span>{isAr ? 'استبعاد أول N صفحة (الغلاف/التمهيد)' : 'Exclude First N Cover Pages'}</span>
-          <input type="number" min={0} max={50} className="text-input" value={stage5.wcExcludeCover} onChange={(e) => { onChange('wcExcludeCover', Math.max(0, Number(e.target.value) || 0)); }} />
+          <NumberInput min={0} max={50} className="text-input" value={stage5.wcExcludeCover} onChange={(e) => { onChange('wcExcludeCover', Math.max(0, Number(e.target.value) || 0)); }} />
         </label>
         <label className="field">
           <span>{isAr ? 'استبعاد آخر N صفحة (المراجع/الملاحق)' : 'Exclude Last N Reference Pages'}</span>
-          <input type="number" min={0} max={50} className="text-input" value={stage5.wcExcludeLast} onChange={(e) => { onChange('wcExcludeLast', Math.max(0, Number(e.target.value) || 0)); }} />
+          <NumberInput min={0} max={50} className="text-input" value={stage5.wcExcludeLast} onChange={(e) => { onChange('wcExcludeLast', Math.max(0, Number(e.target.value) || 0)); }} />
         </label>
       </div>
     );
@@ -466,7 +467,7 @@ export function StudentToolPanels({
       <div className="tool-panel form-grid">
         <label className="field">
           <span>{isAr ? 'طول الاقتباس السياقي المحيط (حرف)' : 'Surrounding quotation context (chars each side)'}</span>
-          <input type="number" min={40} max={260} step={20} className="text-input" value={stage5.citationContextChars} onChange={(e) => { onChange('citationContextChars', Math.min(260, Math.max(40, Number(e.target.value) || 100))); }} />
+          <NumberInput min={40} max={260} step={20} className="text-input" value={stage5.citationContextChars} onChange={(e) => { onChange('citationContextChars', Math.min(260, Math.max(40, Number(e.target.value) || 100))); }} />
         </label>
         <p className="field-hint" style={{ alignSelf: 'end', margin: 0 }}>
           {isAr
@@ -481,7 +482,7 @@ export function StudentToolPanels({
               <label className="field"><span>{isAr ? 'اسم/رمز الطالب' : 'Candidate label'}</span><input type="text" className="text-input" value={vivaCandidateLabel} onChange={(e) => { setVivaCandidateLabel(e.target.value); }} placeholder="Candidate #2026-04" /></label>
             </div>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'الصفحة' : 'Page #'}</span><input type="number" min={1} className="text-input" value={vivaNewPage} onChange={(e) => { setVivaNewPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'الصفحة' : 'Page #'}</span><NumberInput min={1} className="text-input" value={vivaNewPage} onChange={(e) => { setVivaNewPage(Math.max(1, Number(e.target.value) || 1)); }} /></label>
               <label className="field"><span>{isAr ? 'المقطع المقتبس' : 'Selected passage'}</span><input type="text" className="text-input" value={vivaNewPassage} onChange={(e) => { setVivaNewPassage(e.target.value); }} /></label>
               <label className="field"><span>{isAr ? 'سؤال المناقشة' : 'Viva question'}</span><input type="text" className="text-input" value={vivaNewQuestion} onChange={(e) => { setVivaNewQuestion(e.target.value); }} /></label>
               <label className="field"><span>{isAr ? 'ملاحظة الممتحن الخاصة (تُحذف من نسخة الطالب)' : 'Private examiner note (excluded from candidate copy)'}</span><input type="text" className="text-input" value={vivaNewNote} onChange={(e) => { setVivaNewNote(e.target.value); }} /></label>
@@ -711,10 +712,10 @@ export function StudentToolPanels({
   if (activeTool === 'reading-queue-builder') {
     return (
       <div className="tool-panel form-grid">
-        <label className="field"><span>{isAr ? 'سرعة القراءة (كلمة/دقيقة)' : 'Reading speed (WPM)'}</span><input type="number" min={60} max={600} step={10} className="text-input" value={stage5.readingWpm} onChange={(e) => { onChange('readingWpm', Math.min(600, Math.max(60, Number(e.target.value) || 180))); }} /></label>
-        <label className="field"><span>{isAr ? 'الوقت المتاح للجلسة (دقيقة)' : 'Available study time (minutes)'}</span><input type="number" min={3} max={240} step={5} className="text-input" value={stage5.readingTargetMinutes} onChange={(e) => { onChange('readingTargetMinutes', Math.min(240, Math.max(3, Number(e.target.value) || 20))); }} /></label>
-        <label className="field"><span>{isAr ? 'ابدأ من الصفحة (نقطة الاستكمال)' : 'Start at page (resume point)'}</span><input type="number" min={1} className="text-input" value={stage5.readingStartPage} onChange={(e) => { onChange('readingStartPage', Math.max(1, Number(e.target.value) || 1)); }} /></label>
-        <label className="field"><span>{isAr ? 'استبعاد آخر N صفحة (المراجع)' : 'Exclude last N reference pages'}</span><input type="number" min={0} max={50} className="text-input" value={stage5.readingExcludeRefPages} onChange={(e) => { onChange('readingExcludeRefPages', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+        <label className="field"><span>{isAr ? 'سرعة القراءة (كلمة/دقيقة)' : 'Reading speed (WPM)'}</span><NumberInput min={60} max={600} step={10} className="text-input" value={stage5.readingWpm} onChange={(e) => { onChange('readingWpm', Math.min(600, Math.max(60, Number(e.target.value) || 180))); }} /></label>
+        <label className="field"><span>{isAr ? 'الوقت المتاح للجلسة (دقيقة)' : 'Available study time (minutes)'}</span><NumberInput min={3} max={240} step={5} className="text-input" value={stage5.readingTargetMinutes} onChange={(e) => { onChange('readingTargetMinutes', Math.min(240, Math.max(3, Number(e.target.value) || 20))); }} /></label>
+        <label className="field"><span>{isAr ? 'ابدأ من الصفحة (نقطة الاستكمال)' : 'Start at page (resume point)'}</span><NumberInput min={1} className="text-input" value={stage5.readingStartPage} onChange={(e) => { onChange('readingStartPage', Math.max(1, Number(e.target.value) || 1)); }} /></label>
+        <label className="field"><span>{isAr ? 'استبعاد آخر N صفحة (المراجع)' : 'Exclude last N reference pages'}</span><NumberInput min={0} max={50} className="text-input" value={stage5.readingExcludeRefPages} onChange={(e) => { onChange('readingExcludeRefPages', Math.max(0, Number(e.target.value) || 0)); }} /></label>
       </div>
     );
   }
@@ -742,7 +743,7 @@ export function StudentToolPanels({
       <div className="tool-panel">
         <div className="form-grid">
           <label className="field"><span>{isAr ? 'اسم المقرر / التسليم' : 'Course / assignment title'}</span><input type="text" className="text-input" value={stage5.receiptCourseName} onChange={(e) => { onChange('receiptCourseName', e.target.value); }} placeholder="CS301 — Final Project" /></label>
-          <label className="field"><span>{isAr ? 'الحد الأقصى للبوابة (MB)' : 'Portal size limit (MB)'}</span><input type="number" min={1} max={100} className="text-input" value={stage5.lmsMaxSizeMb} onChange={(e) => { onChange('lmsMaxSizeMb', Math.max(1, Number(e.target.value) || 5)); }} /></label>
+          <label className="field"><span>{isAr ? 'الحد الأقصى للبوابة (MB)' : 'Portal size limit (MB)'}</span><NumberInput min={1} max={100} className="text-input" value={stage5.lmsMaxSizeMb} onChange={(e) => { onChange('lmsMaxSizeMb', Math.max(1, Number(e.target.value) || 5)); }} /></label>
         </div>
         <details className="result-more-menu" style={{ marginBlockStart: 0 }}>
           <summary>🔍 {isAr ? 'إعادة فحص ومطابقة ملف قبل الرفع (SHA-256)' : 'Recheck exact file against a receipt before upload (SHA-256)'}</summary>
@@ -820,10 +821,10 @@ export function StudentToolPanels({
           <label className="field"><span>{isAr ? 'اسم لائحة الكلية / الجامعة' : 'Faculty regulation name'}</span><input type="text" className="text-input" value={stage5.formatRules.regulationName ?? ''} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, regulationName: e.target.value }); }} placeholder={isAr ? 'لائحة الدراسات العليا — كلية الهندسة' : 'College of Engineering Thesis Guide'} /></label>
           <label className="field"><span>{isAr ? 'رقم الإصدار' : 'Regulation version'}</span><input type="text" dir="ltr" className="text-input" value={stage5.formatRules.regulationVersion ?? ''} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, regulationVersion: e.target.value }); }} placeholder="v2026.1" /></label>
           <label className="field"><span>{isAr ? 'تاريخ اعتماد اللائحة' : 'Effective date'}</span><input type="date" className="text-input" value={stage5.formatRules.effectiveDateIso ?? ''} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, effectiveDateIso: e.target.value }); }} /></label>
-          <label className="field"><span>{isAr ? 'أقل هامش مسموح (مم)' : 'Minimum margin (mm)'}</span><input type="number" min={5} max={50} className="text-input" value={stage5.formatRules.minMarginMm} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minMarginMm: Math.max(5, Number(e.target.value) || 20) }); }} /></label>
-          <label className="field"><span>{isAr ? 'أصغر حجم خط للمتن (pt)' : 'Min body font (pt)'}</span><input type="number" min={8} max={18} className="text-input" value={stage5.formatRules.minFontSizePt} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minFontSizePt: Math.max(8, Number(e.target.value) || 11) }); }} /></label>
-          <label className="field"><span>{isAr ? 'أكبر حجم خط للمتن (pt)' : 'Max body font (pt)'}</span><input type="number" min={10} max={24} className="text-input" value={stage5.formatRules.maxFontSizePt} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, maxFontSizePt: Math.max(10, Number(e.target.value) || 14) }); }} /></label>
-          <label className="field"><span>{isAr ? 'أقل تباعد أسطر (مثال: 1.5)' : 'Min line spacing (e.g. 1.5)'}</span><input type="number" min={1} max={3} step={0.1} className="text-input" value={stage5.formatRules.minLineSpacingRatio} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minLineSpacingRatio: Math.max(1, Number(e.target.value) || 1.2) }); }} /></label>
+          <label className="field"><span>{isAr ? 'أقل هامش مسموح (مم)' : 'Minimum margin (mm)'}</span><NumberInput min={5} max={50} className="text-input" value={stage5.formatRules.minMarginMm} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minMarginMm: Math.max(5, Number(e.target.value) || 20) }); }} /></label>
+          <label className="field"><span>{isAr ? 'أصغر حجم خط للمتن (pt)' : 'Min body font (pt)'}</span><NumberInput min={8} max={18} className="text-input" value={stage5.formatRules.minFontSizePt} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minFontSizePt: Math.max(8, Number(e.target.value) || 11) }); }} /></label>
+          <label className="field"><span>{isAr ? 'أكبر حجم خط للمتن (pt)' : 'Max body font (pt)'}</span><NumberInput min={10} max={24} className="text-input" value={stage5.formatRules.maxFontSizePt} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, maxFontSizePt: Math.max(10, Number(e.target.value) || 14) }); }} /></label>
+          <label className="field"><span>{isAr ? 'أقل تباعد أسطر (مثال: 1.5)' : 'Min line spacing (e.g. 1.5)'}</span><NumberInput min={1} max={3} step={0.1} className="text-input" value={stage5.formatRules.minLineSpacingRatio} onChange={(e) => { onChange('formatRules', { ...stage5.formatRules, minLineSpacingRatio: Math.max(1, Number(e.target.value) || 1.2) }); }} /></label>
         </div>
         <label className="checkbox-label">
           <input
@@ -890,7 +891,7 @@ export function StudentToolPanels({
                         <span className="badge-pill">p.{String(box.pageIndex + 1)}</span>
                         <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={m.title} onChange={(e) => { patch({ title: e.target.value }); }} placeholder={isAr ? 'اسم القانون' : 'Formula name'} />
                         <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '140px' }} value={m.vars} onChange={(e) => { patch({ vars: e.target.value }); }} placeholder={isAr ? 'المتغيرات والوحدات (F: N, m: kg)' : 'Variables & units (F: N, m: kg)'} />
-                        <input type="number" min={1} className="text-input" style={{ maxInlineSize: '90px' }} value={m.exPage} onChange={(e) => { patch({ exPage: e.target.value }); }} title={isAr ? 'صفحة المثال المحلول' : 'Worked example page'} />
+                        <NumberInput min={1} className="text-input" style={{ maxInlineSize: '90px' }} value={m.exPage} onChange={(e) => { patch({ exPage: e.target.value }); }} title={isAr ? 'صفحة المثال المحلول' : 'Worked example page'} />
                       </li>
                     );
                   })}
@@ -967,7 +968,7 @@ export function StudentToolPanels({
                   return (
                     <li key={`wk-${d.id}`} className="doc-item" style={{ flexWrap: 'wrap', gap: '0.35rem' }}>
                       <strong style={{ minInlineSize: '120px' }}><bdi>{d.fileName}</bdi></strong>
-                      <input type="number" min={1} max={18} className="text-input" style={{ maxInlineSize: '78px' }} value={cur.week} onChange={(e) => { setField({ week: Math.max(1, Number(e.target.value) || 1) }); }} title={isAr ? 'رقم الأسبوع' : 'Week #'} />
+                      <NumberInput min={1} max={18} className="text-input" style={{ maxInlineSize: '78px' }} value={cur.week} onChange={(e) => { setField({ week: Math.max(1, Number(e.target.value) || 1) }); }} title={isAr ? 'رقم الأسبوع' : 'Week #'} />
                       <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '120px' }} value={cur.citation} onChange={(e) => { setField({ citation: e.target.value }); }} placeholder={isAr ? 'المصدر' : 'Source citation'} />
                       <input type="text" className="text-input" style={{ maxInlineSize: '105px' }} value={cur.origPages} onChange={(e) => { setField({ origPages: e.target.value }); }} placeholder="pp. 12–24" />
                       <input type="text" className="text-input" style={{ flex: 1, minInlineSize: '130px' }} value={cur.permission} onChange={(e) => { setField({ permission: e.target.value }); }} placeholder={isAr ? 'إذن الاستخدام' : 'Usage permission'} />
@@ -1384,7 +1385,7 @@ export function StudentToolPanels({
         {stage5.thesisChapters.map((ch, idx) => (
           <li key={ch.id} className="doc-item">
             <input type="text" className="text-input" value={ch.title} onChange={(e) => { onChange('thesisChapters', stage5.thesisChapters.map((c, i) => (i === idx ? { ...c, title: e.target.value } : c))); }} />
-            <input type="number" min={1} className="text-input" style={{ inlineSize: '84px' }} value={ch.pageNumber} onChange={(e) => { onChange('thesisChapters', stage5.thesisChapters.map((c, i) => (i === idx ? { ...c, pageNumber: Math.max(1, Number(e.target.value) || 1) } : c))); }} />
+            <NumberInput min={1} className="text-input" style={{ inlineSize: '84px' }} value={ch.pageNumber} onChange={(e) => { onChange('thesisChapters', stage5.thesisChapters.map((c, i) => (i === idx ? { ...c, pageNumber: Math.max(1, Number(e.target.value) || 1) } : c))); }} />
             <button type="button" className="icon-btn" onClick={() => { onChange('thesisChapters', stage5.thesisChapters.filter((_, i) => i !== idx)); }}>×</button>
           </li>
         ))}

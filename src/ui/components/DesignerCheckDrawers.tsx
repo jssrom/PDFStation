@@ -12,6 +12,7 @@ import {
   type SocialPresetKind,
 } from '@core/engines/designer/designerChecksAndExportsEngine';
 import { useI18n } from '@i18n/I18nProvider';
+import { NumberInput } from './NumberInput';
 
 export interface DesignerCheckDrawersProps {
   readonly scope: 'typography' | 'proof-social-spine';
@@ -112,7 +113,7 @@ export function DesignerCheckDrawers({
         <details className="result-more-menu" data-drawer-id="drawer-dieline-safe-zone">
           <summary>{isAr ? 'فحص هامش الأمان حول مسار القص (Dieline / CutContour)' : 'Dieline / CutContour Safe-Zone Proximity Check'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
-            <label className="field"><span>{isAr ? 'الحد الأدنى للأمان (مم)' : 'Minimum safe clearance (mm)'}</span><input type="number" min={1} max={10} className="text-input" value={safeMarginMm} onChange={(e) => { setSafeMarginMm(Math.max(1, Number(e.target.value) || 3)); }} /></label>
+            <label className="field"><span>{isAr ? 'الحد الأدنى للأمان (مم)' : 'Minimum safe clearance (mm)'}</span><NumberInput min={1} max={10} className="text-input" value={safeMarginMm} onChange={(e) => { setSafeMarginMm(Math.max(1, Number(e.target.value) || 3)); }} /></label>
             <small className={safeCheck.passed ? 'text-safe' : 'text-warn'}>
               {safeCheck.passed ? '✓ Safe' : `⚠ ${String(safeCheck.violations.length)} edge violation(s) (< ${String(safeMarginMm)} mm)`}
             </small>
@@ -123,8 +124,8 @@ export function DesignerCheckDrawers({
           <summary>{isAr ? 'فحص قابلية مسح QR والباركود عند المقاس المطبوع والتباين' : 'QR & Barcode Printability Check (Module, Quiet Zone & Contrast)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
-              <label className="field"><span>{isAr ? 'العرض المطبوع (مم)' : 'Printed width (mm)'}</span><input type="number" min={8} max={120} className="text-input" value={qrWidthMm} onChange={(e) => { setQrWidthMm(Math.max(8, Number(e.target.value) || 20)); }} /></label>
-              <label className="field"><span>{isAr ? 'المنطقة الهادئة (مم)' : 'Quiet zone (mm)'}</span><input type="number" step={0.2} min={0} max={20} className="text-input" value={qrQuietMm} onChange={(e) => { setQrQuietMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+              <label className="field"><span>{isAr ? 'العرض المطبوع (مم)' : 'Printed width (mm)'}</span><NumberInput min={8} max={120} className="text-input" value={qrWidthMm} onChange={(e) => { setQrWidthMm(Math.max(8, Number(e.target.value) || 20)); }} /></label>
+              <label className="field"><span>{isAr ? 'المنطقة الهادئة (مم)' : 'Quiet zone (mm)'}</span><NumberInput step={0.2} min={0} max={20} className="text-input" value={qrQuietMm} onChange={(e) => { setQrQuietMm(Math.max(0, Number(e.target.value) || 0)); }} /></label>
             </div>
             <small className={qrCheck.passed ? 'text-safe' : 'text-warn'}>
               {qrCheck.passed
@@ -279,8 +280,8 @@ export function DesignerCheckDrawers({
         <summary>{isAr ? 'حاسبة عرض كعب الكتاب وتوليد قالب الغلاف الكامل (أمام + كعب + خلف + Bleed)' : 'Spine Width Calculator & Dimensioned Book Cover Template PDF'}</summary>
         <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
           <div className="form-grid">
-            <label className="field"><span>{isAr ? 'عدد الصفحات' : 'Page count'}</span><input type="number" min={16} max={1200} className="text-input" value={spinePages} onChange={(e) => { setSpinePages(Math.max(16, Number(e.target.value) || 160)); }} /></label>
-            <label className="field"><span>{isAr ? 'سماكة الورقة (مم)' : 'Paper caliper (mm)'}</span><input type="number" step={0.01} min={0.05} max={0.35} className="text-input" value={spineCaliper} onChange={(e) => { setSpineCaliper(Math.max(0.05, Number(e.target.value) || 0.1)); }} /></label>
+            <label className="field"><span>{isAr ? 'عدد الصفحات' : 'Page count'}</span><NumberInput min={16} max={1200} className="text-input" value={spinePages} onChange={(e) => { setSpinePages(Math.max(16, Number(e.target.value) || 160)); }} /></label>
+            <label className="field"><span>{isAr ? 'سماكة الورقة (مم)' : 'Paper caliper (mm)'}</span><NumberInput step={0.01} min={0.05} max={0.35} className="text-input" value={spineCaliper} onChange={(e) => { setSpineCaliper(Math.max(0.05, Number(e.target.value) || 0.1)); }} /></label>
             <label className="field"><span>{isAr ? 'التجليد' : 'Binding'}</span><select className="select-input" value={spineBinding} onChange={(e) => { setSpineBinding(e.target.value as 'paperback' | 'hardcover'); }}><option value="paperback">{isAr ? 'غلاف عادي (Paperback)' : 'Paperback'}</option><option value="hardcover">{isAr ? 'غلاف مقوّى (Hardcover)' : 'Hardcover'}</option></select></label>
           </div>
           <small className="meta-chip tabular-num">

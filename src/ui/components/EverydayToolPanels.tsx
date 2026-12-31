@@ -48,6 +48,7 @@ import { useI18n } from '@i18n/I18nProvider';
 import { InteractivePageCanvas } from './InteractivePageCanvas';
 import { PrintSheetDiagram } from './PrintSheetDiagram';
 import { SegmentedControl } from './SegmentedControl';
+import { NumberInput } from './NumberInput';
 
 export interface EverydayOptionsState {
   // 6. ID Card
@@ -338,19 +339,19 @@ export function EverydayToolPanels({
               )}
               <label className="field" style={{ inlineSize: '72px' }}>
                 <span>{isAr ? 'صفحة' : 'Pg'}</span>
-                <input type="number" min={1} className="text-input" value={item.pageNumber} onChange={(e) => {
+                <NumberInput min={1} className="text-input" value={item.pageNumber} onChange={(e) => {
                   onChange('fillItems', everyday.fillItems.map((it, i) => (i === idx ? { ...it, pageNumber: Math.max(1, Number(e.target.value) || 1) } : it)));
                 }} />
               </label>
               <label className="field" style={{ inlineSize: '72px' }}>
                 <span>X %</span>
-                <input type="number" min={0} max={100} className="text-input" value={Math.round(item.xRatio * 100)} onChange={(e) => {
+                <NumberInput min={0} max={100} className="text-input" value={Math.round(item.xRatio * 100)} onChange={(e) => {
                   onChange('fillItems', everyday.fillItems.map((it, i) => (i === idx ? { ...it, xRatio: Math.min(1, Math.max(0, (Number(e.target.value) || 0) / 100)) } : it)));
                 }} />
               </label>
               <label className="field" style={{ inlineSize: '72px' }}>
                 <span>Y %</span>
-                <input type="number" min={0} max={100} className="text-input" value={Math.round(item.yRatio * 100)} onChange={(e) => {
+                <NumberInput min={0} max={100} className="text-input" value={Math.round(item.yRatio * 100)} onChange={(e) => {
                   onChange('fillItems', everyday.fillItems.map((it, i) => (i === idx ? { ...it, yRatio: Math.min(1, Math.max(0, (Number(e.target.value) || 0) / 100)) } : it)));
                 }} />
               </label>
@@ -523,7 +524,7 @@ export function EverydayToolPanels({
         {!everyday.stampAllPages && (
           <label className="field" style={{ maxInlineSize: '180px' }}>
             <span>{isAr ? 'رقم الصفحة' : 'Target Page'}</span>
-            <input type="number" min={1} className="text-input" value={everyday.stampTargetPage} onChange={(e) => { onChange('stampTargetPage', Math.max(1, Number(e.target.value) || 1)); }} />
+            <NumberInput min={1} className="text-input" value={everyday.stampTargetPage} onChange={(e) => { onChange('stampTargetPage', Math.max(1, Number(e.target.value) || 1)); }} />
           </label>
         )}
         <MoreSettings>
@@ -569,7 +570,7 @@ export function EverydayToolPanels({
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'نسبة ضريبة القيمة المضافة VAT (%)' : 'VAT Rate (%)'}</span>
-            <input type="number" min={0} max={50} step={0.5} className="text-input" value={everyday.receiptsVatPercent} onChange={(e) => { onChange('receiptsVatPercent', Math.min(50, Math.max(0, Number(e.target.value) || 0))); }} />
+            <NumberInput min={0} max={50} step={0.5} className="text-input" value={everyday.receiptsVatPercent} onChange={(e) => { onChange('receiptsVatPercent', Math.min(50, Math.max(0, Number(e.target.value) || 0))); }} />
           </label>
           <SegmentedControl
             label={isAr ? 'طريقة احتساب الضريبة' : 'VAT Calculation Mode'}
@@ -706,19 +707,19 @@ export function EverydayToolPanels({
         </label>
         <label className="field">
           <span>{isAr ? 'الحجم (ملم)' : 'Size (mm)'}</span>
-          <input type="number" min={18} max={65} className="text-input" value={everyday.qrSizeMm} onChange={(e) => { onChange('qrSizeMm', Math.max(18, Number(e.target.value) || 28)); }} />
+          <NumberInput min={18} max={65} className="text-input" value={everyday.qrSizeMm} onChange={(e) => { onChange('qrSizeMm', Math.max(18, Number(e.target.value) || 28)); }} />
         </label>
         <label className="field">
           <span>{isAr ? 'رقم الصفحة (0 = كل الصفحات)' : 'Page Number (0 = All)'}</span>
-          <input type="number" min={0} className="text-input" value={everyday.qrPageNumber} onChange={(e) => { onChange('qrPageNumber', Math.max(0, Number(e.target.value) || 0)); }} />
+          <NumberInput min={0} className="text-input" value={everyday.qrPageNumber} onChange={(e) => { onChange('qrPageNumber', Math.max(0, Number(e.target.value) || 0)); }} />
         </label>
         <details className="result-more-menu" data-drawer-id="drawer-wallet-copy" style={{ gridColumn: '1 / -1' }}>
           <summary>{isAr ? '🎫 إنشاء نسخة بطاقة هاتف للتذكرة (Wallet Copy + منطقة هادئة للرمز + إشارة للأصل)' : '🎫 Make a Phone Wallet Copy (Ticket Card + Code Quiet Zone + Original Reference)'}</summary>
           <div className="tool-panel" style={{ marginBlockStart: '0.5rem' }}>
             <div className="form-grid">
               <label className="field"><span>{isAr ? 'عنوان البطاقة' : 'Wallet card title'}</span><input type="text" className="text-input" value={walletTitle} onChange={(e) => { setWalletTitle(e.target.value); }} placeholder="Boarding Pass / Event Ticket" /></label>
-              <label className="field"><span>{isAr ? 'رقم صفحة التذكرة' : 'Ticket page #'}</span><input type="number" min={1} className="text-input" value={walletPageNum} onChange={(e) => { setWalletPageNum(Math.max(1, Number(e.target.value) || 1)); }} /></label>
-              <label className="field"><span>{isAr ? 'هامش المنطقة الهادئة (مم)' : 'Quiet zone (mm)'}</span><input type="number" min={4} max={14} className="text-input" value={walletQuietMm} onChange={(e) => { setWalletQuietMm(Math.min(14, Math.max(4, Number(e.target.value) || 8))); }} /></label>
+              <label className="field"><span>{isAr ? 'رقم صفحة التذكرة' : 'Ticket page #'}</span><NumberInput min={1} className="text-input" value={walletPageNum} onChange={(e) => { setWalletPageNum(Math.max(1, Number(e.target.value) || 1)); }} /></label>
+              <label className="field"><span>{isAr ? 'هامش المنطقة الهادئة (مم)' : 'Quiet zone (mm)'}</span><NumberInput min={4} max={14} className="text-input" value={walletQuietMm} onChange={(e) => { setWalletQuietMm(Math.min(14, Math.max(4, Number(e.target.value) || 8))); }} /></label>
             </div>
             <button
               type="button"
@@ -770,11 +771,11 @@ export function EverydayToolPanels({
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'رقم الصفحة التي ستُستبدل (في الملف 1)' : 'Page to Replace (in PDF #1)'}</span>
-            <input type="number" min={1} className="text-input" value={everyday.replaceTargetPage} onChange={(e) => { onChange('replaceTargetPage', Math.max(1, Number(e.target.value) || 1)); }} />
+            <NumberInput min={1} className="text-input" value={everyday.replaceTargetPage} onChange={(e) => { onChange('replaceTargetPage', Math.max(1, Number(e.target.value) || 1)); }} />
           </label>
           <label className="field">
             <span>{isAr ? 'رقم الصفحة البديلة (من الملف 2)' : 'Source Page (from PDF #2)'}</span>
-            <input type="number" min={1} className="text-input" value={everyday.replaceSourcePage} onChange={(e) => { onChange('replaceSourcePage', Math.max(1, Number(e.target.value) || 1)); }} />
+            <NumberInput min={1} className="text-input" value={everyday.replaceSourcePage} onChange={(e) => { onChange('replaceSourcePage', Math.max(1, Number(e.target.value) || 1)); }} />
           </label>
         </div>
       </div>
@@ -888,8 +889,7 @@ export function EverydayToolPanels({
         <div className="form-grid">
           <label className="field">
             <span>{isAr ? 'الحد الأقصى لكل جزء (ميجابايت)' : 'Max Size per Part (MB)'}</span>
-            <input
-              type="number"
+            <NumberInput
               min={0.5}
               max={100}
               step={0.5}
@@ -965,8 +965,7 @@ export function EverydayToolPanels({
           />
           <label className="field">
             <span>{isAr ? 'حجم الخط الافتراضي (pt)' : 'Default Font Size (pt)'}</span>
-            <input
-              type="number"
+            <NumberInput
               min={7}
               max={36}
               className="text-input"
@@ -1032,8 +1031,7 @@ export function EverydayToolPanels({
                     onChange('typoPatches', everyday.typoPatches.map((p, i) => (i === idx ? { ...p, replacementText: e.target.value } : p)));
                   }}
                 />
-                <input
-                  type="number"
+                <NumberInput
                   min={7}
                   max={36}
                   className="text-input"
@@ -1136,7 +1134,7 @@ export function EverydayToolPanels({
           />
           <label className="field">
             <span>{isAr ? 'عدد الصور (0 = ملء الورقة A4)' : 'Copies (0 = fill full A4 sheet)'}</span>
-            <input type="number" min={0} max={24} className="text-input" value={everyday.passportCopiesCount} onChange={(e) => { onChange('passportCopiesCount', Math.max(0, Math.min(24, Number(e.target.value) || 0))); }} />
+            <NumberInput min={0} max={24} className="text-input" value={everyday.passportCopiesCount} onChange={(e) => { onChange('passportCopiesCount', Math.max(0, Math.min(24, Number(e.target.value) || 0))); }} />
           </label>
         </div>
         <label className="checkbox-label">
@@ -1677,7 +1675,7 @@ export function EverydayToolPanels({
           />
           <label className="field">
             <span>{isAr ? 'عرض التوقيع (pt)' : 'Signature width (pt)'}</span>
-            <input type="number" min={60} max={200} className="text-input" value={everyday.smartSigWidthPt} onChange={(e) => { onChange('smartSigWidthPt', Math.min(200, Math.max(60, Number(e.target.value) || 120))); }} />
+            <NumberInput min={60} max={200} className="text-input" value={everyday.smartSigWidthPt} onChange={(e) => { onChange('smartSigWidthPt', Math.min(200, Math.max(60, Number(e.target.value) || 120))); }} />
           </label>
         </div>
         <label className="checkbox-label">

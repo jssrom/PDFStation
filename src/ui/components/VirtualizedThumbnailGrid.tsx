@@ -14,6 +14,7 @@ import type { SourceDocBadge } from '@core/utils/docIdentity';
 import { computeFilteredSelectionSummary } from '@core/utils/workspacePowerUserUtils';
 import { classifyPaperSizeBadge } from '@core/utils/catalogAndQualityBadgesUtils';
 import { useI18n } from '@i18n/I18nProvider';
+import { NumberInput } from './NumberInput';
 
 export interface VirtualizedThumbnailGridProps {
   readonly pages: readonly PageReference[];
@@ -490,8 +491,7 @@ export function VirtualizedThumbnailGrid({
           {onReorderPages !== undefined && pages.length > 1 && (
             <div className="thumb-context-move-row" style={{ display: 'flex', gap: '0.25rem', alignItems: 'center', padding: '0.3rem 0.45rem' }}>
               <label style={{ fontSize: 'var(--text-xs)' }}>{isAr ? 'انقل للموضع:' : 'Move to #:'}</label>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={pages.length}
                 dir="ltr"
