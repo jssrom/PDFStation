@@ -90,6 +90,7 @@ function Editor({ docKey, fileName, busy, loadPdfBuffer, onRunOperation, onSwitc
   const textNow = current === null ? '' : here.find((c) => c.id === current.id)?.text ?? current.text;
   const change = (p: PageParagraph, text: string): void => {
     setShowOld(false);
+    setError(null);
     setChanges((all) => {
       const others = all.filter((c) => !(c.pageIndex === pageIndex && c.id === p.id));
       return text === p.text ? others : [...others, { pageIndex, id: p.id, text, old: p.text }];
@@ -174,7 +175,7 @@ function Editor({ docKey, fileName, busy, loadPdfBuffer, onRunOperation, onSwitc
                     <small>{isAr ? `ص ${String(c.pageIndex + 1)}` : `p. ${String(c.pageIndex + 1)}`}{outcome?.problem != null ? (isAr ? ' · لم يُنفّذ' : ' · not done') : ''}</small>
                     <bdi>{c.text.trim() === '' ? (isAr ? `حذف: ${short(c.old)}` : `Deleted: ${short(c.old)}`) : short(c.text)}</bdi>
                   </button>
-                  <button type="button" className="btn btn--sm" onClick={() => { setChanges((all) => all.filter((o) => o !== c)); }}>{isAr ? 'تراجع' : 'Undo'}</button>
+                  <button type="button" className="btn btn--sm" onClick={() => { setError(null); setChanges((all) => all.filter((o) => o !== c)); }}>{isAr ? 'تراجع' : 'Undo'}</button>
                 </li>
               );
             })}

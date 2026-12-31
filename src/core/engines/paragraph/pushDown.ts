@@ -1,8 +1,10 @@
 import type { PageLook, SeenLine } from '../direction/pageLook';
+import { rowsOfTables } from './tableCells';
 
 /**
  * A paragraph that got longer pushes what is under it down, as a text program does. Only text moves: where a
  * line, a box or a picture is in the way, nothing does, and the paragraph has to make do with its own room.
+ * A row of a table goes down with all its cells.
  */
 
 export type Shifts = ReadonlyMap<SeenLine, number>;
@@ -15,6 +17,7 @@ export function pushDown(look: PageLook, own: readonly SeenLine[], range: readon
   const shiftOf = (s: SeenLine): number => before.get(s) ?? 0;
   const below = look.lines.filter((s) => !own.includes(s) && s.line.y > last.line.y + last.line.size * 0.4).sort((a, b) => a.line.y - b.line.y);
   const solid = [...look.shapes.map((s) => s.rect), ...look.page.pictures.map((p) => p.rect), ...look.page.fills];
+  const rows = rowsOfTables(look);
   let [left, right] = range;
   let left0 = need;
   let above = { y: last.line.y + shiftOf(last), size: last.line.size };
@@ -25,9 +28,10 @@ export function pushDown(look: PageLook, own: readonly SeenLine[], range: readon
     if (lead === undefined) break;
     const row: SeenLine[] = [];
     while (below[i] !== undefined && Math.abs((below[i]?.line.y ?? 0) - lead.line.y) < lead.line.size * 0.5) { const s = below[i]; if (s !== undefined) row.push(s); i += 1; }
-    const hit = row.filter((s) => s.line.x1 > left && s.line.x0 < right);
-    const [head] = hit;
+    const touched = row.filter((s) => s.line.x1 > left && s.line.x0 < right);
+    const [head] = touched;
     if (head === undefined) continue;
+    const hit = [...new Set([...touched, ...touched.flatMap((s) => rows.get(s) ?? [])])].filter((s) => !own.includes(s));
     const y = head.line.y + shiftOf(head);
     const gap = y - above.y;
     left0 = Math.max(0, left0 - Math.max(0, gap - Math.max(above.size, head.line.size) * 3));

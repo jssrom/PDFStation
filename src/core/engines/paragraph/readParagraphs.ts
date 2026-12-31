@@ -2,8 +2,9 @@ import { lettersOfSign } from '../direction/fileLetters';
 import { textOf } from '../direction/brokenLines';
 import type { Cluster, TextLine } from '../direction/lineLayout';
 import type { PageLetters } from '../direction/pageLetters';
-import { isArabicLine, near, paragraphsOf, type PageLook, type SeenLine } from '../direction/pageLook';
+import { isArabicLine, near, type PageLook, type SeenLine } from '../direction/pageLook';
 import { isBracket, mirrored, piecesOf, placeInLine, type Piece } from './readingOrder';
+import { paragraphsAndCells } from './tableCells';
 
 /** The paragraphs of a page as a person reads them, and for every word where its letters stand. */
 
@@ -155,7 +156,9 @@ function sideOf(look: PageLook, lines: readonly SeenLine[], rtl: boolean): Side 
   const sameMiddle = look.lines.filter((o) => o !== first && o.room.key === room.key && near(middle(o), middle(first), 2) && Math.abs(o.line.x0 - first.line.x0) > first.line.size).length;
   const centred = (sameMiddle > 1 && others === 0) || near(middle(first), look.page.width / 2, 2) || (room.leftWall && room.rightWall && near(middle(first), average([room.left, room.right]), 2));
   if (centred) return 'middle';
-  return others > 1 ? (rtl ? 'left' : 'right') : rtl ? 'right' : 'left';
+  // Prices of about the same length have nearly all the same edges. The one that is longer shows which side counts.
+  const onEnd = look.lines.filter((o) => o !== first && o.room.key === room.key && near(end(o), end(first), 0.7)).length;
+  return others > 1 || (others === 1 && onEnd > 1) ? (rtl ? 'left' : 'right') : rtl ? 'right' : 'left';
 }
 
 /** Where lines end that begin where these do, in the same room. */
@@ -248,4 +251,4 @@ function readParagraph(look: PageLook, lines: readonly SeenLine[]): Paragraph {
 const alike = (a: SeenLine, b: SeenLine): boolean => (a.signs.arabic === 0) === (b.signs.arabic === 0) || [a, b].some((s) => s.signs.arabic > 0 && s.signs.latin > 0) || isArabicLine(a) === isArabicLine(b);
 
 export const readParagraphs = (look: PageLook): readonly Paragraph[] =>
-  paragraphsOf(look.lines, alike).filter((lines) => lines.some((s) => s.line.clusters.some((c) => c.kind !== 'space'))).map((lines) => readParagraph(look, lines));
+  paragraphsAndCells(look, alike).filter((lines) => lines.some((s) => s.line.clusters.some((c) => c.kind !== 'space'))).map((lines) => readParagraph(look, lines));
