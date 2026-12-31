@@ -20,7 +20,7 @@ import { assessTextLayerHealth } from '../arabic/arabicTextCore';
 import { pageMatchesAnyNormalizedPattern, type RedactionTermStat, type SearchMatchPreview } from '../../utils/arabicSearchIndex';
 import { createRobustTextSource, findRedactionMatchesWithFallback } from '../arabic/robustPageText';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
-import { parseCsvRows } from '../../utils/csvUtils';
+import { parseCsvRows, studentColumns } from '../../utils/csvUtils';
 import { getVisualPageGeometry, visualToPdfCoords } from '../../utils/pageGeometry';
 import { SIGNIN_SHEET_LAYOUT } from '../../utils/signinSheetLayout';
 import {
@@ -129,11 +129,11 @@ export interface ParsedRosterStudent {
 export function parseClassRosterText(raw: string): readonly ParsedRosterStudent[] {
   const rows = parseCsvRows(raw);
   const out: ParsedRosterStudent[] = [];
-  for (let i = 0; i < rows.length; i += 1) {
+  const columns = studentColumns(rows[0] ?? []);
+  for (let i = columns.hasHeader ? 1 : 0; i < rows.length; i += 1) {
     const parts = rows[i] ?? [];
-    const first = parts[0] ?? '';
-    const second = parts[1] ?? '';
-    if (i === 0 && /^(?:name|student|student\s*name|الاسم)$/i.test(first) && /^(?:id|student.?id|الرقم)/i.test(second)) continue;
+    const first = parts[columns.name] ?? '';
+    const second = parts[columns.id] ?? '';
     if (first.length > 0) out.push({ name: first, id: second || String(out.length + 1).padStart(3, '0') });
   }
   return out;

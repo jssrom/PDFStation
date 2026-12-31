@@ -6,7 +6,7 @@ import { PdfToolboxDomainError } from '../../errors';
 import type { DocumentId, OutputArtifact } from '../../types';
 import type { SavedBankQuestion, Stage6ToolOperation } from '../../types.teacher';
 import { drawBiDiText, measureBiDiTextWidth } from '../../utils/bidiPdfDraw';
-import { parseCsvRows } from '../../utils/csvUtils';
+import { isScoreHeader, parseCsvRows, studentColumns } from '../../utils/csvUtils';
 import { parseGradeReportRows, type GradeCsvPreview, type ParsedGradeRow } from '../../utils/gradeCsvParser';
 import { getSignatureCellBoundsRatio } from '../../utils/signinSheetLayout';
 import {
@@ -609,16 +609,18 @@ export async function executeReportCardMerge(
   const parsedRows = parseCsvRows(op.studentsCsvText);
   const records: { readonly name: string; readonly id: string; readonly mark: string; readonly comment: string }[] = [];
 
-  for (let i = 0; i < parsedRows.length; i += 1) {
+  const columns = studentColumns(parsedRows[0] ?? []);
+  const named = columns.hasHeader ? (parsedRows[0] ?? []).findIndex(isScoreHeader) : -1;
+  const mark = named >= 0 ? named : 2;
+  for (let i = columns.hasHeader ? 1 : 0; i < parsedRows.length; i += 1) {
     const parts = parsedRows[i] ?? [];
-    const name = parts[0] ?? '';
-    if (i === 0 && /^(?:name|student|الاسم)$/i.test(name)) continue;
+    const name = parts[columns.name] ?? '';
     if (name.length > 0) {
       records.push({
         name,
-        id: parts[1] ?? String(records.length + 1).padStart(3, '0'),
-        mark: parts[2] ?? '—',
-        comment: parts.slice(3).join(', ') || (op.language === 'ar' ? 'أداء جيد، نتمنى لك مزيداً من التقدم.' : 'Good progress this term.'),
+        id: parts[columns.id] ?? String(records.length + 1).padStart(3, '0'),
+        mark: parts[mark] ?? '—',
+        comment: parts.filter((_, k) => k !== columns.name && k !== columns.id && k !== mark).join(', ') || (op.language === 'ar' ? 'أداء جيد، نتمنى لك مزيداً من التقدم.' : 'Good progress this term.'),
       });
     }
   }
