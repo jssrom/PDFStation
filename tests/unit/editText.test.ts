@@ -1,6 +1,6 @@
 /** Edit Text: a paragraph is changed and set again in its place, with the letters of the file. */
 import { readFileSync } from 'node:fs';
-import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, rgb, StandardFonts } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { executeEditText, matchPieces } from '@core/engines/paragraph/editTextEngine';
 import { piecesOf, placeInLine } from '@core/engines/paragraph/readingOrder';
@@ -135,5 +135,104 @@ describe('changing a paragraph', () => {
     expect(artifacts).toEqual([]);
     expect(editText.picture?.slice(1, 4)).toEqual(new Uint8Array([0x50, 0x4e, 0x47]));
     expect(editText.places['2']?.y).toBeGreaterThan(second?.box.y ?? 1);
+  });
+});
+
+describe('tables without drawn lines', () => {
+  const source = (): ArrayBuffer => read('tests/fixtures/office/pricelist.pdf');
+  /** The rows of the table as they are on the page. */
+  const rows = (list: readonly PageParagraph[]): readonly string[] => {
+    const byHeight = new Map<number, PageParagraph[]>();
+    for (const p of list) { const y = Math.round((p.box.y + p.box.h) * 400); byHeight.set(y, [...(byHeight.get(y) ?? []), p]); }
+    return [...byHeight].sort((a, b) => a[0] - b[0]).map(([, row]) => row.sort((a, b) => a.box.x - b.box.x).map((p) => p.text).join(' | '));
+  };
+
+  it('keeps every price in its row when one of them changes, lined up as before', async () => {
+    const { after, before, outcomes } = await edit(source(), [['1.250', () => '1.2']]);
+    expect(outcomes[0]?.problem).toBeNull();
+    expect(rows(before)).toContain('0013 | Notebook, A4 | 2.100 | 140');
+    expect(rows(after)).toEqual(rows(before).map((r) => r.replace('1.250', '1.2')));
+    const right = (list: readonly PageParagraph[], text: string): number => { const p = list.find((o) => o.text === text); return p === undefined ? 0 : p.box.x + p.box.w; };
+    expect(right(after, '1.2')).toBeCloseTo(right(before, '1.250'), 2);
+  });
+
+  it('moves a whole row down when a cell above it gets another line', async () => {
+    const { after, before } = await edit(source(), [['Code', () => 'Code of every article']]);
+    for (const row of ['0012 | Notebook, A5 | 1.250 | 320', '0101 | =SUM(A1:A9) | 1,000.000 | 1']) { expect(rows(before)).toContain(row); expect(rows(after)).toContain(row); }
+  });
+
+  it('still pushes only its own column down in running text', async () => {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    const page = pdf.addPage([500, 400]);
+    const columns = [
+      ['The wind on the coast changes in the', 'course of the day, as the land gets', 'warm sooner than the sea.', '', 'Every station was read each hour for', 'two years, and what was missing was', 'taken from its neighbours.'],
+      ['The results show a clear peak in the', 'afternoon, and it is strongest when', 'the summer comes.', '', 'Farmers and harbours can plan with', 'these numbers, since the hours with', 'strong wind are well known.'],
+    ];
+    columns.forEach((lines, c) => { lines.forEach((line, i) => { if (line !== '') page.drawText(line, { x: 40 + c * 225, y: 340 - i * 16, size: 11, font }); }); });
+    const { before, after } = await edit(new Uint8Array(await pdf.save()).buffer, [['The wind', (t) => `${t} At night it turns around and blows from the land out to the sea.`]]);
+    expect(before.map((p) => p.lines)).toEqual([3, 3, 3, 3]);
+    const top = (list: readonly PageParagraph[], word: string): number => list.find((p) => p.text.includes(word))?.box.y ?? 0;
+    for (const word of ['The results', 'Farmers']) expect(top(after, word)).toBeCloseTo(top(before, word), 4);
+    expect(top(after, 'Every station')).toBeGreaterThan(top(before, 'Every station') + 0.03);
+  });
+});
+
+describe('links and highlights over changed words', () => {
+  const lines = ['Please see our site page for more help', 'or write to the office before noon.'];
+  async function marked(kind: 'Link' | 'Highlight', marks: readonly (readonly [number, string])[]): Promise<{ readonly source: ArrayBuffer; readonly width: (text: string) => number }> {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    const page = pdf.addPage([330, 300]);
+    lines.forEach((line, i) => { page.drawText(line, { x: 50, y: 220 - i * 18, size: 13, font }); });
+    const width = (text: string): number => font.widthOfTextAtSize(text, 13);
+    const boxes = marks.map(([i, text]) => { const x = 50 + width((lines[i] ?? '').slice(0, lines[i]?.indexOf(text))); const y = 216 - i * 18; return [x, y, x + width(text), y + 15] as const; });
+    const rect = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+    const quads = boxes.flatMap(([x0, y0, x1, y1]) => [x0, y1, x1, y1, x0, y0, x1, y0]);
+    page.node.set(PDFName.of('Annots'), pdf.context.obj([pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: kind, Rect: rect, ...(kind === 'Highlight' ? { QuadPoints: quads, C: [1, 1, 0] } : { Border: [0, 0, 0] }) }))]));
+    return { source: new Uint8Array(await pdf.save()).buffer, width };
+  }
+  async function placesOf(file: ArrayBuffer, key: 'Rect' | 'QuadPoints'): Promise<readonly (readonly number[])[]> {
+    const list = (await PDFDocument.load(file)).getPage(0).node.Annots();
+    return Array.from({ length: list?.size() ?? 0 }, (_, i) => { const own = list?.lookup(i, PDFDict).lookup(PDFName.of(key), PDFArray); return own?.asArray().map((v) => Number(String(v))) ?? []; });
+  }
+
+  it('keeps the link of a word that is only spelled better', async () => {
+    const { source, width } = await marked('Link', [[0, 'site']]);
+    const { file } = await edit(source, [['Please', (t) => t.replace('site', 'web')]]);
+    const [rect] = await placesOf(file, 'Rect');
+    expect(rect?.[0]).toBeCloseTo(50 + width('Please see our ') - 1, 0);
+    expect(rect?.[2]).toBeCloseTo(50 + width('Please see our web') + 1, 0);
+  });
+
+  it('keeps a link as wide as its words when one in the middle changes', async () => {
+    const { source, width } = await marked('Link', [[0, 'see our site page']]);
+    const { file } = await edit(source, [['Please', (t) => t.replace('our', 'the')]]);
+    const [rect] = await placesOf(file, 'Rect');
+    expect(rect?.[0]).toBeCloseTo(50 + width('Please ') - 1, 0);
+    expect(rect?.[2]).toBeCloseTo(50 + width('Please see the site page') + 1, 0);
+  });
+
+  it('gives a link that is on two lines now a place on both', async () => {
+    const { source } = await marked('Link', [[0, 'see our site page']]);
+    const { file } = await edit(source, [['Please', (t) => t.replace('Please', 'If you have any question, please')]]);
+    const rects = await placesOf(file, 'Rect');
+    expect(rects).toHaveLength(2);
+    expect(new Set(rects.map((r) => Math.round(r[1] ?? 0))).size).toBe(2);
+  });
+
+  it('takes a link away only when all its words are gone', async () => {
+    const { source } = await marked('Link', [[0, 'site page']]);
+    expect(await placesOf((await edit(source, [['Please', (t) => t.replace(' site page', '')]])).file, 'Rect')).toHaveLength(0);
+  });
+
+  it('keeps a highlight on both of its lines', async () => {
+    const { source, width } = await marked('Highlight', [[0, 'for more help'], [1, 'or write']]);
+    const { file } = await edit(source, [['Please', (t) => t.replace('Please', 'Kindly')]]);
+    const [quads] = await placesOf(file, 'QuadPoints');
+    expect(quads).toHaveLength(16);
+    // The first box went along with its words, and the second is where it was.
+    expect(quads?.[0]).toBeCloseTo(50 + width('Kindly see our site page '), 0);
+    expect(quads?.[8]).toBeCloseTo(50, 0);
   });
 });

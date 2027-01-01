@@ -88,7 +88,9 @@ const tidy = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/[^\
 
 // --- The plan for one paragraph ----------------------------------------------------------------------------------
 
-interface Work { readonly writes: Map<number, NewWord>; readonly removed: Set<number>; readonly reshaped: Map<number, Matrix6>; readonly areas: ChangePlan['areas'][number][]; readonly moved: { readonly piece: OldPiece; readonly x: number; readonly y: number; readonly line: number; readonly scale: number; readonly lineY: number }[]; readonly gone: OldPiece[] }
+/** Where a word of the page is by now. A new word counts as the one it took the place of. */
+interface WordNow { readonly was: OldPiece; readonly lineY: number; readonly x0: number; readonly x1: number; readonly y: number; readonly scale: number }
+interface Work { readonly writes: Map<number, NewWord>; readonly removed: Set<number>; readonly reshaped: Map<number, Matrix6>; readonly areas: ChangePlan['areas'][number][]; readonly words: WordNow[]; readonly gone: OldPiece[] }
 
 const fontRef = (text: string): PDFRef => { const [object = 0, generation = 0] = text.split(' ').map(Number); return PDFRef.of(object, generation); };
 
@@ -208,13 +210,13 @@ function planParagraph(look: PageLook, p: Paragraph, text: string, pdf: PDFDocum
     spelled.set(index, { like: old, anchor: letterOf(own), spelling: { put: { signs: [], width: 0 }, otherFont: false } });
     kept.delete(old);
   }
-  const moves: Work['moved'][number][] = [];
+  const moved = new Set<number>();
   const needed = new Set<number>();
   for (const { index } of placed) { const own = spelled.get(index); if (own !== undefined) needed.add(own.like); }
   const still = new Set<number>();
   const rewrite: { readonly o: OldPiece; readonly x: number; readonly by: number }[] = [];
   const letterSets = new Map<number, number[]>();
-  for (const { index, x, y, line } of placed) {
+  for (const { index, x, y } of placed) {
     const old = p.pieces[set[index]?.old ?? -1];
     if (old === undefined || spelled.has(index)) continue;
     const from = p.lines[old.line]?.line.y ?? y;
@@ -223,7 +225,7 @@ function planParagraph(look: PageLook, p: Paragraph, text: string, pdf: PDFDocum
       still.add(set[index]?.old ?? -1);
       if (!needed.has(set[index]?.old ?? -1)) continue;
     }
-    if (!isStill) moves.push({ piece: old, x, y, line, scale, lineY: from });
+    if (!isStill) moved.add(old.line);
     rewrite.push({ o: old, x: isStill ? old.x0 : x, by: isStill ? 0 : y - from });
   }
   for (const { o, x, by } of rewrite) {
@@ -267,11 +269,16 @@ function planParagraph(look: PageLook, p: Paragraph, text: string, pdf: PDFDocum
   }
 
   const stays = new Set([...still].filter((i) => !needed.has(i)).flatMap((i) => p.pieces[i]?.clusters.flatMap((c) => c.letters) ?? []));
-  const changedLines = new Set([...moves.map((m) => m.piece.line), ...goneNow.map((o) => o.line), ...[...needed].map((i) => p.pieces[i]?.line ?? 0)]);
+  const changedLines = new Set([...moved, ...goneNow.map((o) => o.line), ...[...needed].map((i) => p.pieces[i]?.line ?? 0)]);
   p.lines.forEach((s, line) => {
     for (const c of [...s.line.clusters, ...s.line.loose]) for (const l of c.letters) if (!stays.has(l) && !work.writes.has(l) && (c.kind !== 'space' || changedLines.has(line))) work.removed.add(l);
   });
-  work.moved.push(...moves);
+  for (const { index, x, y } of placed) {
+    const at = spelled.get(index)?.like ?? set[index]?.old ?? -1;
+    const was = p.pieces[at];
+    // A word that was added beside another one belongs to no link of its own.
+    if (was !== undefined && !(spelled.has(index) && kept.has(at))) work.words.push({ was, lineY: p.lines[was.line]?.line.y ?? y, x0: x, x1: x + (set[index]?.width ?? 0) * scale, y, scale });
+  }
   work.gone.push(...goneNow);
   const from = areaOf(p);
   const to = placed.map(({ index, x, y }) => [x, y - room.size * 0.8, x + (set[index]?.width ?? 0) * scale, y + room.size * 0.25] as const);
@@ -290,49 +297,83 @@ function moveLineDown(look: PageLook, s: SeenLine, by: number, pdf: PDFDocument,
   work.areas.push({ from: [x0, y0, x1, y1], to: [x0, y0 + by, x1, y1 + by], words: true });
   for (const strip of s.strips) reshape(look, strip, [0, 1], [0, 1], by, true, work);
   const piece = (c: (typeof s.line.clusters)[number]): OldPiece => ({ kind: 'mark', text: c.char, clusters: [c], line: 0, breaks: false, face: null, x0: c.x0, x1: c.x1 });
-  for (const c of s.line.clusters) if (c.kind !== 'space') work.moved.push({ piece: piece(c), x: c.x0, y: s.line.y + by, line: 0, scale: 1, lineY: s.line.y });
+  for (const c of s.line.clusters) if (c.kind !== 'space') work.words.push({ was: piece(c), lineY: s.line.y, x0: c.x0, x1: c.x1, y: s.line.y + by, scale: 1 });
 }
 
 // --- Links -------------------------------------------------------------------------------------------------------
+
+type Box = readonly [number, number, number, number];
+const around = (boxes: readonly Box[]): Box => [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+const covers = (box: Box, x0: number, x1: number, y: number, size: number): boolean => { const [x, middle] = [(x0 + x1) / 2, y - size * 0.3]; return x > box[0] && x < box[2] && middle > box[1] && middle < box[3]; };
+
+/** Where a marked box has to go so that it is over its words again: a box for every line they are on. Null when it stays. */
+function follow(look: PageLook, box: Box, work: Work, known: ReadonlySet<unknown>): readonly Box[] | null {
+  const sizeOf = (o: OldPiece): number => o.clusters[0]?.size ?? 10;
+  const now = work.words.filter((w) => covers(box, w.was.x0, w.was.x1, w.lineY, sizeOf(w.was)));
+  const isGone = work.gone.some((o) => covers(box, o.x0, o.x1, o.clusters[0]?.y ?? 0, sizeOf(o)));
+  if (now.length === 0 && !isGone) return null;
+  const rows = new Map<number, WordNow[]>();
+  for (const w of now) { const y = Math.round(w.y * 2); rows.set(y, [...(rows.get(y) ?? []), w]); }
+  const lineBoxes = [...rows.values()].map((list): Box => {
+    const [first] = list;
+    const [top, bottom] = new Set(now.map((w) => w.lineY)).size === 1 && first !== undefined
+      ? [first.y + (box[1] - first.lineY) * first.scale, first.y + (box[3] - first.lineY) * first.scale]
+      : [Math.min(...list.map((w) => w.y - sizeOf(w.was) * w.scale * 0.95)), Math.max(...list.map((w) => w.y + sizeOf(w.was) * w.scale * 0.3))];
+    return [Math.min(...list.map((w) => w.x0)) - 1, top, Math.max(...list.map((w) => w.x1)) + 1, bottom];
+  });
+  // A card that is one large link holds other texts as well, and keeps them.
+  const holdsMore = look.lines.some((s) => s.line.clusters.some((c) => c.kind !== 'space' && !known.has(c) && covers(box, c.x0, c.x1, c.y, c.size)));
+  if (holdsMore) return [around([box, ...lineBoxes])];
+  const [first] = now;
+  if (first === undefined) return [];
+  const [dx, dy] = [first.x0 - first.was.x0, first.y - first.lineY];
+  const isWhole = !isGone && now.every((w) => w.scale === 1 && Math.abs(w.x0 - w.was.x0 - dx) < 0.3 && Math.abs(w.x1 - w.was.x1 - dx) < 0.3 && Math.abs(w.y - w.lineY - dy) < 0.05);
+  if (!isWhole) return lineBoxes;
+  return Math.abs(dx) < 0.3 && Math.abs(dy) < 0.05 ? null : [[box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy]];
+}
 
 /** Links and highlights go to where their words are now. One whose words are gone goes too. */
 function moveLinks(pdf: PDFDocument, look: PageLook, places: PagePlaces, work: Work): void {
   const { node } = pdf.getPage(look.pageIndex);
   const list = node.lookup(PDFName.of('Annots'));
   if (!(list instanceof PDFArray)) return;
-  const heightOf = (o: OldPiece): number => o.clusters[0]?.size ?? 10;
+  const known = new Set<unknown>([...work.words.map((w) => w.was), ...work.gone].flatMap((o) => o.clusters));
+  const numbers = (array: unknown): readonly number[] => (array instanceof PDFArray ? array.asArray().map((v) => (v instanceof PDFNumber ? v.asNumber() : 0)) : []);
+  const seen = (n: readonly number[]): Box => {
+    const points = Array.from({ length: n.length / 2 }, (_, i) => places.seen(n[i * 2] ?? 0, n[i * 2 + 1] ?? 0));
+    return around(points.map(([x, y]): Box => [x, y, x, y]));
+  };
   for (let i = list.size() - 1; i >= 0; i -= 1) {
     const own = list.lookup(i);
     if (!(own instanceof PDFDict) || !/^\/(?:Link|Highlight|Underline|StrikeOut|Squiggly)$/.test(own.get(PDFName.of('Subtype'))?.toString() ?? '')) continue;
-    const rect = own.lookup(PDFName.of('Rect'));
-    if (!(rect instanceof PDFArray) || rect.size() !== 4) continue;
-    const n = rect.asArray().map((v) => (v instanceof PDFNumber ? v.asNumber() : 0));
-    const [[ax, ay], [bx, by]] = [places.seen(n[0] ?? 0, n[1] ?? 0), places.seen(n[2] ?? 0, n[3] ?? 0)];
-    const box = [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)] as const;
-    const covers = (o: OldPiece, y: number): boolean => { const middle = (o.x0 + o.x1) / 2; return middle > box[0] && middle < box[2] && y - heightOf(o) * 0.3 > box[1] && y - heightOf(o) * 0.3 < box[3]; };
-    const under = work.moved.filter((m) => covers(m.piece, m.lineY));
-    const gone = work.gone.filter((o) => covers(o, o.clusters[0]?.y ?? 0));
-    if (under.length === 0) { if (gone.length > 0 && !stillCovered(look, box, gone)) list.remove(i); continue; }
-    const line = under[0]?.line ?? 0;
-    const there = under.filter((m) => m.line === line);
-    const [pad, down] = [there[0]?.scale ?? 1, (there[0]?.y ?? 0) - (there[0]?.lineY ?? 0)];
-    const next = [Math.min(...there.map((m) => m.x)) - 1, box[1] + down, Math.max(...there.map((m) => m.x + (m.piece.x1 - m.piece.x0) * pad)) + 1, box[3] + down] as const;
-    const area = places.storedArea([next[0], next[1], next[2], next[3]]);
-    const put = PDFArray.withContext(own.context);
-    for (const v of area) put.push(PDFNumber.of(Math.round(v * 1000) / 1000));
-    own.set(PDFName.of('Rect'), put);
-    if (own.has(PDFName.of('QuadPoints'))) {
-      const quads = PDFArray.withContext(own.context);
-      for (const v of [area[0], area[3], area[2], area[3], area[0], area[1], area[2], area[1]]) quads.push(PDFNumber.of(Math.round(v * 1000) / 1000));
-      own.set(PDFName.of('QuadPoints'), quads);
+    const rect = numbers(own.lookup(PDFName.of('Rect')));
+    if (rect.length !== 4) continue;
+    const quads = numbers(own.lookup(PDFName.of('QuadPoints')));
+    const hasQuads = quads.length >= 8 && quads.length % 8 === 0;
+    // A mark over several lines has a box for each of them.
+    const boxes = hasQuads ? Array.from({ length: quads.length / 8 }, (_, k) => seen(quads.slice(k * 8, k * 8 + 8))) : [seen(rect)];
+    const next = boxes.map((box) => follow(look, box, work, known));
+    if (next.every((o) => o === null)) continue;
+    const there = next.flatMap((o, k) => o ?? boxes.slice(k, k + 1));
+    if (there.length === 0) { list.remove(i); continue; }
+    const put = (dict: PDFDict, key: string, values: readonly number[]): void => { const array = PDFArray.withContext(dict.context); for (const v of values) array.push(PDFNumber.of(Math.round(v * 1000) / 1000)); dict.set(PDFName.of(key), array); };
+    const stored = (box: Box): readonly number[] => places.storedArea([box[0], box[1], box[2], box[3]]);
+    if (hasQuads) {
+      put(own, 'Rect', stored(around(there)));
+      put(own, 'QuadPoints', there.flatMap((box) => { const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = stored(box); return [x0, y1, x1, y1, x0, y0, x1, y0]; }));
       own.delete(PDFName.of('AP'));
+      continue;
     }
+    // A link that is on two lines now becomes two links to the same place.
+    there.forEach((box, k) => {
+      const link = k === 0 ? own : own.clone(own.context);
+      put(link, 'Rect', stored(box));
+      if (k === 0) return;
+      for (const key of ['NM', 'StructParent']) link.delete(PDFName.of(key));
+      list.push(own.context.register(link));
+    });
   }
 }
-const stillCovered = (look: PageLook, box: readonly [number, number, number, number], gone: readonly OldPiece[]): boolean => {
-  const away = new Set(gone.flatMap((o) => o.clusters));
-  return look.lines.some((s) => s.line.clusters.some((c) => c.kind !== 'space' && !away.has(c) && (c.x0 + c.x1) / 2 > box[0] && (c.x0 + c.x1) / 2 < box[2] && c.y - c.size * 0.3 > box[1] && c.y - c.size * 0.3 < box[3]));
-};
 
 // --- The letters of the file ---------------------------------------------------------------------------------------
 
@@ -408,7 +449,7 @@ async function writeEdits(session: Session, source: Uint8Array, edits: readonly 
       let program = readProgram(pdf, look.pageIndex);
       const paragraphs = readParagraphs(look);
       const open = program === null ? [] : openLetters(program, uses);
-      const all: Work = { writes: new Map(), removed: new Set(), reshaped: new Map(), areas: [], moved: [], gone: [] };
+      const all: Work = { writes: new Map(), removed: new Set(), reshaped: new Map(), areas: [], words: [], gone: [] };
       const written = program === null ? [] : writtenLetters(program);
       const lines = new Set(own.flatMap((e) => paragraphs[Number(e.id)]?.lines ?? []));
       let shifts: Shifts = new Map();
@@ -422,7 +463,7 @@ async function writeEdits(session: Session, source: Uint8Array, edits: readonly 
         if (p === undefined || lock !== null || program === null) { outcomes.push({ pageIndex: e.pageIndex, id: e.id, problem: lock ?? 'closed', otherFont: [], scale: 1 }); continue; }
         if (tidy(e.text) === p.text) { outcomes.push({ pageIndex: e.pageIndex, id: e.id, problem: null, otherFont: [], scale: 1 }); continue; }
         // A paragraph that cannot be set leaves nothing behind.
-        const work: Work = { writes: new Map(), removed: new Set(), reshaped: new Map(), areas: [], moved: [], gone: [] };
+        const work: Work = { writes: new Map(), removed: new Set(), reshaped: new Map(), areas: [], words: [], gone: [] };
         const result = planParagraph(look, p, e.text, pdf, written, letters, work, shifts, canMove, canDraw);
         outcomes.push({ pageIndex: e.pageIndex, id: e.id, problem: result.problem, otherFont: result.otherFont, scale: result.scale });
         if (result.problem !== null) continue;
@@ -433,7 +474,7 @@ async function writeEdits(session: Session, source: Uint8Array, edits: readonly 
         all.areas.push(...work.areas);
         const [area] = work.areas.slice(-1);
         if (area !== undefined) edited.set(p, area.to);
-        all.moved.push(...work.moved);
+        all.words.push(...work.words);
         all.gone.push(...work.gone);
       }
       places.set(look.pageIndex, Object.fromEntries(paragraphs.map((p, i) => [String(i), boxOnPage(look, edited.get(p) ?? lowered(areaOf(p), shifts.get(p.lines[0] as SeenLine) ?? 0))])));

@@ -7,6 +7,7 @@ import { useModalA11y } from '@ui/hooks/useModalA11y';
 import { BrandLogo } from './BrandLogo';
 import { InstallButton } from './InstallButton';
 import { ShareAppButton } from './ShareAppButton';
+import { NumberInput } from './NumberInput';
 
 export interface AppFooterProps {
   readonly appVersion: string;
@@ -127,7 +128,7 @@ export function AppFooter({
                   <div className="form-grid">
                     <label className="checkbox-label"><input type="checkbox" checked={trialFirstTry} onChange={(e) => { setTrialFirstTry(e.target.checked); }} /><span>{isAr ? 'أنهى المهمة من أول محاولة' : 'Completed on 1st try'}</span></label>
                     <label className="checkbox-label"><input type="checkbox" checked={trialFoundOutput} onChange={(e) => { setTrialFoundOutput(e.target.checked); }} /><span>{isAr ? 'عثر على النسخة المحفوظة' : 'Found saved file'}</span></label>
-                    <label className="field"><span>{isAr ? 'عدد مرات الرجوع' : 'Tool backtracks'}</span><input type="number" min={0} max={20} className="text-input" value={trialBacktracks} onChange={(e) => { setTrialBacktracks(Math.max(0, Number(e.target.value) || 0)); }} /></label>
+                    <label className="field"><span>{isAr ? 'عدد مرات الرجوع' : 'Tool backtracks'}</span><NumberInput min={0} max={20} className="text-input" value={trialBacktracks} onChange={(e) => { setTrialBacktracks(Math.max(0, Number(e.target.value) || 0)); }} /></label>
                   </div>
                   <div className="actions-row" style={{ marginBlockStart: 0 }}>
                     <input type="text" className="text-input" style={{ flex: 1 }} value={trialNote} onChange={(e) => { setTrialNote(e.target.value); }} placeholder={isAr ? 'أين توقف المستخدم؟ (اختياري)' : 'Where did user pause? (optional)'} />

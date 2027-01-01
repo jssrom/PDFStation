@@ -57,9 +57,10 @@ function detectDelimiter(text: string): ',' | ';' | '\t' {
       }
     }
   }
+  // Cells copied from a spreadsheet have tabs between them, and may well hold commas: "Smith, John".
+  if (hasTab) return '\t';
   if (hasComma) return ',';
   if (hasSemi) return ';';
-  if (hasTab) return '\t';
   return ',';
 }
 
@@ -109,4 +110,21 @@ export function parseCsvRows(raw: string, forcedDelimiter?: ',' | ';' | '\t'): r
   row.push(cell.trim());
   if (row.some((c) => c.length > 0)) rows.push(row);
   return rows;
+}
+
+const NAME_HEADER_RX = /^(?:(?:full|student)?\s*name|student|الاسم(?:\s*الكامل)?|اسم\s*الطالبة?|الطالبة?)$/i;
+const ID_HEADER_RX = /^(?:(?:student)?[\s._-]?(?:id|no\.?|number)|code|رقم|الرقم(?:\s*(?:الجامعي|الأكاديمي))?|رقم\s*الطالبة?|الرمز)$/i;
+export const isNameHeader = (cell: string): boolean => NAME_HEADER_RX.test(cell.trim());
+const SCORE_HEADER_RX = /^(?:score|mark|marks|grade|points|total|result|الدرجة|درجة|العلامة|المجموع|التقييم)$/i;
+export const isScoreHeader = (cell: string): boolean => SCORE_HEADER_RX.test(cell.trim());
+export const isIdHeader = (cell: string): boolean => ID_HEADER_RX.test(cell.trim());
+
+export interface StudentColumns { readonly hasHeader: boolean; readonly name: number; readonly id: number }
+
+/** Which columns of a class list hold the names and the numbers. Without a first row that says so: name, then number. */
+export function studentColumns(firstRow: readonly string[]): StudentColumns {
+  const name = firstRow.findIndex(isNameHeader);
+  if (name < 0) return { hasHeader: false, name: 0, id: 1 };
+  const id = firstRow.findIndex((cell, i) => i !== name && isIdHeader(cell));
+  return { hasHeader: true, name, id: id >= 0 ? id : name === 0 ? 1 : 0 };
 }

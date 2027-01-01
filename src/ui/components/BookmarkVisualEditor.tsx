@@ -1,4 +1,5 @@
 import { useI18n } from '@i18n/I18nProvider';
+import { NumberInput } from './NumberInput';
 
 export interface VisualBookmarkRow {
   readonly id: string;
@@ -90,8 +91,7 @@ export function BookmarkVisualEditor({
                   onChangeBookmarks(bookmarks.map((it, i) => (i === idx ? { ...it, title: e.target.value } : it)));
                 }}
               />
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={safeMax}
                 className="text-input"

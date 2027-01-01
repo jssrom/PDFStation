@@ -67,6 +67,7 @@ const TeacherToolPanels = lazy(() => import('./TeacherToolPanels').then((m) => (
 const DesignerToolPanels = lazy(() => import('./DesignerToolPanels').then((m) => ({ default: m.DesignerToolPanels })));
 import { VirtualizedThumbnailGrid } from './VirtualizedThumbnailGrid';
 import { WatermarkPreview } from './WatermarkPreview';
+import { NumberInput } from './NumberInput';
 
 export interface ToolOptionsState {
   readonly preserveOutline: boolean;
@@ -714,7 +715,7 @@ export function ToolPanel(props: ToolPanelProps) {
               <div className="actions-row" style={{ marginBlockStart: 0 }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: 'var(--text-xs)' }}>
                   <span>{isAr ? 'صفحات المقدمة الرومانية (i, ii...):' : 'Roman intro pages (i, ii...):'}</span>
-                  <input type="number" min={0} max={Math.max(0, props.activeDocPageCount - 1)} className="text-input" style={{ maxInlineSize: '70px', padding: '0.2rem 0.4rem' }} value={romanIntroCount} onChange={(e) => { setRomanIntroCount(Math.max(0, Number(e.target.value) || 0)); }} />
+                  <NumberInput min={0} max={Math.max(0, props.activeDocPageCount - 1)} className="text-input" style={{ maxInlineSize: '70px', padding: '0.2rem 0.4rem' }} value={romanIntroCount} onChange={(e) => { setRomanIntroCount(Math.max(0, Number(e.target.value) || 0)); }} />
                 </label>
                 <input type="text" className="text-input" style={{ maxInlineSize: '150px', padding: '0.25rem 0.5rem' }} value={printedPageLookup} onChange={(e) => { setPrintedPageLookup(e.target.value); }} placeholder={isAr ? 'اختر الصفحة المطبوعة (مثال: 1)' : 'Jump to printed label (e.g. 1)'} />
                 {printedPageLookup.trim().length > 0 && (() => {
@@ -963,7 +964,7 @@ export function ToolPanel(props: ToolPanelProps) {
         <div className="tool-panel form-grid">
           <label className="field"><span>{isAr ? 'الورق' : 'Paper'}</span><select className="select-input" value={options.paperSize} onChange={(e) => { onChange('paperSize', e.target.value as PaperSize); }}><option value="A4">A4</option><option value="LETTER">Letter</option><option value="FIT">{isAr ? 'مطابق لمقاس الصورة' : 'Fit to Image'}</option></select></label>
           <label className="field"><span>{isAr ? 'الاتجاه' : 'Orientation'}</span><select className="select-input" value={options.orientation} onChange={(e) => { onChange('orientation', e.target.value as PageOrientation); }}><option value="auto">{isAr ? 'تلقائي حسب الصورة' : 'Auto'}</option><option value="portrait">{isAr ? 'عمودي' : 'Portrait'}</option><option value="landscape">{isAr ? 'أفقي' : 'Landscape'}</option></select></label>
-          <label className="field"><span>{isAr ? 'الهامش (ملم)' : 'Margin (mm)'}</span><input type="number" min={0} max={40} className="text-input" value={options.marginMm} onChange={(e) => { onChange('marginMm', Math.max(0, Number(e.target.value) || 0)); }} /></label>
+          <label className="field"><span>{isAr ? 'الهامش (ملم)' : 'Margin (mm)'}</span><NumberInput min={0} max={40} className="text-input" value={options.marginMm} onChange={(e) => { onChange('marginMm', Math.max(0, Number(e.target.value) || 0)); }} /></label>
         </div>
       );
     }

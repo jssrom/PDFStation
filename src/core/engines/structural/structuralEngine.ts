@@ -497,9 +497,12 @@ async function executeImagesToPdf(
         : 0;
     const totalRot = ((exifDeg + (item.rotation ?? 0)) % 360) as 0 | 90 | 180 | 270;
 
+    // The page is turned together with its picture, so one that has to stand is laid down first.
+    const isTurned = totalRot === 90 || totalRot === 270;
+    const orientation = !isTurned || op.orientation === 'auto' ? op.orientation : op.orientation === 'portrait' ? 'landscape' : 'portrait';
     const [pageW, pageH] = resolvePageDimensions(
       op.paperSize,
-      op.orientation,
+      orientation,
       embedded.width,
       embedded.height,
     );

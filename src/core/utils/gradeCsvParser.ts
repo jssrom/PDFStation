@@ -1,4 +1,4 @@
-import { normalizeLocalizedDigits, parseCsvRows, parseLocalizedNumber } from './csvUtils';
+import { isIdHeader, isNameHeader, isScoreHeader, normalizeLocalizedDigits, parseCsvRows, parseLocalizedNumber, studentColumns } from './csvUtils';
 
 export interface ParsedGradeRow {
   readonly rowNumber: number; // 1-based data row number
@@ -19,9 +19,6 @@ export interface GradeCsvPreview {
   readonly invalidCount: number;
 }
 
-const SCORE_HEADER_RX = /^(?:score|mark|marks|grade|points|total|result|الدرجة|درجة|العلامة|المجموع|التقييم)$/i;
-const NAME_HEADER_RX = /^(?:name|student|student\s*name|الاسم|اسم\s*الطالب|الطالب)$/i;
-const ID_HEADER_RX = /^(?:id|student.?id|code|رقم|الرقم|الرقم\s*الجامعي|الرمز)$/i;
 
 function parseScoreToken(raw: string, safeMax: number): number | null {
   const trimmed = raw.trim();
@@ -58,14 +55,14 @@ export function parseGradeReportRows(
   }
 
   const firstRow = rawRows[0] ?? [];
-  const hasHeaderRow = firstRow.some((cell) => NAME_HEADER_RX.test(cell) || ID_HEADER_RX.test(cell) || SCORE_HEADER_RX.test(cell));
+  const hasHeaderRow = firstRow.some((cell) => isNameHeader(cell) || isIdHeader(cell) || isScoreHeader(cell));
   const dataRows = hasHeaderRow ? rawRows.slice(1) : rawRows;
   const maxCols = Math.max(firstRow.length, ...dataRows.map((r) => r.length), 1);
   const headers = hasHeaderRow
     ? Array.from({ length: maxCols }, (_, idx) => (firstRow[idx] ?? '').trim() || `Column ${String(idx + 1)}`)
     : Array.from({ length: maxCols }, (_, idx) => `Column ${String(idx + 1)}`);
 
-  let detectedScoreIdx = headers.findIndex((h) => SCORE_HEADER_RX.test(h));
+  let detectedScoreIdx = headers.findIndex(isScoreHeader);
   if (detectedScoreIdx < 0) {
     detectedScoreIdx = Math.max(0, maxCols - 1);
   }
@@ -74,14 +71,16 @@ export function parseGradeReportRows(
       ? scoreColumnIndexOverride
       : detectedScoreIdx;
 
+  const columns = studentColumns(firstRow);
+  const idIdx = maxCols >= 3 && columns.id !== scoreIdx ? columns.id : -1;
+
   const parsedRows: ParsedGradeRow[] = [];
   let scoredCount = 0;
   let missingCount = 0;
   let invalidCount = 0;
 
   dataRows.forEach((parts, idx) => {
-    const name = (parts[0] ?? '').trim() || `Row ${String(idx + 1)}`;
-    const idIdx = maxCols >= 3 && scoreIdx !== 1 ? 1 : -1;
+    const name = (parts[columns.name] ?? '').trim() || `Row ${String(idx + 1)}`;
     const studentId = idIdx >= 0 ? (parts[idIdx] ?? '').trim() : '';
     const rawScoreText = (parts[scoreIdx] ?? '').trim();
 
