@@ -1,5 +1,17 @@
 # Changelog
 
+## [5.14.1] — 2027-01-01
+
+### Fixes
+
+- Class lists find names and numbers by the first row, and names with a comma when pasted from a spreadsheet
+- Leave two Arabic verbs alone that only look misspelled
+- Photos from a phone stand or lie as chosen in Images to PDF
+- Number boxes keep what is typed until the person is done
+- Edit Text keeps the rows of a table together, and links and highlights over changed words
+
+---
+
 ## [5.14.0] — 2026-12-30
 
 ### New

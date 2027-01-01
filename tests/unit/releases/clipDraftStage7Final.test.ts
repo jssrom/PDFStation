@@ -34,7 +34,7 @@ describe('Clip + Draft Stage 7 Final Release — Store Readiness, Visual Polish 
       readonly ipadMultiWindow: { readonly supportsTwoDocumentWindows: boolean };
       readonly filesAppExtension: { readonly explicitSaveACopyDestination: boolean; readonly actions: readonly { readonly identifier: string }[] };
     };
-    expect(intentsJson.version).toBe('5.14.0');
+    expect(intentsJson.version).toBe('5.14.1');
     expect(intentsJson.ipadMultiWindow.supportsTwoDocumentWindows).toBe(true);
     expect(intentsJson.filesAppExtension.explicitSaveACopyDestination).toBe(true);
     expect(intentsJson.filesAppExtension.actions.some((a) => a.identifier === 'RotatePagesFilesAction')).toBe(true);
